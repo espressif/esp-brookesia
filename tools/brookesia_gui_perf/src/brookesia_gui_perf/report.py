@@ -24,14 +24,31 @@ DIAGNOSTIC_SCENARIOS = {
     "refresh_probe_full",
 }
 
-REQUIRED_METADATA_FIELDS: List[str] = [
+# Metadata every capture must carry regardless of which runtime produced it.
+# Runtime-specific fields live in their own groups: validate_report selects the
+# universal set plus the group matching report["runtime_type"], so a GSP bundle
+# capture is never asked for LVGL document fields (and vice versa).
+UNIVERSAL_METADATA_FIELDS: List[str] = [
     "board_id", "git_sha", "idf_version", "idf_preview", "sdkconfig_hash",
-    "cpu_freq_mhz", "lvgl_version", "esp_lv_adapter_version",
-    "json_ui_document_version", "fixture_version", "fixture_provenance",
-    "golden_case", "resource_scheme", "mem_budget_kb", "display", "touch",
-    "core_affinity", "profile_switches", "fast_action_dispatch", "doc_complexity",
-    "stat_basis", "present_semantics", "benchmark_validity",
+    "cpu_freq_mhz", "mem_budget_kb", "display", "touch", "core_affinity",
+    "profile_switches", "fast_action_dispatch", "stat_basis", "present_semantics",
+    "benchmark_validity", "fixture_version", "fixture_provenance", "golden_case",
+    "resource_scheme",
 ]
+
+LVGL_METADATA_FIELDS: List[str] = [
+    "lvgl_version", "esp_lv_adapter_version", "json_ui_document_version",
+    "doc_complexity",
+]
+
+GSP_METADATA_FIELDS: List[str] = [
+    "gspc_version", "bundle_name", "bundle_scenes", "bundle_bytes",
+    "bundle_queue_depth", "content_complexity",
+]
+
+# Back-compat alias for the original flat list (universal + LVGL groups, the
+# pre-GSP schema). Existing imports and legacy JSON_UI reports resolve here.
+REQUIRED_METADATA_FIELDS: List[str] = UNIVERSAL_METADATA_FIELDS + LVGL_METADATA_FIELDS
 
 REQUIRED_TOP_KEYS = ("test_suite", "app_id", "runtime_type", "sample_count", "metadata", "scenarios")
 PERCENTILE_KEYS = ("mean", "std", "cv", "p50", "p75", "p95", "p99", "n")
@@ -148,6 +165,9 @@ def build_report(
     # Controlled use without git: the caller accepts that provenance is unprovable.
     metadata["worktree_exempt"] = bool(allow_unknown_worktree)
     metadata["worktree_diff_sha256"] = worktree_diff
+    # The warmup drop is processing, not measurement: a later cross-runtime
+    # comparison must know how many samples each side discarded before aggregating.
+    metadata["warmup_rounds"] = warmup
     report: Dict[str, Any] = {
         "test_suite": head.get("test_suite"),
         "app_id": head.get("app_id"),
@@ -207,8 +227,19 @@ def validate_report(report: Dict[str, Any]) -> List[str]:
             violations.append(
                 f"scenario {scenario} metric {metric}: only {count} samples (needs {MIN_SAMPLES})"
             )
+    # The required metadata schema follows the runtime that produced the capture.
+    # A report whose runtime_type matches no known group cannot name its schema,
+    # so it is rejected rather than checked against a guessed field set.
+    runtime_type = report.get("runtime_type")
+    if runtime_type == "JSON_UI":
+        required_metadata = UNIVERSAL_METADATA_FIELDS + LVGL_METADATA_FIELDS
+    elif runtime_type == "GSP_BUNDLE":
+        required_metadata = UNIVERSAL_METADATA_FIELDS + GSP_METADATA_FIELDS
+    else:
+        required_metadata = []
+        violations.append(f"unsupported runtime_type: {runtime_type!r}")
     metadata = report.get("metadata", {})
-    for key in REQUIRED_METADATA_FIELDS:
+    for key in required_metadata:
         if key not in metadata:
             violations.append(f"missing metadata field: {key}")
     for scenario, body in report.get("scenarios", {}).items():

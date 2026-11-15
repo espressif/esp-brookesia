@@ -80,7 +80,7 @@ _FIELDS: Dict[str, Dict[str, Any]] = {
     },
     # --- task stacks -----------------------------------------------------
     "stack_hwm_kb": {
-        "metrics": ["stack_hwm_lv_adapter_kb", "stack_hwm_worker0_kb", "stack_hwm_touch_kb"],
+        "metrics": ["stack_hwm_lv_adapter_kb", "stack_hwm_worker0_kb", "stack_hwm_touch_kb", "stack_hwm_gsp_render_kb", "stack_hwm_gsp_decode_kb"],
         "status": PENDING,
         "reason": "display/worker/touch stack high-water marks not instrumented",
     },

@@ -38,6 +38,33 @@ def full_metadata():
     return meta
 
 
+# Runtime-specific metadata beyond META_KEYS: a GSP bundle capture carries these
+# instead of the four LVGL document fields.
+LVGL_META_KEYS = [
+    "lvgl_version", "esp_lv_adapter_version", "json_ui_document_version",
+    "doc_complexity",
+]
+
+GSP_META_KEYS = [
+    "gspc_version", "bundle_name", "bundle_scenes", "bundle_bytes",
+    "bundle_queue_depth", "content_complexity",
+]
+
+
+def gsp_metadata():
+    """Head record for a GSP_BUNDLE capture: universal + GSP fields, no LVGL fields."""
+    common = full_metadata()
+    meta = {key: common[key] for key in META_KEYS if key not in LVGL_META_KEYS}
+    meta.update({key: None for key in GSP_META_KEYS})
+    return {
+        "record": "metadata",
+        "test_suite": "ESP-Brookesia-Perf",
+        "app_id": "com.bench.app_a",
+        "runtime_type": "GSP_BUNDLE",
+        "metadata": meta,
+    }
+
+
 def make_records(n_samples=33, warmup_values=(999.0, 998.0, 997.0)):
     metadata = {
         "record": "metadata",
@@ -92,6 +119,31 @@ class ReportTests(unittest.TestCase):
         del report["metadata"]["present_semantics"]
         violations = validate_report(report)
         self.assertTrue(any("present_semantics" in v for v in violations))
+
+    def test_json_ui_report_with_legacy_fields_passes(self):
+        # Compatibility: a JSON_UI report carrying exactly the legacy metadata (and
+        # no warmup_rounds, as on-disk reports written before that key existed) must
+        # still validate.
+        report = build_report(make_records(33))
+        report["metadata"].pop("warmup_rounds", None)
+        self.assertEqual(validate_report(report), [])
+
+    def test_gsp_report_passes_validation(self):
+        recs = make_records(33)
+        recs.metadata = gsp_metadata()
+        report = build_report(recs)
+        self.assertEqual(validate_report(report), [])
+
+    def test_gsp_report_missing_gsp_field_fails(self):
+        recs = make_records(33)
+        recs.metadata = gsp_metadata()
+        recs.metadata["metadata"].pop("bundle_bytes")
+        report = build_report(recs)
+        self.assertTrue(any("bundle_bytes" in v for v in validate_report(report)))
+
+    def test_warmup_recorded_in_metadata(self):
+        report = build_report(make_records(33), warmup=3)
+        self.assertEqual(report["metadata"]["warmup_rounds"], 3)
 
     def test_judgment_value(self):
         stats = {"mean": 1.0, "p95": 2.0, "p99": 3.0}

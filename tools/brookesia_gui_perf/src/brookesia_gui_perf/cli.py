@@ -9,6 +9,7 @@ import sys
 from typing import List, Optional
 
 from brookesia_gui_perf.compare import compare_reports
+from brookesia_gui_perf.cross import cross_reports
 from brookesia_gui_perf.gate import check_gate
 from brookesia_gui_perf.parser import assess_log_integrity, parse_log
 from brookesia_gui_perf.report import build_report, validate_report
@@ -198,6 +199,34 @@ def _cmd_coverage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_cross(args: argparse.Namespace) -> int:
+    """LVGL vs GSP bake-off: parity gate + merged delta across report JSONs.
+
+    File and JSON errors raise through to main()'s (ValueError, OSError) handler
+    (exit 2); a parity failure exits 1, and the comparison JSON is still written
+    when -o is given, so a failed bake-off capture can still be inspected
+    offline.
+    """
+    lvgl_reports = [_load_json(pathlib.Path(path)) for path in args.lvgl]
+    gsp_reports = [_load_json(pathlib.Path(path)) for path in args.gsp]
+    result = cross_reports(lvgl_reports, gsp_reports)
+    if args.output:
+        out = pathlib.Path(args.output)
+        out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    for violation in result["parity"]["violations"]:
+        print(f"violation: {violation}", file=sys.stderr)
+    for scenario, metrics in result["scenarios"].items():
+        for metric, entry in metrics.items():
+            lvgl = entry["lvgl"]["mean"] if entry["lvgl"] else None
+            gsp = entry["gsp"]["mean"] if entry["gsp"] else None
+            print(
+                f"{scenario}/{metric}: judge={entry['judge']} lvgl={lvgl} gsp={gsp} "
+                f"delta_pct={entry['delta_pct']} n_ok={entry['n_ok']}"
+            )
+    print(f"PARITY={'OK' if result['parity']['ok'] else 'FAIL'}")
+    return 0 if result["parity"]["ok"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="brookesia-gui-perf")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -244,6 +273,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict", action="store_true", help="fail if any field is pending_instrumentation"
     )
     p_cov.set_defaults(func=_cmd_coverage)
+
+    p_cross = sub.add_parser(
+        "cross",
+        help="LVGL vs GSP bake-off: parity gate + cross-capture merged delta",
+    )
+    p_cross.add_argument("--lvgl", nargs="+", required=True,
+                         help="one or more LVGL (JSON_UI) report JSONs")
+    p_cross.add_argument("--gsp", nargs="+", required=True,
+                         help="one or more GSP (GSP_BUNDLE) report JSONs")
+    p_cross.add_argument("-o", "--output",
+                         help="write the comparison JSON (also on parity failure)")
+    p_cross.set_defaults(func=_cmd_cross)
     return parser
 
 
