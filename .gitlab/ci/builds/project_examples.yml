@@ -142,3 +142,32 @@ build_examples_system_perf_eval:
   timeout: 3 hour
   variables:
     EXAMPLE_DIR: examples/system/perf_eval
+# system/perf_eval GSP backend
+build_examples_system_perf_eval_gsp:
+  extends:
+    - .build_template
+    - .rules:build:examples_system_perf_eval
+  # The GSP variant must not ride build_apps' real build: the pre-hook's
+  # set-target sdkconfig outranks the backend fragment (an existing value beats
+  # the defaults chain, so the GUI backend choice would silently stay LVGL),
+  # which is also why sdkconfig.ci.backend_gsp stays out of the
+  # sdkconfig.ci.board.* glob above. The wrapper's GSP branch drives the same
+  # pre-hook steps itself, keeps the fragment at the end of the defaults chain
+  # and isolates the build in build_<target>_gsp. esp-gsp-tools supplies the
+  # gspc bundle compiler; the espressif/esp-gsp component pins the exact gspc
+  # version and downloads it on first use. release-v6.2 is the IDF version the
+  # GSP sdkconfig_hash chain was pinned on (sha256:70066135..., matching the
+  # local wrapper builds); any other version silently forks that chain.
+  timeout: 3 hour
+  parallel:
+    # Keep matrix values literal. GitLab shows raw variable names in matrix job names instead of expanded values.
+    matrix:
+      - IMAGE: "espressif/idf:release-v6.2"
+  script:
+    - pip list | grep idf-component-manager
+    - pip install --upgrade "idf-component-manager${ESP_IDF_COMPONENT_MANAGER_VERSION}"
+    - pip install -U esp-gsp-tools
+    - cd "${EXAMPLE_DIR}"
+    - PERF_EVAL_BACKEND=gsp ./build_perf_eval.sh
+  variables:
+    EXAMPLE_DIR: examples/system/perf_eval

@@ -19,22 +19,30 @@ set(_PERF_EVAL_BACKEND_SRCS "")
 if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
     list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp" "perf_frame_wrap_gsp.cpp"
          "perf_scenarios_gsp.cpp" "perf_gsp_surface.cpp")
-    # The carrier's GSP corpus: the settings scenes shared with
+    # The carrier's GSP corpus: the settings scenes VENDORED from
     # app/brookesia_app_settings (design section 6.5), compiled into this
-    # example with the same helpers and the same shared CJK font. The generated
+    # example with the same helpers and the same shared CJK font. The vendored
+    # copies carry one action-bearing tap_probe control per non-home scene
+    # (P3.2: the mixed_load dispatch coverage), so the corpus is this
+    # example's own declared content, not the settings app's. The generated
     # header exposes the scene indices and object keys the GSP drivers use.
-    set(app_settings_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../app/brookesia_app_settings")
+    set(perf_eval_gsp_dir "${CMAKE_CURRENT_LIST_DIR}/../gsp")
     set(perf_eval_gsp_scenes
-        "${app_settings_dir}/gsp/settings_home_1024.json"
-        "${app_settings_dir}/gsp/settings_my_device_1024.json"
-        "${app_settings_dir}/gsp/settings_display_1024.json"
-        "${app_settings_dir}/gsp/settings_wifi_1024.json"
-        "${app_settings_dir}/gsp/settings_wifi_connect_1024.json"
-        "${app_settings_dir}/gsp/settings_sound_1024.json"
-        "${app_settings_dir}/gsp/settings_language_1024.json"
-        "${app_settings_dir}/gsp/settings_theme_1024.json"
-        "${app_settings_dir}/gsp/settings_time_zone_1024.json"
+        "${perf_eval_gsp_dir}/settings_home_1024.json"
+        "${perf_eval_gsp_dir}/settings_my_device_1024.json"
+        "${perf_eval_gsp_dir}/settings_display_1024.json"
+        "${perf_eval_gsp_dir}/settings_wifi_1024.json"
+        "${perf_eval_gsp_dir}/settings_wifi_connect_1024.json"
+        "${perf_eval_gsp_dir}/settings_sound_1024.json"
+        "${perf_eval_gsp_dir}/settings_language_1024.json"
+        "${perf_eval_gsp_dir}/settings_theme_1024.json"
+        "${perf_eval_gsp_dir}/settings_time_zone_1024.json"
     )
+    # The scene list above is the single source of truth for the bundle's
+    # scene count: the metadata (perf_eval_main.cpp) reads it from
+    # perf_eval_build_info.h instead of a hand-copied literal that would
+    # drift when the list changes (P3.3).
+    list(LENGTH perf_eval_gsp_scenes PERF_EVAL_GSP_SCENE_COUNT)
     brookesia_gsp_prepare_theme(perf_eval_light_scenes light ${perf_eval_gsp_scenes})
 elseif(CONFIG_BROOKESIA_GUI_BACKEND_LVGL)
     # The embedded JSON corpus backs the LVGL Golden Case only: the GSP build
@@ -84,7 +92,7 @@ if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
     brookesia_gsp_add_bundle(${COMPONENT_LIB}
         SCENES "${perf_eval_light_scenes}"
         PIXEL_FORMAT rgb565
-        DYNAMIC_FONT "${app_settings_dir}/gsp/fonts/DroidSansFallback-CommonChinese.ttf"
+        DYNAMIC_FONT "${perf_eval_gsp_dir}/fonts/DroidSansFallback-CommonChinese.ttf"
         SYMBOL perf_eval_settings
     )
     # Bundle facts stamp (PERF_EVAL_GSPB_BYTES / PERF_EVAL_GSP_COMPONENTS): the
@@ -247,7 +255,16 @@ if(NOT PERF_EVAL_BOARD_ALIAS)
     message(WARNING "perf_eval: board id unresolved at configure time "
         "(BOARD='${BOARD}', CONFIG_PERF_EVAL_BOARD_ID='${CONFIG_PERF_EVAL_BOARD_ID}')")
 endif()
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/perf_eval_build_info.h"
-    "#pragma once\n#define PERF_EVAL_SDKCONFIG_HASH \"sha256:${PERF_EVAL_SDKCONFIG_SHA}\"\n"
-    "#define PERF_EVAL_BOARD_ID \"${PERF_EVAL_BOARD_ALIAS}\"\n")
+set(_perf_eval_build_info "#pragma once\n#define PERF_EVAL_SDKCONFIG_HASH \"sha256:${PERF_EVAL_SDKCONFIG_SHA}\"\n")
+string(APPEND _perf_eval_build_info "#define PERF_EVAL_BOARD_ID \"${PERF_EVAL_BOARD_ALIAS}\"\n")
+# The GSP-only scene count rides the same header: it exists exactly when the
+# GSP branch above ran, so LVGL and pending-configure builds keep the
+# two-line header byte-identical to the pre-P3 shape (their sdkconfig hash
+# gate compares this file's hash source, not the header, but the header
+# content staying stable keeps the LVGL build's binary reproducible too).
+if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
+    string(APPEND _perf_eval_build_info
+        "#define PERF_EVAL_GSP_SCENE_COUNT ${PERF_EVAL_GSP_SCENE_COUNT}\n")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/perf_eval_build_info.h" "${_perf_eval_build_info}")
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

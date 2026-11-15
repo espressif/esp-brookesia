@@ -635,6 +635,9 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // 80 ms press-hold dwell is harness gesture shape, not framework latency. The
 // smoke phase verifies the tap lands, and a full-miss run switches the target
 // control, the plan's decision point 2.
+// Record-only extras on the action seconds: tap_px_delta / tap_flush_delta
+// (wrap-counter deltas over the press-inject-to-CALL window) and
+// tap_render_busy_ms (the esp_gsp_render_stats busy delta over the window).
 // ---------------------------------------------------------------------------
 void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
 {
@@ -670,12 +673,26 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     if (auto *host = esp_brookesia::gui::gsp::AppHost::current(); host != nullptr) {
         handle = host->handle();
     }
-    // Touch target: the home scene's open_device row button (carries a
-    // callback in the scene JSON, rect 12,8 892x60 inside the card at 54,88 →
-    // tap center 512,126). Verified by the smoke: a tap here produces CALL
-    // events; the plan's decision point 2 fallback (re-target) was not needed.
-    constexpr int16_t kTapX = 512;
-    constexpr int16_t kTapY = 126;
+    // Touch targets: every settings scene carries an actionable header button
+    // inside the full-width header bar (home: header_exit at 860,13 140x48;
+    // all others: header_back at 16,9 88x56) — verified against the scene
+    // JSONs, so the tap lands on the ACTIVE scene whatever the switch cycle
+    // selected (the plan's decision point 2).
+    struct SceneTapPoint {
+        int16_t x;
+        int16_t y;
+    };
+    static constexpr SceneTapPoint kTapPoints[kGspSceneCount] = {
+        {930, 37},  // home: header_exit
+        {60, 37},   // my_device: header_back
+        {60, 37},   // display
+        {60, 37},   // wifi
+        {60, 37},   // wifi_connect
+        {60, 37},   // sound
+        {60, 37},   // language
+        {60, 37},   // theme
+        {60, 37},   // time_zone
+    };
     uint32_t push_tag = kPushTagBase + 500000;
     uint32_t dispatch_misses = 0;
     uint32_t switch_misses = 0;
@@ -686,14 +703,7 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     (void)gsp_push_window(surface, &kSceneTitleKeys[0], kMixedPushHz, true,
                           push_tag, 3000000LL, submit_sum_us);
     if (bench_probe != nullptr && handle != nullptr) {
-        bench_probe->last_action_us.store(0, std::memory_order_relaxed);
-        (void)esp_gsp_inject_touch(handle, kTapX, kTapY, true);
-        const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
-        while (esp_timer_get_time() < deadline &&
-                bench_probe->last_action_us.load(std::memory_order_acquire) == 0) {
-            vTaskDelay(pdMS_TO_TICKS(2));
-        }
-        (void)esp_gsp_inject_touch(handle, kTapX, kTapY, false);
+        (void)gsp_tap_dispatch(handle, kTapPoints[0].x, kTapPoints[0].y, dispatch_misses);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI);
@@ -702,11 +712,18 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     for (uint32_t second = 0; second < kMixedSeconds; ++second) {
         double dispatch_ms = -1.0;
         double switch_ms = -1.0;
+        GspTapWindow tap_window {};
         const bool action_second = (second % kMixedSwitchEveryS == 0);
         if (action_second) {
             // Tap then switch at the top of the second; the dispatch endpoint
             // is the framework CALL event, the switch endpoint the first paint.
-            dispatch_ms = gsp_tap_dispatch(handle, kTapX, kTapY, dispatch_misses);
+            // The tap window covers exactly the tap helper (press inject to
+            // the CALL event poll): the switch's own paint below stays out.
+            const SceneTapPoint &tap =
+                kTapPoints[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
+            perf_gsp_tap_window_open(handle);
+            dispatch_ms = gsp_tap_dispatch(handle, tap.x, tap.y, dispatch_misses);
+            tap_window = perf_gsp_tap_window_close(handle);
             frame_latency_arm();
             const uint16_t scene = kGspScenes[switch_idx % kGspSceneCount];
             auto switched = surface.show_scene(scene);
@@ -730,6 +747,19 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
             ms.add(kMetricSwitchMs, switch_ms);
+            // Extras ride only a live session: without the handle no tap was
+            // injected and the deltas would describe an empty interval.
+            if (handle != nullptr) {
+                ms.add(kMetricTapPxDelta, static_cast<double>(tap_window.px_delta));
+                ms.add(kMetricTapFlushDelta, static_cast<double>(tap_window.flush_delta));
+                ms.add(kMetricTapRenderBusyMs,
+                       tap_window.render_busy_delta_us < 0
+                       ? -1.0 : static_cast<double>(tap_window.render_busy_delta_us) / 1000.0);
+            } else {
+                ms.add(kMetricTapPxDelta, -1.0);
+                ms.add(kMetricTapFlushDelta, -1.0);
+                ms.add(kMetricTapRenderBusyMs, -1.0);
+            }
         }
         ms.add(kMetricSramFreeKb,
                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
@@ -751,6 +781,10 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
 // mixed_load); the delay endpoint is the first px>0 write after the inject,
 // the dispatch endpoint runs from the release inject to the framework's CALL
 // event. Press and release per tap, same as the LVGL tap cycle.
+// Record-only extras: tap_px_delta / tap_flush_delta (wrap-counter deltas
+// over the arm-to-collect window) and tap_render_busy_ms (the
+// esp_gsp_render_stats busy delta over the same window) — the P1 drift
+// analysis's full-vs-partial press-frame readout.
 // ---------------------------------------------------------------------------
 void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
 {
@@ -767,9 +801,11 @@ void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
     if (auto *host = esp_brookesia::gui::gsp::AppHost::current(); host != nullptr) {
         handle = host->handle();
     }
-    // Same home-scene open_device target as mixed_load (plan decision point 2).
-    constexpr int16_t kTapX = 512;
-    constexpr int16_t kTapY = 126;
+    // Tap target: the home scene's header_exit (actionable, always visible;
+    // scene-JSON verified). 40 taps on one static scene — the plan's decision
+    // point 2 fallback (re-target) was not needed.
+    constexpr int16_t kTapX = 930;
+    constexpr int16_t kTapY = 37;
     uint32_t misses = 0;
     for (uint32_t w = 0; w < kWarmupRounds; ++w) {
         if (handle != nullptr) {
@@ -783,13 +819,33 @@ void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
             // Arm the flush endpoint before the press; the dispatch endpoint
             // rides the same tap through the helper (press -> 80 ms hold ->
             // release), measured from the release inject to the CALL event.
+            // The tap window opens on the same arm and closes after both
+            // endpoints: its deltas cover the tap's whole frame train (the
+            // press frame, the release frame and any aux writes between the
+            // injects — the P1 analysis's full-vs-partial press-frame
+            // readout, with flush_delta decomposing the train).
             frame_latency_arm();
+            perf_gsp_tap_window_open(handle);
             dispatch_ms = gsp_tap_dispatch(handle, kTapX, kTapY, misses);
             feedback_ms = poll_latency_ms(misses);
         }
+        const GspTapWindow tap_window = perf_gsp_tap_window_close(handle);
         ms.reset();
         ms.add(kMetricFeedbackDelayMs, feedback_ms);
         ms.add(kMetricEventDispatchMs, dispatch_ms);
+        // Extras ride only a live session: without the handle no tap was
+        // injected and the deltas would describe an empty interval.
+        if (handle != nullptr) {
+            ms.add(kMetricTapPxDelta, static_cast<double>(tap_window.px_delta));
+            ms.add(kMetricTapFlushDelta, static_cast<double>(tap_window.flush_delta));
+            ms.add(kMetricTapRenderBusyMs,
+                   tap_window.render_busy_delta_us < 0
+                   ? -1.0 : static_cast<double>(tap_window.render_busy_delta_us) / 1000.0);
+        } else {
+            ms.add(kMetricTapPxDelta, -1.0);
+            ms.add(kMetricTapFlushDelta, -1.0);
+            ms.add(kMetricTapRenderBusyMs, -1.0);
+        }
         em.sample(kScenarioFeedbackDelay, static_cast<int32_t>(i), ms);
     }
     stop_bench_app(sys, app_id);

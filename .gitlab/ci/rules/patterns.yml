@@ -806,6 +806,9 @@
   - "examples/system/perf_eval/main/**/*"
   - "examples/system/perf_eval/littlefs/**/*"
   - "examples/system/perf_eval/res/**/*"
+  # GSP backend: the vendored bundle scenes and the build wrapper its CI job runs.
+  - "examples/system/perf_eval/gsp/**/*"
+  - "examples/system/perf_eval/build_perf_eval.sh"
   - "examples/system/perf_eval/components/**/*"
   - "examples/system/perf_eval/CMakeLists.txt"
   - "examples/system/perf_eval/idf_ext.py"

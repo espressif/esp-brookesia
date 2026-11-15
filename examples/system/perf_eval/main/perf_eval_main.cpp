@@ -27,7 +27,9 @@
 // gspc 0.5.0 with esp-gsp 1.4.0 (plan tech stack); the tools package carries
 // no version macro, so it is a literal like kLvglAdapterVersion.
 constexpr const char *kGspcVersion = "0.5.0";
-constexpr uint32_t kGspBundleSceneCount = 9;
+// The bundle's scene count is stamped by the build from the CMake scene list
+// (PERF_EVAL_GSP_SCENE_COUNT in perf_eval_build_info.h) — the list is the
+// single source of truth, so no hand-copied literal can drift from it.
 #elif CONFIG_BROOKESIA_GUI_BACKEND_LVGL
 #include "lvgl.h"
 #include "lv_version.h"
@@ -103,10 +105,11 @@ void emit_metadata_gsp()
     json += "\"cpu_freq_mhz\":" + std::to_string(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) + ",";
     json += "\"gspc_version\":\"" + std::string(kGspcVersion) + "\",";
     json += "\"bundle_name\":\"perf_eval_settings\",";
-    json += "\"bundle_scenes\":" + std::to_string(kGspBundleSceneCount) + ",";
+    json += "\"bundle_scenes\":" + std::to_string(PERF_EVAL_GSP_SCENE_COUNT) + ",";
     json += "\"bundle_bytes\":" + std::to_string(bundle_bytes) + ",";
     json += "\"bundle_queue_depth\":" + std::to_string(CONFIG_ESP_GSP_QUEUE_DEPTH) + ",";
-    json += "\"content_complexity\":{\"scene_count\":" + std::to_string(kGspBundleSceneCount) +
+    json += "\"content_complexity\":{\"scene_count\":" +
+            std::to_string(PERF_EVAL_GSP_SCENE_COUNT) +
             ",\"component_count\":" + std::to_string(component_count) +
             ",\"bundle_bytes\":" + std::to_string(bundle_bytes) + "},";
     json += "\"fixture_version\":\"" + std::string(kFixtureVersion) + "\",";

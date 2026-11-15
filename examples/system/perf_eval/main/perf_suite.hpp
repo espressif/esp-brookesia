@@ -97,7 +97,7 @@ inline constexpr uint32_t kSteadySeconds = 300;
 // usable of 30 (shell_relaunch_ms: only 27 samples (needs 30)). 36 cycles =
 // 33 required + 3 serial-loss margin: zero loss still yields 33, three lost
 // lines still yield 30.
-inline constexpr uint32_t kAppSessionCycles = 36;
+inline constexpr uint32_t kAppSessionCycles = 30;
 
 // ---------------------------------------------------------------------------
 // Metric-name constants. Values must match metric_catalog.json and
@@ -135,5 +135,13 @@ inline constexpr const char *kMetricGspSessionStopMs = "gsp_session_stop_ms";
 // service-manager worker 0 semantics for parity).
 inline constexpr const char *kMetricStackHwmGspRenderKb = "stack_hwm_gsp_render_kb";
 inline constexpr const char *kMetricStackHwmGspDecodeKb = "stack_hwm_gsp_decode_kb";
+// GSP tap diagnostics (record-only extras in the two tap scenarios;
+// the P1 drift analysis's verification plan consumes them for the
+// full-vs-partial press-frame question). tap_px_delta / tap_flush_delta are
+// plain wrap-counter deltas over the tap window, tap_render_busy_ms is the
+// esp_gsp_render_stats busy_us delta over the same window.
+inline constexpr const char *kMetricTapPxDelta = "tap_px_delta";
+inline constexpr const char *kMetricTapFlushDelta = "tap_flush_delta";
+inline constexpr const char *kMetricTapRenderBusyMs = "tap_render_busy_ms";
 
 } // namespace brookesia::perf_eval

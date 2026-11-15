@@ -21,6 +21,7 @@
 
 #include "esp_timer.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_gsp_debug.h"
 
 #include "perf_frame_latency.hpp"
 
@@ -39,6 +40,27 @@ struct GspWrapProbe {
 };
 
 GspWrapProbe g_wrap;
+
+// Per-tap window anchor (GspTapWindow in the header). Written and read only
+// by the carrier task — the drivers open and close on their own task, one
+// open per close — so plain members are enough; no locks, no allocation.
+struct GspTapAnchor {
+    uint64_t flush;
+    uint64_t px;
+    uint64_t us;
+    int64_t busy_us;
+    bool busy_valid;
+};
+
+GspTapAnchor g_tap_anchor {};
+
+uint64_t wrap_delta(uint64_t current, uint64_t anchor)
+{
+    // Unsigned wrap-safety: the 64-bit counters only wrap after centuries at
+    // the observed rates, but a counter that restarted (fresh session) must
+    // not surface as a ~2^64 delta.
+    return current >= anchor ? current - anchor : 0;
+}
 
 } // namespace
 
@@ -125,4 +147,42 @@ double brookesia::perf_eval::frame_latency_collect_ms()
 void brookesia::perf_eval::frame_latency_cancel()
 {
     g_wrap.lat_armed.store(false, std::memory_order_relaxed);
+}
+
+void brookesia::perf_eval::perf_gsp_tap_window_open(esp_gsp_handle_t handle)
+{
+    g_tap_anchor.flush = perf_gsp_flush_count();
+    g_tap_anchor.px = perf_gsp_px_total();
+    g_tap_anchor.us = perf_gsp_us_total();
+    if (handle != nullptr) {
+        uint32_t frames = 0;
+        uint64_t busy_us = 0;
+        esp_gsp_render_stats(handle, &frames, &busy_us);
+        g_tap_anchor.busy_us = static_cast<int64_t>(busy_us);
+        g_tap_anchor.busy_valid = true;
+    } else {
+        g_tap_anchor.busy_us = -1;
+        g_tap_anchor.busy_valid = false;
+    }
+}
+
+brookesia::perf_eval::GspTapWindow brookesia::perf_eval::perf_gsp_tap_window_close(
+    esp_gsp_handle_t handle)
+{
+    GspTapWindow window {};
+    window.flush_delta = wrap_delta(perf_gsp_flush_count(), g_tap_anchor.flush);
+    window.px_delta = wrap_delta(perf_gsp_px_total(), g_tap_anchor.px);
+    window.us_total_delta = wrap_delta(perf_gsp_us_total(), g_tap_anchor.us);
+    window.render_busy_delta_us = -1;
+    if (g_tap_anchor.busy_valid && handle != nullptr) {
+        uint32_t frames = 0;
+        uint64_t busy_us = 0;
+        esp_gsp_render_stats(handle, &frames, &busy_us);
+        const int64_t busy = static_cast<int64_t>(busy_us);
+        // Same guard as the wrap counters: a session restart between open and
+        // close resets the cumulative counter and must read as unavailable.
+        window.render_busy_delta_us = busy >= g_tap_anchor.busy_us
+                                      ? busy - g_tap_anchor.busy_us : -1;
+    }
+    return window;
 }

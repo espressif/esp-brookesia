@@ -58,6 +58,9 @@
     "startup_scene_ack_ms",
     "submit_ms",
     "switch_ms",
+    "tap_flush_delta",
+    "tap_px_delta",
+    "tap_render_busy_ms",
     "ticks",
     "updates_per_s"
   ]

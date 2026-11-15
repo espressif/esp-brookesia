@@ -274,6 +274,8 @@
     - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-component_brookesia_gui_interface]
     - if: !reference [.patterns-if-dev-push, if]
+      changes: !reference [.patterns-component_brookesia_gui_gsp]
+    - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-component_brookesia_gui_lvgl]
     - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-component_brookesia_hal_adaptor]
