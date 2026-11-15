@@ -50,6 +50,10 @@ struct FrameProbe {
     std::atomic<uint64_t> px_total{0};
     std::atomic<uint32_t> write_idx{0};
     std::atomic<uint64_t> ready_count{0};
+    // Flush-event counter for the common suite's flush_rate metric: one
+    // FLUSH_FINISH per partial-buffer write, diffed over sampling windows
+    // exactly like ready_count is for fps. Pure addition.
+    std::atomic<uint64_t> flush_count{0};
     // Presented tier: the display service's frame-presented signal (panel
     // FrameDone) counted and timestamped, so a phase can diff submitted vs
     // presented throughput the v1.8 two-tier semantic asks for.
@@ -156,6 +160,7 @@ void frame_probe_install(lv_display_t *disp)
             int64_t expected = 0;
             g_frames.lat_first_px_us.compare_exchange_strong(expected, now, std::memory_order_relaxed);
         }
+        g_frames.flush_count.fetch_add(1, std::memory_order_relaxed);
         g_frames.window_px.fetch_add(px, std::memory_order_relaxed);
         g_frames.px_total.fetch_add(px, std::memory_order_relaxed);
         if (g_frames.flush_open.exchange(false, std::memory_order_relaxed)) {
@@ -431,4 +436,19 @@ double brookesia::perf_eval::frame_latency_collect_ms()
 void brookesia::perf_eval::frame_latency_cancel()
 {
     g_frames.lat_armed.store(false, std::memory_order_relaxed);
+}
+
+// ---------------------------------------------------------------------------
+// Window counters for the common suite's fps / flush_rate derivations (the
+// frame-source task exposed only the presented tier; Task 4 flagged these two
+// as the common-suite dependency). flush_count counts FLUSH_FINISH events and
+// frame_count is the ready_count alias (px>0 refresh cycles completed).
+uint64_t frame_probe_frame_count()
+{
+    return g_frames.ready_count.load(std::memory_order_relaxed);
+}
+
+uint64_t frame_probe_flush_count()
+{
+    return g_frames.flush_count.load(std::memory_order_relaxed);
 }

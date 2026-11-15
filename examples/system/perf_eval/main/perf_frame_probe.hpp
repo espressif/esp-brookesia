@@ -17,6 +17,12 @@ void frame_probe_install(lv_display_t *disp);
 void frame_probe_reset_window();
 bool frame_probe_add_window_metrics(brookesia::perf_eval::bench::MetricSet &metrics);
 
+// Window counters for the common suite (bake-off): fps diffs frame_count and
+// flush_rate diffs flush_count over the driver's sampling window. flush_count
+// counts FLUSH_FINISH events; frame_count is the px>0 refresh-cycle counter.
+uint64_t frame_probe_frame_count();
+uint64_t frame_probe_flush_count();
+
 // The LvglDisplaySource frame/flush/dropped counters keep their existing
 // passthrough: flows read them via LvglDisplaySource directly, so no
 // frame_probe_frame_count()/flush_count()/dropped_count() wrappers exist here

@@ -2153,6 +2153,20 @@ void perf_eval_lvgl_main(void *arg)
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
+    // Common-suite exam drivers (bake-off design section 6.2): the six common
+    // scenarios the legacy suite above does not already cover. They run after
+    // the steady_state soak with logs already pressed to WARN (same noise
+    // floor), each self-contained — own bench-app sessions, own document
+    // instances — so none of the flow's locals leak into their measurements.
+    // Their steady_state/feedback_delay/lifecycle_leak counterparts reuse the
+    // legacy drivers above verbatim (same names, same parameters).
+    brookesia::perf_eval::run_lvgl_startup(*system, emitter, metrics);
+    brookesia::perf_eval::run_lvgl_scene_cycle(*system, emitter, metrics);
+    brookesia::perf_eval::run_lvgl_open_fixed(*system, emitter, metrics);
+    brookesia::perf_eval::run_lvgl_push_load(*system, emitter, metrics);
+    brookesia::perf_eval::run_lvgl_push_ladder(*system, emitter, metrics);
+    brookesia::perf_eval::run_lvgl_mixed_load(*system, emitter, metrics);
+
     // ESP_LOG stops emitting once the steady-state soak is under way, while the direct
     // write used for [BENCH] records keeps working, so completion is reported on that
     // channel; a log-line marker would never be observed.

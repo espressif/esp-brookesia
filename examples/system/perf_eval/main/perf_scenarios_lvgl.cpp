@@ -1,0 +1,670 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+// LVGL common-suite drivers for the bake-off exam (design section 6.2): the
+// six common scenarios the legacy flow does not already cover. The legacy
+// flow owns lifecycle_leak, feedback_delay and steady_state (same names and
+// parameters, reused verbatim); these six run after the legacy steady_state
+// block with logs pressed to WARN, each one self-contained so it depends on
+// nothing from the flow's locals — own document instances, own bench-app
+// sessions, own fixtures — and tears them down before returning.
+//
+// Measurement discipline (v1.8 section 1.2 + design note A): every latency
+// goes through the shared flush-layer endpoint (perf_frame_latency.hpp) with
+// a 2 x refresh period x 10 timeout recorded as -1 plus a logged miss count;
+// submit_ms is the synchronous call's wall time; fps and flush_rate are
+// window deltas of the probe counters; warmup iterations never emit samples.
+//
+// The scenario begin/end markers are direct stdout writes, not ESP_LOG: the
+// flow presses the log to WARN before these drivers run, and the completed
+// marker already uses the same direct-write channel precisely because ESP_LOG
+// is not guaranteed there. The host log assertions grep the marker text, not
+// the log-level prefix.
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_lv_adapter.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+
+#include "brookesia/system_core.hpp"
+
+#include "perf_bench.hpp"
+#include "perf_common.hpp"
+#include "perf_eval_app.hpp"
+#include "perf_eval_res.hpp"
+#include "perf_frame_latency.hpp"
+#include "perf_frame_probe.hpp"
+
+using esp_brookesia::system::core::AppId;
+using esp_brookesia::system::core::System;
+using Emitter = brookesia::perf_eval::bench::Emitter;
+using MetricSet = brookesia::perf_eval::bench::MetricSet;
+
+namespace brookesia::perf_eval {
+namespace {
+
+const char *TAG = "PerfEval";
+
+// Same corpus location the flow materialised at boot; the drivers only read
+// the staged files and the embedded document bytes.
+constexpr const char *kAppDir = "apps/brookesia.general.settings/res";
+const std::string kResDir = std::string("/littlefs/perf_eval/") + kAppDir;
+
+// Latency-poll timeout (frame-source task contract): 2 x declared refresh
+// period x 10. A collect that runs past it is a miss (-1, counted, logged).
+constexpr int64_t kLatencyTimeoutMs = 2 * static_cast<int64_t>(LV_DEF_REFR_PERIOD) * 10;
+
+// Tag base for pushed binding values so repeated runs never compare equal
+// strings (a binding push whose text never changes draws no new frame).
+constexpr uint32_t kPushTagBase = 900000;
+
+int64_t now_ms()
+{
+    return esp_timer_get_time() / 1000;
+}
+
+std::string fetch_root_json()
+{
+    const PerfEvalResEntry *root = perf_eval_res_find((std::string(kAppDir) + "/root.json").c_str());
+    if (root == nullptr) {
+        return {};
+    }
+    return std::string(reinterpret_cast<const char *>(root->data), perf_eval_res_size(root));
+}
+
+// Polls the shared latency endpoint armed by the caller. Returns the elapsed
+// milliseconds, or -1.0 (and counts the miss) when the first px>0 flush has
+// not landed within kLatencyTimeoutMs.
+double poll_latency_ms(uint32_t &misses)
+{
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    while (esp_timer_get_time() < deadline) {
+        const double ms = frame_latency_collect_ms();
+        if (ms >= 0.0) {
+            return ms;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    frame_latency_cancel();
+    ++misses;
+    return -1.0;
+}
+
+struct FrameWindow {
+    uint64_t frames;
+    uint64_t flushes;
+};
+
+FrameWindow frame_window()
+{
+    return {frame_probe_frame_count(), frame_probe_flush_count()};
+}
+
+// The legacy flow leaves its stopped bench-app record behind (stop_app only
+// unloads the document); installing another instance with the same manifest id
+// would be rejected, so clear any previous record first.
+void uninstall_existing_bench(System &sys)
+{
+    for (const auto &app : sys.list_apps()) {
+        if (app.manifest.id == "perf_eval_bench") {
+            (void)sys.uninstall_app(app.app_id);
+        }
+    }
+}
+
+// Installs, starts and drives the bench app to /debug, where the push paths
+// live. Returns the app id, or INVALID after logging the failure.
+AppId start_bench_app(System &sys, const std::string &doc_json)
+{
+    uninstall_existing_bench(sys);
+    auto app = std::make_shared<esp_brookesia::perf_eval::PerfEvalApp>();
+    app->set_document(doc_json, kResDir);
+    auto installed = sys.install_app(app);
+    if (!installed) {
+        ESP_LOGE(TAG, "bench app install failed: %s", installed.error().c_str());
+        return esp_brookesia::system::core::INVALID_APP_ID;
+    }
+    auto started = sys.start_app(installed.value());
+    if (!started) {
+        ESP_LOGE(TAG, "bench app start failed: %s", started.error().c_str());
+        (void)sys.uninstall_app(installed.value());
+        return esp_brookesia::system::core::INVALID_APP_ID;
+    }
+    auto to_debug = sys.gui_trigger_screen_flow(installed.value(), "settings_content",
+                                                "settings.open.debug");
+    if (!to_debug) {
+        ESP_LOGE(TAG, "flow to /debug failed: %s", to_debug.error().c_str());
+    }
+    vTaskDelay(pdMS_TO_TICKS(1200));
+    return installed.value();
+}
+
+void stop_bench_app(System &sys, AppId app_id)
+{
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    (void)sys.stop_app(app_id);
+    (void)sys.uninstall_app(app_id);
+}
+
+void make_push_batch(std::vector<esp_brookesia::gui::BindingValueUpdate> &batch, uint32_t tag)
+{
+    batch.clear();
+    const char *paths[3] = {
+        "/debug/page/switch_caption",
+        "/debug/page/memory_caption",
+        "/debug/page/thread_caption"
+    };
+    for (int32_t b = 0; b < 3; ++b) {
+        char text[24];
+        snprintf(text, sizeof(text), "b%lu:%u", (unsigned long)tag, (unsigned)b);
+        batch.push_back({paths[b], "labelProps.text", text});
+    }
+}
+
+// Drives the pushes of one window at the given rate, accumulating the enqueue
+// wall time and the push count. Returns the pushes actually made.
+uint32_t push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_mode,
+                     uint32_t &push_tag, int64_t window_us,
+                     std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
+                     double &submit_sum_us)
+{
+    const int64_t period_us = 1000000LL / rate_hz;
+    const int64_t window_end = esp_timer_get_time() + window_us;
+    int64_t deadline = esp_timer_get_time();
+    uint32_t pushes = 0;
+    submit_sum_us = 0.0;
+    while (esp_timer_get_time() < window_end) {
+        make_push_batch(batch, push_tag++);
+        const int64_t t0 = esp_timer_get_time();
+        if (single_mode) {
+            for (const auto &one : batch) {
+                (void)sys.gui_set_binding_value(app_id, one.absolute_path, one.key, one.value);
+            }
+        } else {
+            (void)sys.gui_set_binding_values(app_id, batch);
+        }
+        submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
+        ++pushes;
+        deadline += period_us;
+        const int64_t now_us = esp_timer_get_time();
+        if (deadline > now_us) {
+            vTaskDelay(pdMS_TO_TICKS((deadline - now_us) / 1000));
+        } else {
+            deadline = now_us;
+        }
+    }
+    return pushes;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// startup (contract: first_present_ms P95, submit_ms): 40 full app start
+// cycles after 3 warmup cycles. Each cycle installs and starts a fresh bench
+// app — the start call parses the whole document and mounts the flow's
+// initial screen — and the latency endpoint closes on the first px>0 flush
+// that paints it. stop+uninstall restore the boot basis per cycle.
+// ---------------------------------------------------------------------------
+void run_lvgl_startup(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioStartup); fflush(stdout);
+    // The legacy flow leaves its stopped bench-app record behind; without this
+    // pre-clean every install in this driver is rejected and the scenario
+    // degrades to 40 samples of -1 (the device smoke caught exactly that).
+    uninstall_existing_bench(sys);
+    const std::string doc = fetch_root_json();
+    uint32_t misses = 0;
+    int32_t sample = 0;
+    for (uint32_t cycle = 0; cycle < kWarmupRounds + kStartupCycles; ++cycle) {
+        const bool warmup = cycle < kWarmupRounds;
+        auto app = std::make_shared<esp_brookesia::perf_eval::PerfEvalApp>();
+        app->set_document(doc, kResDir);
+        auto installed = sys.install_app(app);
+        if (!installed) {
+            ESP_LOGE(TAG, "startup: install failed: %s", installed.error().c_str());
+            if (!warmup) {
+                ms.reset();
+                ms.add(kMetricFirstPresentMs, -1.0);
+                ms.add(kMetricSubmitMs, -1.0);
+                em.sample(kScenarioStartup, sample++, ms);
+            }
+            continue;
+        }
+        frame_latency_arm();
+        const int64_t t0 = now_ms();
+        auto started = sys.start_app(installed.value());
+        const double submit_ms = static_cast<double>(now_ms() - t0);
+        const double first_present = poll_latency_ms(misses);
+        if (!warmup) {
+            ms.reset();
+            ms.add(kMetricFirstPresentMs, first_present);
+            ms.add(kMetricSubmitMs, submit_ms);
+            em.sample(kScenarioStartup, sample++, ms);
+        }
+        (void)sys.stop_app(installed.value());
+        (void)sys.uninstall_app(installed.value());
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioStartup, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// scene_cycle (contract: switch_ms P95, fps, submit_ms): 60 mount switches
+// over 6 laps of the settings screens, unmounting each screen so every switch
+// rebuilds it. The 1 s settle after each switch feeds the fps window; the
+// switch's own paint is the latency endpoint instead.
+// ---------------------------------------------------------------------------
+void run_lvgl_scene_cycle(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioSceneCycle); fflush(stdout);
+    const std::string doc = fetch_root_json();
+    auto doc_id = sys.system_gui_load_json("/", doc, kResDir);
+    if (!doc_id) {
+        ESP_LOGE(TAG, "scene_cycle: doc load failed: %s", doc_id.error().c_str());
+        return;
+    }
+    uint32_t misses = 0;
+    for (uint32_t w = 0; w < kWarmupRounds; ++w) {
+        (void)sys.system_gui_mount_screen(doc_id.value(), "/settings_home");
+        vTaskDelay(pdMS_TO_TICKS(kSceneCycleSettleMs));
+        (void)sys.system_gui_unmount_screen(doc_id.value(), "/settings_home");
+    }
+    int32_t sample = 0;
+    for (uint32_t round = 0; round < kSceneCycleLaps && sample < kSceneCycleSwitches; ++round) {
+        for (size_t i = 0; i < perf_eval_res_screen_count && sample < kSceneCycleSwitches; ++i) {
+            const PerfEvalResScreen &sc = perf_eval_res_screens[i];
+            if (std::strcmp(sc.dir, kAppDir) != 0) {
+                continue;
+            }
+            const std::string screen_path = std::string("/") + sc.screen_id;
+            frame_latency_arm();
+            const int64_t t0 = now_ms();
+            auto mounted = sys.system_gui_mount_screen(doc_id.value(), screen_path);
+            const double submit_ms = static_cast<double>(now_ms() - t0);
+            const double switch_ms = poll_latency_ms(misses);
+            const FrameWindow w0 = frame_window();
+            vTaskDelay(pdMS_TO_TICKS(kSceneCycleSettleMs));
+            const FrameWindow w1 = frame_window();
+            ms.reset();
+            ms.add(kMetricSwitchMs, mounted.has_value() ? switch_ms : -1.0);
+            ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+            ms.add(kMetricSubmitMs, submit_ms);
+            em.sample(kScenarioSceneCycle, sample, ms);
+            ++sample;
+            (void)sys.system_gui_unmount_screen(doc_id.value(), screen_path);
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+    }
+    printf("PerfEval: scenario %s end (samples=%d misses=%u)\n", kScenarioSceneCycle, (int)sample, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// open_fixed (contract: open_ms P95, submit_ms): 40 samples, each the mean of
+// 4 mount/unmount repeats of the same heavy screen, so the distribution is
+// homogeneous (the legacy mount_fixed_screen rationale).
+// ---------------------------------------------------------------------------
+void run_lvgl_open_fixed(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioOpenFixed); fflush(stdout);
+    const std::string doc = fetch_root_json();
+    auto doc_id = sys.system_gui_load_json("/", doc, kResDir);
+    if (!doc_id) {
+        ESP_LOGE(TAG, "open_fixed: doc load failed: %s", doc_id.error().c_str());
+        return;
+    }
+    const std::string screen_path = "/debug";
+    uint32_t misses = 0;
+    for (uint32_t w = 0; w < kWarmupRounds; ++w) {
+        (void)sys.system_gui_mount_screen(doc_id.value(), screen_path);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        (void)sys.system_gui_unmount_screen(doc_id.value(), screen_path);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    for (uint32_t i = 0; i < kOpenFixedSamples; ++i) {
+        double lat_sum = 0.0;
+        double submit_sum = 0.0;
+        bool all_ok = true;
+        for (uint32_t r = 0; r < kOpenFixedRepeats; ++r) {
+            frame_latency_arm();
+            const int64_t t0 = now_ms();
+            auto mounted = sys.system_gui_mount_screen(doc_id.value(), screen_path);
+            submit_sum += static_cast<double>(now_ms() - t0);
+            const double open_ms = poll_latency_ms(misses);
+            (void)sys.system_gui_unmount_screen(doc_id.value(), screen_path);
+            vTaskDelay(pdMS_TO_TICKS(50));
+            if (!mounted.has_value() || open_ms < 0.0) {
+                all_ok = false;
+            }
+            lat_sum += std::max(open_ms, 0.0);
+        }
+        ms.reset();
+        ms.add(kMetricOpenMs, all_ok ? lat_sum / kOpenFixedRepeats : -1.0);
+        ms.add(kMetricSubmitMs, submit_sum / kOpenFixedRepeats);
+        em.sample(kScenarioOpenFixed, static_cast<int32_t>(i), ms);
+    }
+    printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioOpenFixed, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// push_load (contract: submit_ms, updates_per_s, fps, flush_rate,
+// sram_free_kb): 100 Hz batched pushes of 3 binding updates for 210 s, one
+// sample per second.
+// ---------------------------------------------------------------------------
+void run_lvgl_push_load(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioPushLoad); fflush(stdout);
+    const std::string doc = fetch_root_json();
+    const AppId app_id = start_bench_app(sys, doc);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    std::vector<esp_brookesia::gui::BindingValueUpdate> batch;
+    batch.reserve(kPushBatch);
+    uint32_t push_tag = kPushTagBase;
+    double submit_sum_us = 0.0;
+    uint32_t pushes = 0;
+    // Warmup: three seconds of pushes that emit nothing.
+    (void)push_window(sys, app_id, kPushRateHz, false, push_tag, 3000000LL, batch, submit_sum_us);
+    for (uint32_t second = 0; second < kPushSeconds; ++second) {
+        const FrameWindow w0 = frame_window();
+        pushes = push_window(sys, app_id, kPushRateHz, false, push_tag, 1000000LL, batch,
+                             submit_sum_us);
+        const FrameWindow w1 = frame_window();
+        ms.reset();
+        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        ms.add(kMetricUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        ms.add(kMetricFlushRate, static_cast<double>(w1.flushes - w0.flushes));
+        ms.add(kMetricSramFreeKb,
+               static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
+        em.sample(kScenarioPushLoad, static_cast<int32_t>(second), ms);
+        if (second % 30 == 0) {
+            ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioPushLoad, second,
+                     static_cast<double>(w1.frames - w0.frames));
+        }
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end\n", kScenarioPushLoad); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// push_ladder (contract: fps, submit_ms, saturated_updates_per_s): stepped
+// update rates in batch and single mode, 4 rounds x 10 s per rung, exactly
+// like the legacy binding_stress ladder. After the ladder, a confirmation
+// phase pushes at the highest held rate for 40 one-second windows, emitting
+// the actually achieved throughput as saturated_updates_per_s (a rate held
+// once is a claim; 40 measured seconds at that rate is the exam value).
+// ---------------------------------------------------------------------------
+void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioPushLadder); fflush(stdout);
+    const std::string doc = fetch_root_json();
+    const AppId app_id = start_bench_app(sys, doc);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    std::vector<esp_brookesia::gui::BindingValueUpdate> batch;
+    batch.reserve(kPushBatch);
+    uint32_t push_tag = kPushTagBase + 100000;
+    double submit_sum_us = 0.0;
+    uint32_t pushes = 0;
+    int32_t saturated[2] = {-1, -1};
+    int32_t sample = 0;
+    // Warmup: one batch round at the entry rate.
+    (void)push_window(sys, app_id, kLadderRates[0], false, push_tag,
+                      kLadderRoundSeconds * 1000000LL, batch, submit_sum_us);
+    for (uint32_t mode = 0; mode < 2; ++mode) {
+        const char *mode_name = (mode == 0) ? "batch" : "single";
+        for (uint32_t r = 0; r < kLadderRatesCount; ++r) {
+            const uint32_t rate = kLadderRates[r];
+            bool rung_ok = true;
+            ESP_LOGI(TAG, "%s: mode=%s rate=%u", kScenarioPushLadder, mode_name, rate);
+            for (uint32_t round = 0; round < kLadderRounds; ++round) {
+                const FrameWindow w0 = frame_window();
+                pushes = push_window(sys, app_id, rate, mode == 1, push_tag,
+                                     kLadderRoundSeconds * 1000000LL, batch, submit_sum_us);
+                (void)pushes;
+                const FrameWindow w1 = frame_window();
+                const double fps = static_cast<double>(w1.frames - w0.frames) / kLadderRoundSeconds;
+                ms.reset();
+                ms.add(kMetricFps, fps);
+                ms.add(kMetricSubmitMs,
+                       pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+                em.sample(kScenarioPushLadder, sample++, ms);
+                if (fps < 40.0) {
+                    rung_ok = false;
+                }
+            }
+            if (rung_ok) {
+                saturated[mode] = static_cast<int32_t>(rate);
+            } else {
+                break;
+            }
+        }
+    }
+    // Confirmation phase at the highest held rate: 40 one-second windows of
+    // achieved throughput (the same window shape as push_load, so the CV gate
+    // sees a real distribution rather than a single claim).
+    int32_t held = std::max(saturated[0], saturated[1]);
+    if (held < 0) {
+        held = static_cast<int32_t>(kLadderRates[0]);
+    }
+    ESP_LOGI(TAG, "%s: saturated batch=%d single=%d; confirming at %d upd/s",
+             kScenarioPushLadder, saturated[0], saturated[1], held);
+    for (uint32_t second = 0; second < kLadderRounds * 10; ++second) {
+        const FrameWindow w0 = frame_window();
+        pushes = push_window(sys, app_id, static_cast<uint32_t>(held), false, push_tag, 1000000LL,
+                             batch, submit_sum_us);
+        const FrameWindow w1 = frame_window();
+        ms.reset();
+        ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        em.sample(kScenarioPushLadder, sample++, ms);
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (samples=%d)\n", kScenarioPushLadder, (int)sample); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// mixed_load (contract: fps, submit_ms, event_dispatch_ms, switch_ms): 50 Hz
+// batched push plus one screen-flow switch every 2 s for 210 s, without
+// animations (the no-animation clause is shared with the GSP driver). Input
+// dispatch latency comes from a driver-owned synthetic indev tapping a
+// top-layer button that survives the screen switches — the legacy feedback
+// indev is deleted at the end of its scenario, and its screen-scoped target
+// would not survive the flow switches anyway. One tap and one switch land in
+// every other second, so both latency metrics collect >= 30 values over the
+// 210 s window.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct MixedTapContext {
+    std::atomic<bool> armed{false};
+    std::atomic<bool> pressed_reported{false};
+    std::atomic<bool> release_req{false};
+    std::atomic<bool> released{false};
+    std::atomic<int64_t> press_us{0};
+    std::atomic<int64_t> event_us{0};
+};
+
+MixedTapContext g_mixed_tap;
+
+void mixed_tap_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    if (g_mixed_tap.armed.load(std::memory_order_relaxed) &&
+            !g_mixed_tap.pressed_reported.load(std::memory_order_relaxed)) {
+        data->point.x = 990;
+        data->point.y = 572;
+        data->state = LV_INDEV_STATE_PRESSED;
+        g_mixed_tap.press_us.store(esp_timer_get_time(), std::memory_order_relaxed);
+        g_mixed_tap.pressed_reported.store(true, std::memory_order_release);
+        return;
+    }
+    if (g_mixed_tap.pressed_reported.load(std::memory_order_relaxed) &&
+            g_mixed_tap.release_req.load(std::memory_order_relaxed) &&
+            !g_mixed_tap.released.load(std::memory_order_relaxed)) {
+        data->point.x = 990;
+        data->point.y = 572;
+        data->state = LV_INDEV_STATE_RELEASED;
+        g_mixed_tap.released.store(true, std::memory_order_release);
+    }
+}
+
+void mixed_tap_event_cb(lv_event_t *event)
+{
+    (void)event;
+    g_mixed_tap.event_us.store(esp_timer_get_time(), std::memory_order_relaxed);
+}
+
+// One full tap: arm, wait for the PRESSED callback stamp, measure, release.
+double mixed_tap_once(uint32_t &misses)
+{
+    g_mixed_tap.pressed_reported.store(false, std::memory_order_relaxed);
+    g_mixed_tap.released.store(false, std::memory_order_relaxed);
+    g_mixed_tap.release_req.store(false, std::memory_order_relaxed);
+    g_mixed_tap.event_us.store(0, std::memory_order_relaxed);
+    g_mixed_tap.armed.store(true, std::memory_order_release);
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    double dispatch_ms = -1.0;
+    while (esp_timer_get_time() < deadline) {
+        const int64_t press = g_mixed_tap.press_us.load(std::memory_order_relaxed);
+        const int64_t event = g_mixed_tap.event_us.load(std::memory_order_acquire);
+        if (press != 0 && event > press) {
+            dispatch_ms = static_cast<double>(event - press) / 1000.0;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    g_mixed_tap.armed.store(false, std::memory_order_relaxed);
+    g_mixed_tap.release_req.store(true, std::memory_order_release);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    if (dispatch_ms < 0.0) {
+        ++misses;
+    }
+    return dispatch_ms;
+}
+
+} // namespace
+
+void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioMixedLoad); fflush(stdout);
+    const std::string doc = fetch_root_json();
+    const AppId app_id = start_bench_app(sys, doc);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    // Tap fixture: a top-layer button survives every flow switch. Created and
+    // torn down under the adapter lock, same discipline as the legacy
+    // feedback fixture.
+    lv_obj_t *tap_btn = nullptr;
+    lv_indev_t *tap_indev = nullptr;
+    if (esp_lv_adapter_lock(kTickLockTimeoutMs) == ESP_OK) {
+        tap_btn = lv_btn_create(lv_layer_top());
+        if (tap_btn != nullptr) {
+            lv_obj_set_pos(tap_btn, 968, 554);
+            lv_obj_set_size(tap_btn, 44, 36);
+            lv_obj_add_event_cb(tap_btn, mixed_tap_event_cb, LV_EVENT_PRESSED, nullptr);
+        }
+        tap_indev = lv_indev_create();
+        if (tap_indev != nullptr) {
+            lv_indev_set_type(tap_indev, LV_INDEV_TYPE_POINTER);
+            lv_indev_set_read_cb(tap_indev, mixed_tap_read_cb);
+            lv_indev_set_display(tap_indev, lv_display_get_default());
+        }
+        esp_lv_adapter_unlock();
+    }
+    if (tap_btn == nullptr || tap_indev == nullptr) {
+        ESP_LOGE(TAG, "mixed_load: tap fixture unavailable; dispatch metric skipped");
+    }
+
+    std::vector<esp_brookesia::gui::BindingValueUpdate> batch;
+    batch.reserve(kPushBatch);
+    const char *switch_screens[4] = {"debug", "display", "sound", "more"};
+    uint32_t push_tag = kPushTagBase + 500000;
+    double submit_sum_us = 0.0;
+    uint32_t pushes = 0;
+    uint32_t dispatch_misses = 0;
+    uint32_t switch_misses = 0;
+    // Warmup: three seconds of pushes plus one tap and one switch, no samples.
+    (void)push_window(sys, app_id, kMixedPushHz, false, push_tag, 3000000LL, batch, submit_sum_us);
+    if (tap_btn != nullptr && tap_indev != nullptr) {
+        (void)mixed_tap_once(dispatch_misses);
+    }
+    (void)sys.gui_trigger_screen_flow(app_id, "settings_content", "settings.open.display");
+    vTaskDelay(pdMS_TO_TICKS(300));
+
+    for (uint32_t second = 0; second < kMixedSeconds; ++second) {
+        double dispatch_ms = -1.0;
+        double switch_ms = -1.0;
+        const bool action_second = (second % kMixedSwitchEveryS == 0);
+        if (action_second) {
+            // Tap then switch at the top of the second; both latencies close
+            // on their own flush/event before the push window runs.
+            if (tap_btn != nullptr && tap_indev != nullptr) {
+                dispatch_ms = mixed_tap_once(dispatch_misses);
+            }
+            frame_latency_arm();
+            const int64_t t0 = now_ms();
+            auto switched = sys.gui_trigger_screen_flow(app_id, "settings_content",
+                                                        std::string("settings.open.") +
+                                                        switch_screens[(second / kMixedSwitchEveryS) % 4]);
+            const double submit = static_cast<double>(now_ms() - t0);
+            (void)submit;
+            switch_ms = poll_latency_ms(switch_misses);
+            if (!switched.has_value()) {
+                switch_ms = -1.0;
+            }
+        }
+        const FrameWindow w0 = frame_window();
+        pushes = push_window(sys, app_id, kMixedPushHz, false, push_tag, 1000000LL, batch,
+                             submit_sum_us);
+        const FrameWindow w1 = frame_window();
+        ms.reset();
+        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        if (action_second) {
+            ms.add(kMetricEventDispatchMs, dispatch_ms);
+            ms.add(kMetricSwitchMs, switch_ms);
+        }
+        ms.add(kMetricSramFreeKb,
+               static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
+        em.sample(kScenarioMixedLoad, static_cast<int32_t>(second), ms);
+        if (second % 30 == 0) {
+            ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
+                     static_cast<double>(w1.frames - w0.frames));
+        }
+    }
+    if (esp_lv_adapter_lock(kTickLockTimeoutMs) == ESP_OK) {
+        if (tap_indev != nullptr) {
+            lv_indev_delete(tap_indev);
+        }
+        if (tap_btn != nullptr) {
+            lv_obj_delete(tap_btn);
+        }
+        esp_lv_adapter_unlock();
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (dispatch_misses=%u switch_misses=%u)\n",
+           kScenarioMixedLoad, (unsigned)dispatch_misses, (unsigned)switch_misses);
+    fflush(stdout);
+}
+
+} // namespace brookesia::perf_eval

@@ -23,7 +23,7 @@ elseif(CONFIG_BROOKESIA_GUI_BACKEND_LVGL)
     # measures the settings bundle instead, and carrying 2.9 MB of dead JSON
     # would skew the bake-off size comparison.
     list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_res.c" "perf_eval_lvgl.cpp"
-         "perf_frame_probe.cpp")
+         "perf_frame_probe.cpp" "perf_scenarios_lvgl.cpp")
 endif()
 
 set(_PERF_EVAL_COMMON_REQUIRES
