@@ -291,7 +291,17 @@ void run_gsp_startup(System &sys, Emitter &em, MetricSet &ms)
             continue;
         }
         bench_probe = &app->gsp_probe();
-        bench_probe->last_scene_changed_us.store(0, std::memory_order_relaxed);
+        // Endpoint hygiene: the previous cycle's stop triggers a shell
+        // relaunch whose teardown write lands ~415 ms after the stop —
+        // inside the old 400 ms settle, so the armed window's first flush
+        // was that shell write instead of the bench app's own paint (the
+        // first-flush attribution flip the v3 evidence exposed: normal
+        // cycles reported ~15-23 ms where the bench's own paint is
+        // ~510 ms). A 700 ms pre-arm settle lets the shell's paint land
+        // BEFORE the arm, so the armed window's first flush is the bench
+        // app's own first-scene paint. The settle is pre-submit hygiene,
+        // not a measured window.
+        vTaskDelay(pdMS_TO_TICKS(700));
         frame_latency_arm();
         const int64_t t0 = now_ms();
         auto started = sys.start_app(installed.value());
@@ -301,18 +311,6 @@ void run_gsp_startup(System &sys, Emitter &em, MetricSet &ms)
             ms.reset();
             ms.add(kMetricFirstPresentMs, first_present);
             ms.add(kMetricSubmitMs, submit_ms);
-            // Record-only split (startup-tail attribution): submit -> the
-            // framework's SCENE_CHANGED stamp. A stall between the two pins
-            // the ~500 ms tail to the scene-apply path rather than the paint.
-            double scene_ack_ms = -1.0;
-            if (bench_probe != nullptr) {
-                const int64_t ack = bench_probe->last_scene_changed_us.load(
-                    std::memory_order_relaxed);
-                if (ack != 0 && ack / 1000 >= t0) {
-                    scene_ack_ms = static_cast<double>(ack / 1000 - t0);
-                }
-            }
-            ms.add("startup_scene_ack_ms", scene_ack_ms);
             em.sample(kScenarioStartup, sample++, ms);
         }
         (void)sys.stop_app(installed.value());
@@ -359,7 +357,10 @@ void run_gsp_scene_cycle(System &sys, Emitter &em, MetricSet &ms)
             const double switch_ms = poll_latency_ms(misses);
             // scene_ack: the framework's SCENE_CHANGED event stamp since the
             // goto_scene request (0 before the stamp means the event has not
-            // arrived; the window rides the 1 s settle below).
+            // arrived; the window rides the 1 s settle below). The stamp
+            // fires for scene CHANGES — it does not fire for a session's
+            // initial scene load, which is why the startup driver does not
+            // use it.
             double scene_ack_ms = -1.0;
             if (bench_probe != nullptr) {
                 const int64_t ack_deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;

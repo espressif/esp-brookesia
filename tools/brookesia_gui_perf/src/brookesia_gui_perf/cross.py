@@ -30,9 +30,11 @@ preregistered contract metrics only:
   are ignored: they are neither compared nor reported as violations.
 """
 
+import importlib.resources as resources
+import json
 import math
 import statistics
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Set
 
 from brookesia_gui_perf.report import validate_report
 from brookesia_gui_perf.stats import CV_LIMIT, MIN_SAMPLES
@@ -125,16 +127,26 @@ def _metric_bodies(scenario_body: Dict[str, Any]) -> Dict[str, Any]:
 _LADDER_KEYS = ("p50", "p75", "p95", "p99")
 
 
+# Memory-delta metrics are deltas against a scenario-start baseline and
+# legitimately go negative (a heap that shrinks over the scenario records a
+# negative leak). For them only the exact -1.0 miss sentinel the drivers
+# record is a corruption marker; any other negative value is data.
+_NEGATIVE_LEGAL_SUFFIX = "_leak_kb"
+
+
 def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
-                            judge: str) -> List[str]:
+                            judge: str, metric: str = "") -> List[str]:
     """Reasons one capture's cell cannot be compared on its judged statistic.
 
     Two gates, both plan section 5 semantics ("CV>5% 的指标进不可比清单并明示，
     不静默丢弃" — a not-comparable cell is declared, never dropped):
 
-    - miss sentinels: the drivers record a miss as -1.0, so any recorded value
+    - miss sentinels: the drivers record a miss as -1.0, so a recorded value
       below 0.0 in the judged stat or the percentile ladder means misses were
-      aggregated as real samples and every stat of the block is poisoned;
+      aggregated as real samples and every stat of the block is poisoned.
+      Memory-delta metrics (``*_leak_kb``) are exempt from the below-0 scan —
+      their deltas legitimately go negative — and are only flagged on the
+      exact sentinel value;
     - intra-distribution CV: the per-capture ``cv`` the aggregate computed (the
       same ``stats["cv"]`` path compare.cv_ok gates), NOT the cross-capture CV
       cross reports in the side summary. A cv that is not a usable finite
@@ -147,11 +159,19 @@ def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
     scanned = list(_LADDER_KEYS)
     if judge not in scanned:
         scanned.append(judge)
-    negative = [
-        f"{key}={stats[key]}"
-        for key in scanned
-        if _usable_number(stats.get(key)) and stats[key] < 0.0
-    ]
+    negative_legal = metric.endswith(_NEGATIVE_LEGAL_SUFFIX)
+    if negative_legal:
+        negative = [
+            f"{key}={stats[key]}"
+            for key in scanned
+            if _usable_number(stats.get(key)) and stats[key] == -1.0
+        ]
+    else:
+        negative = [
+            f"{key}={stats[key]}"
+            for key in scanned
+            if _usable_number(stats.get(key)) and stats[key] < 0.0
+        ]
     if negative:
         problems.append(
             f"{side} capture {index}: miss sentinels (<0 recorded values): "
@@ -167,7 +187,27 @@ def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
     return problems
 
 
-def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str, Any]:
+def load_advisory() -> Dict[str, Any]:
+    """The shipped GSP advisory bands (per contract cell, non-gating).
+
+    Advisory is optional by nature: a package build without the resource
+    (or a caller wanting no annotations) degrades to an empty table, never
+    to an error — breaches are watch flags, not verdicts.
+    """
+    try:
+        data = resources.files("brookesia_gui_perf").joinpath(
+            "gsp_advisory.json"
+        ).read_text(encoding="utf-8")
+    except (FileNotFoundError, ModuleNotFoundError):
+        return {}
+    return json.loads(data).get("advisory", {})
+
+
+def cross_reports(
+    lvgl_reports: List[Dict],
+    gsp_reports: List[Dict],
+    advisory_table: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Compare LVGL and GSP capture reports on the preregistered bake-off exam.
 
     Returns ``{"parity": {"ok": bool, "violations": [...]},
@@ -188,6 +228,9 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
     ``parity.ok`` never changes because a cell is not comparable.
     """
     violations: List[str] = []
+    if advisory_table is None:
+        advisory_table = load_advisory()
+    advisory_breaches: List[str] = []
     if not lvgl_reports:
         violations.append("lvgl side has no reports")
     if not gsp_reports:
@@ -216,6 +259,15 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
         gsp_union = set()
         for report in gsp_reports:
             gsp_union.update(_scenario_bodies(report))
+        # Per-capture scenario presence: a scenario absent from SOME captures
+        # of a side that carries it in others is a partial-capture defect (a
+        # truncated monitor window, an aggregate regression). It is a parity
+        # violation naming the offending capture, and the scenario drops out
+        # of the comparison entirely — mixing a partial capture's samples with
+        # a full capture's would compare different workloads.
+        lvgl_presence = [set(_scenario_bodies(report)) for report in lvgl_reports]
+        gsp_presence = [set(_scenario_bodies(report)) for report in gsp_reports]
+        rejected: Set[str] = set()
         compared = []
         for scenario in COMMON_SCENARIOS:
             in_lvgl = scenario in lvgl_union
@@ -232,6 +284,21 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                 missing_side = "gsp" if in_lvgl else "lvgl"
                 violations.append(f"common scenario {scenario} missing from the {missing_side} side")
                 continue
+            partial = False
+            for side, presence in (("lvgl", lvgl_presence), ("gsp", gsp_presence)):
+                if all(scenario in scenes for scenes in presence):
+                    continue
+                if not any(scenario in scenes for scenes in presence):
+                    continue  # whole-side absence: handled by the checks above
+                partial = True
+                for index, scenes in enumerate(presence):
+                    if scenario not in scenes:
+                        violations.append(
+                            f"common scenario {scenario} missing from {side}[{index}]"
+                        )
+            if partial:
+                rejected.add(scenario)
+                continue
             compared.append(scenario)
         for scenario in compared:
             entries: Dict[str, Any] = {}
@@ -241,13 +308,32 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                 # Per-capture stats blocks keyed by side, for the cell-level
                 # comparability gates (miss sentinels / per-capture CV).
                 captured: Dict[str, List[Any]] = {}
+                not_comparable: List[str] = []
                 n_ok = True
                 for side, reports in (("lvgl", lvgl_reports), ("gsp", gsp_reports)):
                     values: List[float] = []
+                    carrying = sum(
+                        1 for report in reports
+                        if metric in _metric_bodies(_scenario_bodies(report).get(scenario) or {})
+                    )
                     for index, report in enumerate(reports):
                         bodies = _metric_bodies(_scenario_bodies(report).get(scenario) or {})
                         stats = bodies.get(metric)
                         if not isinstance(stats, dict):
+                            if carrying > 0:
+                                # Partial-capture defect: other captures of this
+                                # side carry the metric, this one does not. A
+                                # parity violation naming the capture, and the
+                                # cell can never be comparable (different
+                                # workloads would be mixed).
+                                n_ok = False
+                                violations.append(
+                                    f"contract metric {metric} missing from {side}[{index}] "
+                                    f"in scenario {scenario}"
+                                )
+                                not_comparable.append(
+                                    f"contract metric {metric} missing from {side}[{index}]"
+                                )
                             continue  # this capture does not carry scenario/metric
                         captured.setdefault(side, []).append((index, stats))
                         count = stats.get("n")
@@ -286,14 +372,15 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                 # Cell comparability (plan section 5): declared per cell, never
                 # silently dropped, and never routed into parity violations —
                 # parity stays a metadata-level verdict.
-                not_comparable: List[str] = []
                 if lvgl_side is None:
                     not_comparable.append("no recorded values on the lvgl side")
                 if gsp_side is None:
                     not_comparable.append("no recorded values on the gsp side")
                 for side in ("lvgl", "gsp"):
                     for index, stats in captured.get(side, []):
-                        not_comparable.extend(_comparability_problems(side, index, stats, judge))
+                        not_comparable.extend(
+                            _comparability_problems(side, index, stats, judge, metric)
+                        )
                 comparable = not not_comparable
                 if lvgl_side is None or gsp_side is None:
                     delta = None
@@ -311,7 +398,7 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                     # The means stay in the cell for the report's section-5
                     # table; only the delta is withdrawn.
                     delta = None
-                entries[metric] = {
+                entry: Dict[str, Any] = {
                     "lvgl": lvgl_side,
                     "gsp": gsp_side,
                     "delta_pct": delta,
@@ -320,8 +407,36 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                     "comparable": comparable,
                     "not_comparable_reasons": not_comparable,
                 }
+                # Advisory bands (non-gating): annotate comparable GSP cells
+                # whose judged cross-capture mean breaches the per-cell band
+                # derived from the observed GSP evidence generations. A breach
+                # is a watch flag for the report, never a parity or exit
+                # condition.
+                advisory = advisory_table.get(f"{scenario}/{metric}")
+                if advisory and comparable and gsp_side is not None:
+                    judged = gsp_side["mean"]
+                    if "advisory_above" in advisory:
+                        threshold = advisory["advisory_above"]
+                        breach = judged > threshold
+                    else:
+                        threshold = advisory["advisory_below"]
+                        breach = judged < threshold
+                    entry["advisory"] = {
+                        "direction": advisory["direction"],
+                        "threshold": threshold,
+                        "judged": judged,
+                        "breach": breach,
+                    }
+                    if breach:
+                        advisory_breaches.append(
+                            f"scenario {scenario} metric {metric}: judged {judged} "
+                            f"{'above' if 'advisory_above' in advisory else 'below'} "
+                            f"advisory {threshold}"
+                        )
+                entries[metric] = entry
             scenarios_out[scenario] = entries
     return {
         "parity": {"ok": not violations, "violations": violations},
         "scenarios": scenarios_out,
+        "advisory_breaches": advisory_breaches,
     }

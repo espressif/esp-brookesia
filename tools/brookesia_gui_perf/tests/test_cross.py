@@ -177,6 +177,53 @@ class CrossReportsTests(unittest.TestCase):
         # Sibling metrics in the same scenario keep their own n_ok.
         self.assertTrue(result["scenarios"]["push_load"]["fps"]["n_ok"])
 
+    def test_cross_rejects_scenario_missing_from_one_capture(self):
+        lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
+        del gsp[1]["scenarios"]["steady_state"]
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertTrue(
+            any("steady_state" in v and "gsp[1]" in v
+                for v in result["parity"]["violations"]),
+            result["parity"]["violations"],
+        )
+        self.assertNotIn("steady_state", result["scenarios"])
+
+    def test_cross_rejects_metric_missing_from_one_capture(self):
+        lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
+        del lvgl[1]["scenarios"]["open_fixed"]["metrics"]["open_ms"]
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertTrue(
+            any("open_fixed" in v and "open_ms" in v and "lvgl[1]" in v
+                for v in result["parity"]["violations"]),
+            result["parity"]["violations"],
+        )
+        entry = result["scenarios"]["open_fixed"]["open_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertEqual(len(entry["lvgl"]["values"]), 1)
+        self.assertTrue(
+            any("lvgl[1]" in reason for reason in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+
+    def test_negative_memory_delta_is_not_a_miss_sentinel(self):
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        gsp[0]["scenarios"]["lifecycle_leak"]["metrics"]["sram_leak_kb"] = stats_block(-0.018, -0.0039)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["lifecycle_leak"]["sram_leak_kb"]
+        self.assertTrue(result["parity"]["ok"], result["parity"]["violations"])
+        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertIsNotNone(entry["delta_pct"])
+        self.assertFalse(
+            any("miss sentinels" in reason for reason in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+
     def test_parity_display_compares_only_width_height(self):
         lvgl = [make_side_report("JSON_UI", 0)]
         gsp = [make_side_report("GSP_BUNDLE", 0)]
@@ -387,3 +434,54 @@ class CrossCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdvisoryTests(unittest.TestCase):
+    """The GSP advisory bands annotate comparable cells without gating."""
+
+    def _advisory(self):
+        return {
+            "push_load/fps": {"direction": "higher_better", "judge": "mean",
+                              "advisory_below": 44.5},
+            "push_load/submit_ms": {"direction": "lower_better", "judge": "mean",
+                                    "advisory_above": 676.5},
+        }
+
+    def test_breach_and_no_breach_annotated_non_gating(self):
+        lvgl = [make_side_report("JSON_UI"), make_side_report("JSON_UI", 1)]
+        gsp_ok = make_side_report("GSP_BUNDLE")
+        gsp_ok["scenarios"]["push_load"]["metrics"]["fps"]["mean"] = 59.0
+        gsp_bad = make_side_report("GSP_BUNDLE")
+        gsp_bad["scenarios"]["push_load"]["metrics"]["fps"]["mean"] = 10.0
+        ok = cross_reports(lvgl, [gsp_ok], advisory_table=self._advisory())
+        cell = ok["scenarios"]["push_load"]["fps"]
+        self.assertFalse(cell["advisory"]["breach"])
+        self.assertEqual(cell["advisory"]["threshold"], 44.5)
+        bad = cross_reports(lvgl, [gsp_bad], advisory_table=self._advisory())
+        cell = bad["scenarios"]["push_load"]["fps"]
+        self.assertTrue(cell["advisory"]["breach"])
+        self.assertTrue(any("push_load" in b and "fps" in b for b in bad["advisory_breaches"]))
+        # Non-gating: parity and exit-relevant verdicts are untouched.
+        self.assertTrue(ok["parity"]["ok"])
+        self.assertTrue(bad["parity"]["ok"])
+
+    def test_missing_resource_degrades_to_empty(self):
+        from brookesia_gui_perf import cross as cross_module
+        saved = cross_module.load_advisory
+        cross_module.load_advisory = lambda: {}
+        try:
+            result = cross_reports([make_side_report("JSON_UI")],
+                                   [make_side_report("GSP_BUNDLE")])
+        finally:
+            cross_module.load_advisory = saved
+        self.assertEqual(result["advisory_breaches"], [])
+        self.assertFalse(any("advisory" in c for cells in result["scenarios"].values()
+                             for c in cells.values()))
+
+    def test_no_entry_means_no_annotation(self):
+        result = cross_reports([make_side_report("JSON_UI")], [make_side_report("GSP_BUNDLE")],
+                               advisory_table={"app_session_cycle/scene_ack_ms": {
+                                   "direction": "lower_better", "judge": "mean",
+                                   "advisory_above": 5.0}})
+        self.assertNotIn("advisory", result["scenarios"]["push_load"]["fps"])
+        self.assertEqual(result["advisory_breaches"], [])
