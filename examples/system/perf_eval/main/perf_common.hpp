@@ -9,6 +9,7 @@
 #include <string>
 
 #include "perf_bench.hpp"
+#include "perf_suite.hpp"
 
 // The generated build-info header carries the board id stamped at configure
 // time; kBoardId is read by emit_metadata() and by both flow entry points.
