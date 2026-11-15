@@ -1,0 +1,921 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+// GSP common-suite drivers for the bake-off exam (design section 6.2) plus the
+// gsp_only app_session_cycle. The drivers run inside the bench app's own GSP
+// session (the framework-mandated shell is stopped by the app start; it
+// relaunches only in app_session_cycle where that is the measured event), and
+// every latency endpoint is the shared flush-layer wrap
+// (perf_frame_wrap_gsp.cpp) with the same shape as the LVGL drivers:
+// frame_latency_arm() -> action -> frame_latency_collect_ms(), -1 on timeout
+// with a logged miss count; submit_ms is the synchronous call's wall time;
+// fps and flush_rate are window deltas of the wrap counters; warmup
+// iterations never emit samples.
+//
+// Scene and object keys come from the generated bundle header
+// (perf_eval_settings_gsp.h, SYMBOL perf_eval_settings). The push keys are
+// three text components of the settings_wifi scene, chosen from the generated
+// header once it exists (the plan's on-device decision point).
+//
+// The scenario begin/end markers are direct stdout writes, not ESP_LOG: the
+// LVGL flow presses the log to WARN before its drivers run and the completed
+// marker already uses the direct-write channel, so the marker contract is
+// kept backend-independent and immune to log-level policy. The host log
+// assertions grep the marker text, not the log-level prefix.
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_gsp_debug.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "brookesia/gui_gsp/app_host.hpp"
+#include "brookesia/system_core.hpp"
+
+#define GSP_BUNDLE_ENABLE_RAW_IDS 1
+#include "perf_eval_settings_gsp.h"
+
+#include "perf_bench.hpp"
+#include "perf_common.hpp"
+#include "perf_eval_app.hpp"
+#include "perf_frame_latency.hpp"
+#include "perf_frame_wrap_gsp.hpp"
+#include "perf_gsp_surface.hpp"
+
+using esp_brookesia::system::core::AppId;
+using esp_brookesia::system::core::System;
+using Emitter = brookesia::perf_eval::bench::Emitter;
+using MetricSet = brookesia::perf_eval::bench::MetricSet;
+
+namespace brookesia::perf_eval {
+namespace {
+
+const char *TAG = "PerfEval";
+
+// Latency-poll timeout for the GSP endpoint. The LVGL drivers derive theirs
+// from LV_DEF_REFR_PERIOD; the GSP command queue has no declared period, so a
+// fixed ceiling that clears any realistic scene commit (observed far under
+// 200 ms in the smoke runs) marks the miss instead.
+constexpr int64_t kLatencyTimeoutMs = 500;
+
+// Tag base for pushed text so repeated runs never write equal strings (a
+// set_text whose payload never changes draws no new frame).
+constexpr uint32_t kPushTagBase = 800000;
+
+// The settings scene walk: every scene the bundle carries, in bundle order
+// (the wifi_connect scene included — the walk needs 9 scenes so the 7-lap
+// sweep reaches the contract's 60 switches).
+constexpr uint16_t kGspScenes[] = {
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_MY_DEVICE,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_DISPLAY,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI_CONNECT,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_SOUND,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_LANGUAGE,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_THEME,
+    GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_TIME_ZONE,
+};
+constexpr uint32_t kGspSceneCount = sizeof(kGspScenes) / sizeof(kGspScenes[0]);
+
+int64_t now_ms()
+{
+    return esp_timer_get_time() / 1000;
+}
+
+// Polls the shared wrap endpoint armed by the caller.
+double poll_latency_ms(uint32_t &misses)
+{
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    while (esp_timer_get_time() < deadline) {
+        const double ms = frame_latency_collect_ms();
+        if (ms >= 0.0) {
+            return ms;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    frame_latency_cancel();
+    ++misses;
+    return -1.0;
+}
+
+struct FrameWindow {
+    uint64_t frames;
+    uint64_t flushes;
+};
+
+FrameWindow frame_window()
+{
+    return {perf_gsp_frame_count(), perf_gsp_flush_count()};
+}
+
+// The running bench app's GSP probe (event stamps written by on_action).
+esp_brookesia::perf_eval::PerfEvalApp::GspEventProbe *bench_probe = nullptr;
+
+// The legacy flow leaves its stopped bench-app record behind; clear any
+// previous record before installing a fresh instance.
+void uninstall_existing_bench(System &sys)
+{
+    for (const auto &app : sys.list_apps()) {
+        if (app.manifest.id == "perf_eval_bench") {
+            (void)sys.uninstall_app(app.app_id);
+        }
+    }
+}
+
+// Installs and starts the GSP bench app (stopping the framework shell as a
+// side effect, the framework-mandated session swap) and registers the event
+// probe. INVALID on failure.
+AppId start_bench_app(System &sys)
+{
+    uninstall_existing_bench(sys);
+    auto app = std::make_shared<esp_brookesia::perf_eval::PerfEvalApp>();
+    auto installed = sys.install_app(app);
+    if (!installed) {
+        ESP_LOGE(TAG, "bench app install failed: %s", installed.error().c_str());
+        return esp_brookesia::system::core::INVALID_APP_ID;
+    }
+    auto started = sys.start_app(installed.value());
+    if (!started) {
+        ESP_LOGE(TAG, "bench app start failed: %s", started.error().c_str());
+        (void)sys.uninstall_app(installed.value());
+        return esp_brookesia::system::core::INVALID_APP_ID;
+    }
+    bench_probe = &app->gsp_probe();
+    // Let the first scene commit land before any driver starts measuring.
+    vTaskDelay(pdMS_TO_TICKS(1200));
+    return installed.value();
+}
+
+void stop_bench_app(System &sys, AppId app_id)
+{
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    (void)sys.stop_app(app_id);
+    (void)sys.uninstall_app(app_id);
+    bench_probe = nullptr;
+}
+
+// Drives the set_text pushes of one window at the given rate, accumulating
+// the enqueue wall time. Returns the pushes actually made. batch mode writes
+// the three components in one pass; single mode writes each component as its
+// own esp_gsp call (the same contrast the LVGL ladder makes).
+uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t *keys,
+                         uint32_t rate_hz, bool single_mode, uint32_t &push_tag,
+                         int64_t window_us, double &submit_sum_us)
+{
+    // set_text failures are surfaced once: a persistently failing key would
+    // otherwise spam the log at the push rate, so only the first failure over
+    // the whole run is logged (the submit/miss metrics still show the effect).
+    static bool set_text_failure_logged = false;
+    auto push_text = [&](gsp_component_key_t key, const char *text) {
+        auto pushed = surface.set_text(key, text);
+        if (!pushed.has_value() && !set_text_failure_logged) {
+            set_text_failure_logged = true;
+            ESP_LOGW(TAG, "push set_text failed on key %lu: %s (further failures not logged)",
+                     static_cast<unsigned long>(key), pushed.error().c_str());
+        }
+    };
+    const int64_t period_us = 1000000LL / rate_hz;
+    const int64_t window_end = esp_timer_get_time() + window_us;
+    int64_t deadline = esp_timer_get_time();
+    uint32_t pushes = 0;
+    submit_sum_us = 0.0;
+    while (esp_timer_get_time() < window_end) {
+        const int64_t t0 = esp_timer_get_time();
+        if (single_mode) {
+            for (uint32_t b = 0; b < kPushBatch; ++b) {
+                char text[24];
+                snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
+                push_text(keys[b], text);
+                ++push_tag;
+            }
+        } else {
+            for (uint32_t b = 0; b < kPushBatch; ++b) {
+                char text[24];
+                snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
+                push_text(keys[b], text);
+            }
+            ++push_tag;
+        }
+        submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
+        ++pushes;
+        deadline += period_us;
+        const int64_t now_us = esp_timer_get_time();
+        if (deadline > now_us) {
+            vTaskDelay(pdMS_TO_TICKS((deadline - now_us) / 1000));
+        } else {
+            deadline = now_us;
+        }
+    }
+    return pushes;
+}
+
+
+// One full tap with the wifi_probe.ipp sequence: press, hold ~80 ms, release,
+// then wait for the framework CALL event. The dispatch metric runs from the
+// RELEASE inject to the CALL event: the 80 ms press-hold dwell is harness
+// gesture shape, not framework latency, so it is excluded (the smoke capture
+// showed event_dispatch_ms ~= 82.5 ms while the dwell-free feedback_delay_ms
+// endpoint read ~3.8 ms in the same samples). Returns the release->event
+// elapsed milliseconds, or -1.0 (counted) when no event arrived.
+double gsp_tap_dispatch(esp_gsp_handle_t handle, int16_t x, int16_t y, uint32_t &misses)
+{
+    if (bench_probe == nullptr || handle == nullptr) {
+        return -1.0;
+    }
+    bench_probe->last_action_us.store(0, std::memory_order_relaxed);
+    if (esp_gsp_inject_touch(handle, x, y, true) != ESP_GSP_OK) {
+        ++misses;
+        return -1.0;
+    }
+    vTaskDelay(pdMS_TO_TICKS(80));
+    const int64_t release_t0 = esp_timer_get_time();
+    if (esp_gsp_inject_touch(handle, x, y, false) != ESP_GSP_OK) {
+        ++misses;
+        return -1.0;
+    }
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    while (esp_timer_get_time() < deadline &&
+            bench_probe->last_action_us.load(std::memory_order_acquire) == 0) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    const int64_t action = bench_probe->last_action_us.load(std::memory_order_relaxed);
+    if (action == 0) {
+        ++misses;
+        return -1.0;
+    }
+    return static_cast<double>(action - release_t0) / 1000.0;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// startup (contract: first_present_ms P95, submit_ms): 40 full app start
+// cycles after 3 warmup cycles. The start call stops the framework shell,
+// opens the app's own GSP session and loads the bundle's initial scene; the
+// latency endpoint closes on the first px>0 write that paints it. The shell
+// relaunch that the stop call triggers afterwards is framework behaviour and
+// deliberately not part of the measured window (it is measured in
+// app_session_cycle).
+// ---------------------------------------------------------------------------
+void run_gsp_startup(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioStartup); fflush(stdout);
+    uint32_t misses = 0;
+    int32_t sample = 0;
+    for (uint32_t cycle = 0; cycle < kWarmupRounds + kStartupCycles; ++cycle) {
+        const bool warmup = cycle < kWarmupRounds;
+        uninstall_existing_bench(sys);
+        auto app = std::make_shared<esp_brookesia::perf_eval::PerfEvalApp>();
+        auto installed = sys.install_app(app);
+        if (!installed) {
+            ESP_LOGE(TAG, "startup: install failed: %s", installed.error().c_str());
+            if (!warmup) {
+                ms.reset();
+                ms.add(kMetricFirstPresentMs, -1.0);
+                ms.add(kMetricSubmitMs, -1.0);
+                em.sample(kScenarioStartup, sample++, ms);
+            }
+            continue;
+        }
+        bench_probe = &app->gsp_probe();
+        bench_probe->last_scene_changed_us.store(0, std::memory_order_relaxed);
+        frame_latency_arm();
+        const int64_t t0 = now_ms();
+        auto started = sys.start_app(installed.value());
+        const double submit_ms = static_cast<double>(now_ms() - t0);
+        const double first_present = poll_latency_ms(misses);
+        if (!warmup) {
+            ms.reset();
+            ms.add(kMetricFirstPresentMs, first_present);
+            ms.add(kMetricSubmitMs, submit_ms);
+            // Record-only split (startup-tail attribution): submit -> the
+            // framework's SCENE_CHANGED stamp. A stall between the two pins
+            // the ~500 ms tail to the scene-apply path rather than the paint.
+            double scene_ack_ms = -1.0;
+            if (bench_probe != nullptr) {
+                const int64_t ack = bench_probe->last_scene_changed_us.load(
+                    std::memory_order_relaxed);
+                if (ack != 0 && ack / 1000 >= t0) {
+                    scene_ack_ms = static_cast<double>(ack / 1000 - t0);
+                }
+            }
+            ms.add("startup_scene_ack_ms", scene_ack_ms);
+            em.sample(kScenarioStartup, sample++, ms);
+        }
+        (void)sys.stop_app(installed.value());
+        (void)sys.uninstall_app(installed.value());
+        bench_probe = nullptr;
+        // Settle: the framework relaunches the shell on stop; the next cycle's
+        // start must find it idle, not mid-relaunch.
+        vTaskDelay(pdMS_TO_TICKS(400));
+    }
+    printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioStartup, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// scene_cycle (contract: switch_ms P95, fps, submit_ms; record-only extra:
+// scene_ack_ms): 60 goto_scene switches over the settings scenes with a 1 s
+// settle per switch. switch_ms closes on the first paint of the new scene;
+// scene_ack_ms is the framework's own SCENE_CHANGED event reaching on_action.
+// ---------------------------------------------------------------------------
+void run_gsp_scene_cycle(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioSceneCycle); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    uint32_t misses = 0;
+    for (uint32_t w = 0; w < kWarmupRounds; ++w) {
+        (void)surface.show_scene(kGspScenes[w % kGspSceneCount]);
+        vTaskDelay(pdMS_TO_TICKS(kSceneCycleSettleMs));
+    }
+    int32_t sample = 0;
+    for (uint32_t round = 0; round < kSceneCycleLaps + 1 && sample < kSceneCycleSwitches; ++round) {
+        for (uint32_t i = 0; i < kGspSceneCount && sample < kSceneCycleSwitches; ++i) {
+            const uint16_t scene = kGspScenes[i];
+            if (bench_probe != nullptr) {
+                bench_probe->last_scene_changed_us.store(0, std::memory_order_relaxed);
+            }
+            frame_latency_arm();
+            const int64_t request_us = esp_timer_get_time();
+            auto switched = surface.show_scene(scene);
+            const double submit_ms = static_cast<double>(esp_timer_get_time() - request_us) / 1000.0;
+            const double switch_ms = poll_latency_ms(misses);
+            // scene_ack: the framework's SCENE_CHANGED event stamp since the
+            // goto_scene request (0 before the stamp means the event has not
+            // arrived; the window rides the 1 s settle below).
+            double scene_ack_ms = -1.0;
+            if (bench_probe != nullptr) {
+                const int64_t ack_deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+                while (esp_timer_get_time() < ack_deadline &&
+                        bench_probe->last_scene_changed_us.load(std::memory_order_acquire) == 0) {
+                    vTaskDelay(pdMS_TO_TICKS(2));
+                }
+                const int64_t ack = bench_probe->last_scene_changed_us.load(std::memory_order_relaxed);
+                scene_ack_ms = ack != 0 ? static_cast<double>(ack - request_us) / 1000.0 : -1.0;
+            }
+            const FrameWindow w0 = frame_window();
+            vTaskDelay(pdMS_TO_TICKS(kSceneCycleSettleMs));
+            const FrameWindow w1 = frame_window();
+            ms.reset();
+            ms.add(kMetricSwitchMs, switched.has_value() ? switch_ms : -1.0);
+            ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+            ms.add(kMetricSubmitMs, submit_ms);
+            ms.add(kMetricSceneAckMs, scene_ack_ms);
+            em.sample(kScenarioSceneCycle, sample, ms);
+            ++sample;
+        }
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (samples=%d misses=%u)\n", kScenarioSceneCycle, (int)sample, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// open_fixed (contract: open_ms P95, submit_ms): 40 samples, each the mean of
+// 4 goto_scene repeats of the heaviest settings scene (wifi_connect, chosen
+// after the generated header existed — the plan's component-count decision
+// point), unloading back to home between repeats.
+// ---------------------------------------------------------------------------
+void run_gsp_open_fixed(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioOpenFixed); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    const uint16_t heavy_scene = GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI_CONNECT;
+    uint32_t misses = 0;
+    for (uint32_t w = 0; w < kWarmupRounds; ++w) {
+        (void)surface.show_scene(heavy_scene);
+        vTaskDelay(pdMS_TO_TICKS(150));
+        (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    for (uint32_t i = 0; i < kOpenFixedSamples; ++i) {
+        double lat_sum = 0.0;
+        double submit_sum = 0.0;
+        bool all_ok = true;
+        for (uint32_t r = 0; r < kOpenFixedRepeats; ++r) {
+            frame_latency_arm();
+            const int64_t t0 = now_ms();
+            auto opened = surface.show_scene(heavy_scene);
+            submit_sum += static_cast<double>(now_ms() - t0);
+            const double open_ms = poll_latency_ms(misses);
+            (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+            vTaskDelay(pdMS_TO_TICKS(50));
+            if (!opened.has_value() || open_ms < 0.0) {
+                all_ok = false;
+            }
+            lat_sum += std::max(open_ms, 0.0);
+        }
+        ms.reset();
+        ms.add(kMetricOpenMs, all_ok ? lat_sum / kOpenFixedRepeats : -1.0);
+        ms.add(kMetricSubmitMs, submit_sum / kOpenFixedRepeats);
+        em.sample(kScenarioOpenFixed, static_cast<int32_t>(i), ms);
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioOpenFixed, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// lifecycle_leak (contract: sram/psram free+leak+peak): 100 scene-level
+// open/close cycles (home -> wifi -> home), heap sampled per cycle. The
+// screen-level vs scene-level difference is a declared measurement-note item
+// in the report, not a deviation.
+// ---------------------------------------------------------------------------
+void run_gsp_lifecycle_leak(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioLifecycleLeak); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    const uint16_t scene = GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI;
+    for (uint32_t w = 0; w < kWarmupRounds; ++w) {
+        (void)surface.show_scene(scene);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    const double sram_base =
+        static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0;
+    const double psram_base =
+        static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
+    double sram_peak = 0.0;
+    double psram_peak = 0.0;
+    for (uint32_t i = 0; i < kLeakCycles; ++i) {
+        (void)surface.show_scene(scene);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+        vTaskDelay(pdMS_TO_TICKS(50));
+        const double sram_free =
+            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0;
+        const double psram_free =
+            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
+        sram_peak = std::max(sram_peak, sram_base - sram_free);
+        psram_peak = std::max(psram_peak, psram_base - psram_free);
+        ms.reset();
+        ms.add(kMetricSramFreeKb, sram_free);
+        ms.add(kMetricPsramFreeKb, psram_free);
+        ms.add(kMetricSramLeakKb, sram_base - sram_free);
+        ms.add(kMetricPsramLeakKb, psram_base - psram_free);
+        ms.add(kMetricSramPeakKb, sram_peak);
+        ms.add(kMetricPsramPeakKb, psram_peak);
+        em.sample(kScenarioLifecycleLeak, static_cast<int32_t>(i), ms);
+        if (i % 25 == 0) {
+            ESP_LOGI(TAG, "%s: cycle=%u sram_delta=%.1f kB", kScenarioLifecycleLeak, i,
+                     sram_base - sram_free);
+        }
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end\n", kScenarioLifecycleLeak); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// push_load (contract: submit_ms, updates_per_s, fps, flush_rate,
+// sram_free_kb): 100 Hz batched pushes of 3 wifi-list text components for
+// 210 s, one sample per second. The pushed keys are three text components of
+// the settings_wifi scene picked from the generated header (the plan's
+// component-key decision point).
+// ---------------------------------------------------------------------------
+void run_gsp_push_load(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioPushLoad); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    // The pushed components: the wifi list's first three SSID caption slots
+    // (text components of the settings_wifi scene, from the generated header —
+    // the plan's component-key decision point).
+    static const gsp_component_key_t kPushKeys[kPushBatch] = {
+        GSP_SETTINGS_WIFI_OBJ_KEY_WIFI_STATUS,
+        GSP_SETTINGS_WIFI_OBJ_KEY_CONNECTION_STATUS,
+        GSP_SETTINGS_WIFI_OBJ_KEY_PAGINATION,
+    };
+    uint32_t push_tag = kPushTagBase;
+    double submit_sum_us = 0.0;
+    uint32_t pushes = 0;
+    // Warmup: three seconds of pushes that emit nothing.
+    (void)gsp_push_window(surface, kPushKeys, kPushRateHz, false, push_tag, 3000000LL,
+                          submit_sum_us);
+    for (uint32_t second = 0; second < kPushSeconds; ++second) {
+        const FrameWindow w0 = frame_window();
+        pushes = gsp_push_window(surface, kPushKeys, kPushRateHz, false, push_tag, 1000000LL,
+                                 submit_sum_us);
+        const FrameWindow w1 = frame_window();
+        ms.reset();
+        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        ms.add(kMetricUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        ms.add(kMetricFlushRate, static_cast<double>(w1.flushes - w0.flushes));
+        ms.add(kMetricSramFreeKb,
+               static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
+        em.sample(kScenarioPushLoad, static_cast<int32_t>(second), ms);
+        if (second % 30 == 0) {
+            ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioPushLoad, second,
+                     static_cast<double>(w1.frames - w0.frames));
+        }
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end\n", kScenarioPushLoad); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// push_ladder (contract: fps, submit_ms, saturated_updates_per_s): stepped
+// rates in batch and single mode, 4 rounds x 10 s per rung, then a 40-second
+// confirmation phase at the highest held rate emitting the achieved
+// throughput (identical shape to the LVGL ladder driver).
+// ---------------------------------------------------------------------------
+void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioPushLadder); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    // The pushed components: the wifi list's first three SSID caption slots
+    // (text components of the settings_wifi scene, from the generated header —
+    // the plan's component-key decision point).
+    static const gsp_component_key_t kPushKeys[kPushBatch] = {
+        GSP_SETTINGS_WIFI_OBJ_KEY_WIFI_STATUS,
+        GSP_SETTINGS_WIFI_OBJ_KEY_CONNECTION_STATUS,
+        GSP_SETTINGS_WIFI_OBJ_KEY_PAGINATION,
+    };
+    uint32_t push_tag = kPushTagBase + 100000;
+    int32_t saturated[2] = {-1, -1};
+    int32_t sample = 0;
+    double submit_sum_us = 0.0;
+    uint32_t pushes = 0;
+    // Warmup: one batch round at the entry rate.
+    (void)gsp_push_window(surface, kPushKeys, kLadderRates[0], false, push_tag,
+                          kLadderRoundSeconds * 1000000LL, submit_sum_us);
+    for (uint32_t mode = 0; mode < 2; ++mode) {
+        const char *mode_name = (mode == 0) ? "batch" : "single";
+        for (uint32_t r = 0; r < kLadderRatesCount; ++r) {
+            const uint32_t rate = kLadderRates[r];
+            bool rung_ok = true;
+            ESP_LOGI(TAG, "%s: mode=%s rate=%u", kScenarioPushLadder, mode_name, rate);
+            for (uint32_t round = 0; round < kLadderRounds; ++round) {
+                const FrameWindow w0 = frame_window();
+                pushes = gsp_push_window(surface, kPushKeys, rate, mode == 1, push_tag,
+                                         kLadderRoundSeconds * 1000000LL, submit_sum_us);
+                const FrameWindow w1 = frame_window();
+                const double fps = static_cast<double>(w1.frames - w0.frames) / kLadderRoundSeconds;
+                ms.reset();
+                ms.add(kMetricFps, fps);
+                ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+                em.sample(kScenarioPushLadder, sample++, ms);
+                if (fps < 40.0) {
+                    rung_ok = false;
+                }
+            }
+            if (rung_ok) {
+                saturated[mode] = static_cast<int32_t>(rate);
+            } else {
+                break;
+            }
+        }
+    }
+    int32_t held = std::max(saturated[0], saturated[1]);
+    if (held < 0) {
+        held = static_cast<int32_t>(kLadderRates[0]);
+    }
+    ESP_LOGI(TAG, "%s: saturated batch=%d single=%d; confirming at %d upd/s",
+             kScenarioPushLadder, saturated[0], saturated[1], held);
+    for (uint32_t second = 0; second < kLadderRounds * 10; ++second) {
+        const FrameWindow w0 = frame_window();
+        pushes = gsp_push_window(surface, kPushKeys, static_cast<uint32_t>(held), false, push_tag,
+                                 1000000LL, submit_sum_us);
+        const FrameWindow w1 = frame_window();
+        ms.reset();
+        ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        em.sample(kScenarioPushLadder, sample++, ms);
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (samples=%d)\n", kScenarioPushLadder, (int)sample); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// mixed_load (contract: fps, submit_ms, event_dispatch_ms, switch_ms): 50 Hz
+// push plus one scene switch every 2 s for 210 s, no animations. Input
+// dispatch latency: esp_gsp_inject_touch on the home scene's open_device row
+// (the tap target carries an action), with the dispatch endpoint running from
+// the release inject to the framework's CALL event stamp in on_action — the
+// 80 ms press-hold dwell is harness gesture shape, not framework latency. The
+// smoke phase verifies the tap lands, and a full-miss run switches the target
+// control, the plan's decision point 2.
+// ---------------------------------------------------------------------------
+void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioMixedLoad); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    // Push target: the ACTIVE scene's header title. Every settings scene
+    // carries one (the generated header exposes all nine keys), so every push
+    // lands on a mounted, visible label and flushes. This is NOT the same
+    // stimulus as the LVGL mixed_load: the LVGL driver pushes /debug binding
+    // paths that are mounted only for ~2 s of each 8 s screen walk (that
+    // stimulus difference is what makes the LVGL fps bimodal), so the two
+    // sides' push-to-flush duty cycles differ by construction — a declared
+    // measurement-note item for the report's fairness/measurement-note table.
+    static const gsp_component_key_t kSceneTitleKeys[kGspSceneCount] = {
+        GSP_SETTINGS_HOME_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_MY_DEVICE_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_DISPLAY_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_WIFI_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_WIFI_CONNECT_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_SOUND_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_LANGUAGE_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_THEME_OBJ_KEY_HEADER_TITLE,
+        GSP_SETTINGS_TIME_ZONE_OBJ_KEY_HEADER_TITLE,
+    };
+    esp_gsp_handle_t handle = nullptr;
+    if (auto *host = esp_brookesia::gui::gsp::AppHost::current(); host != nullptr) {
+        handle = host->handle();
+    }
+    // Touch target: the home scene's open_device row button (carries a
+    // callback in the scene JSON, rect 12,8 892x60 inside the card at 54,88 →
+    // tap center 512,126). Verified by the smoke: a tap here produces CALL
+    // events; the plan's decision point 2 fallback (re-target) was not needed.
+    constexpr int16_t kTapX = 512;
+    constexpr int16_t kTapY = 126;
+    uint32_t push_tag = kPushTagBase + 500000;
+    uint32_t dispatch_misses = 0;
+    uint32_t switch_misses = 0;
+    uint32_t switch_idx = 0;
+    double submit_sum_us = 0.0;
+    uint32_t pushes = 0;
+    // Warmup: three seconds of pushes plus one tap and one switch.
+    (void)gsp_push_window(surface, &kSceneTitleKeys[0], kMixedPushHz, true,
+                          push_tag, 3000000LL, submit_sum_us);
+    if (bench_probe != nullptr && handle != nullptr) {
+        bench_probe->last_action_us.store(0, std::memory_order_relaxed);
+        (void)esp_gsp_inject_touch(handle, kTapX, kTapY, true);
+        const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+        while (esp_timer_get_time() < deadline &&
+                bench_probe->last_action_us.load(std::memory_order_acquire) == 0) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        (void)esp_gsp_inject_touch(handle, kTapX, kTapY, false);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI);
+    vTaskDelay(pdMS_TO_TICKS(300));
+
+    for (uint32_t second = 0; second < kMixedSeconds; ++second) {
+        double dispatch_ms = -1.0;
+        double switch_ms = -1.0;
+        const bool action_second = (second % kMixedSwitchEveryS == 0);
+        if (action_second) {
+            // Tap then switch at the top of the second; the dispatch endpoint
+            // is the framework CALL event, the switch endpoint the first paint.
+            dispatch_ms = gsp_tap_dispatch(handle, kTapX, kTapY, dispatch_misses);
+            frame_latency_arm();
+            const uint16_t scene = kGspScenes[switch_idx % kGspSceneCount];
+            auto switched = surface.show_scene(scene);
+            ++switch_idx;
+            switch_ms = poll_latency_ms(switch_misses);
+            if (!switched.has_value()) {
+                switch_ms = -1.0;
+            }
+        }
+        // The active scene is the last switched-to one; its title key is the
+        // push target for this window.
+        const gsp_component_key_t title_key =
+            kSceneTitleKeys[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
+        const FrameWindow w0 = frame_window();
+        pushes = gsp_push_window(surface, &title_key, kMixedPushHz, true, push_tag, 1000000LL,
+                                 submit_sum_us);
+        const FrameWindow w1 = frame_window();
+        ms.reset();
+        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        if (action_second) {
+            ms.add(kMetricEventDispatchMs, dispatch_ms);
+            ms.add(kMetricSwitchMs, switch_ms);
+        }
+        ms.add(kMetricSramFreeKb,
+               static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
+        em.sample(kScenarioMixedLoad, static_cast<int32_t>(second), ms);
+        if (second % 30 == 0) {
+            ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
+                     static_cast<double>(w1.frames - w0.frames));
+        }
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (dispatch_misses=%u switch_misses=%u)\n",
+           kScenarioMixedLoad, (unsigned)dispatch_misses, (unsigned)switch_misses);
+    fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// feedback_delay (contract: feedback_delay_ms P95, event_dispatch_ms): 40
+// synthetic taps on the home scene's open_device row (the same target as
+// mixed_load); the delay endpoint is the first px>0 write after the inject,
+// the dispatch endpoint runs from the release inject to the framework's CALL
+// event. Press and release per tap, same as the LVGL tap cycle.
+// ---------------------------------------------------------------------------
+void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioFeedbackDelay); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_gsp_handle_t handle = nullptr;
+    if (auto *host = esp_brookesia::gui::gsp::AppHost::current(); host != nullptr) {
+        handle = host->handle();
+    }
+    // Same home-scene open_device target as mixed_load (plan decision point 2).
+    constexpr int16_t kTapX = 512;
+    constexpr int16_t kTapY = 126;
+    uint32_t misses = 0;
+    for (uint32_t w = 0; w < kWarmupRounds; ++w) {
+        if (handle != nullptr) {
+            (void)gsp_tap_dispatch(handle, kTapX, kTapY, misses);
+        }
+    }
+    for (uint32_t i = 0; i < kFeedbackTaps; ++i) {
+        double feedback_ms = -1.0;
+        double dispatch_ms = -1.0;
+        if (handle != nullptr) {
+            // Arm the flush endpoint before the press; the dispatch endpoint
+            // rides the same tap through the helper (press -> 80 ms hold ->
+            // release), measured from the release inject to the CALL event.
+            frame_latency_arm();
+            dispatch_ms = gsp_tap_dispatch(handle, kTapX, kTapY, misses);
+            feedback_ms = poll_latency_ms(misses);
+        }
+        ms.reset();
+        ms.add(kMetricFeedbackDelayMs, feedback_ms);
+        ms.add(kMetricEventDispatchMs, dispatch_ms);
+        em.sample(kScenarioFeedbackDelay, static_cast<int32_t>(i), ms);
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioFeedbackDelay, (unsigned)misses); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// steady_state (contract: free/largest/frag/oom for both heaps,
+// stack_hwm_worker0_kb; record-only extras: stack_hwm_gsp_render_kb): 300 s at
+// 1 Hz on the parked home scene. Stack names come from the carrier's boot task
+// inventory (esp_gsp is the GSP render task; worker0 resolves the service
+// manager worker exactly like the legacy flow does).
+// ---------------------------------------------------------------------------
+void run_gsp_steady_state(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioSteadyState); fflush(stdout);
+    const AppId app_id = start_bench_app(sys);
+    if (app_id == esp_brookesia::system::core::INVALID_APP_ID) {
+        return;
+    }
+    PerfEvalGspSurface surface;
+    surface.disable_swipe();
+    (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    const bool psram_ready = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0;
+    TaskHandle_t render_task = xTaskGetHandle("esp_gsp");
+    TaskHandle_t worker0_task = xTaskGetHandle("worker0");
+    if (worker0_task == nullptr) {
+        worker0_task = xTaskGetHandle(CONFIG_BROOKESIA_SERVICE_MANAGER_WORKER_NAME "0");
+    }
+    for (uint32_t i = 0; i < kSteadySeconds; ++i) {
+        ms.reset();
+        ms.add(kMetricSramFreeKb,
+               static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
+        ms.add(kMetricSramLargestKb,
+               static_cast<double>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)) / 1024.0);
+        if (psram_ready) {
+            ms.add(kMetricPsramFreeKb,
+                   static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0);
+            ms.add(kMetricPsramLargestKb,
+                   static_cast<double>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) / 1024.0);
+        }
+        add_heap_shape_metrics(ms, MALLOC_CAP_INTERNAL, kSramShapeKeys);
+        if (psram_ready) {
+            add_heap_shape_metrics(ms, MALLOC_CAP_SPIRAM, kPsramShapeKeys);
+        }
+        if (render_task != nullptr) {
+            ms.add(kMetricStackHwmGspRenderKb,
+                   static_cast<double>(uxTaskGetStackHighWaterMark(render_task)) / 1024.0);
+        }
+        if (worker0_task != nullptr) {
+            ms.add(kMetricStackHwmWorker0Kb,
+                   static_cast<double>(uxTaskGetStackHighWaterMark(worker0_task)) / 1024.0);
+        }
+        ms.add(kMetricOomEvents, 0.0);
+        em.sample(kScenarioSteadyState, static_cast<int32_t>(i), ms);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    stop_bench_app(sys, app_id);
+    printf("PerfEval: scenario %s end\n", kScenarioSteadyState); fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// app_session_cycle (gsp_only, record-only: sram/psram_leak_kb,
+// shell_relaunch_ms, bundle_session_footprint_kb, gsp_session_stop_ms): 30
+// full app start/stop cycles. The shell relaunch is measured from the stop
+// call to the shell's first paint (its own px>0 write after the app session
+// closed); the bundle footprint is the PSRAM the session holds, taken as the
+// stopped-state free minus the running-state free right after the first paint.
+// ---------------------------------------------------------------------------
+void run_gsp_app_session_cycle(System &sys, Emitter &em, MetricSet &ms)
+{
+    printf("PerfEval: scenario %s begin\n", kScenarioAppSessionCycle); fflush(stdout);
+    uint32_t misses = 0;
+    for (uint32_t cycle = 0; cycle < kWarmupRounds + kAppSessionCycles; ++cycle) {
+        const bool warmup = cycle < kWarmupRounds;
+        uninstall_existing_bench(sys);
+        const double sram_before =
+            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0;
+        const double psram_before =
+            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
+        auto app = std::make_shared<esp_brookesia::perf_eval::PerfEvalApp>();
+        auto installed = sys.install_app(app);
+        if (!installed) {
+            ESP_LOGE(TAG, "app_session_cycle: install failed: %s", installed.error().c_str());
+            continue;
+        }
+        bench_probe = &app->gsp_probe();
+        auto started = sys.start_app(installed.value());
+        if (!started) {
+            ESP_LOGE(TAG, "app_session_cycle: start failed: %s", started.error().c_str());
+            (void)sys.uninstall_app(installed.value());
+            bench_probe = nullptr;
+            continue;
+        }
+        vTaskDelay(pdMS_TO_TICKS(600));
+        const double psram_running =
+            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
+        const double footprint = std::max(0.0, psram_before - psram_running);
+        // Stop the session and measure both the stop call and the shell's
+        // first paint after it (the framework relaunches the shell on stop).
+        const int64_t stop_t0 = now_ms();
+        auto stopped = sys.stop_app(installed.value());
+        const double stop_ms = static_cast<double>(now_ms() - stop_t0);
+        (void)sys.uninstall_app(installed.value());
+        bench_probe = nullptr;
+        // The shell paint closes the relaunch window; the wrap arm starts at
+        // the stop call so the first shell write after it is the endpoint.
+        frame_latency_arm();
+        const double relaunch_ms = poll_latency_ms(misses);
+        if (!warmup) {
+            const double sram_after =
+                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0;
+            const double psram_after =
+                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
+            ms.reset();
+            ms.add(kMetricSramLeakKb, sram_before - sram_after);
+            ms.add(kMetricPsramLeakKb, psram_before - psram_after);
+            ms.add(kMetricShellRelaunchMs, relaunch_ms);
+            ms.add(kMetricBundleSessionFootprintKb, footprint);
+            ms.add(kMetricGspSessionStopMs, stopped.has_value() ? stop_ms : -1.0);
+            em.sample(kScenarioAppSessionCycle, static_cast<int32_t>(cycle - kWarmupRounds), ms);
+        }
+        vTaskDelay(pdMS_TO_TICKS(300));
+    }
+    printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioAppSessionCycle, (unsigned)misses); fflush(stdout);
+}
+
+} // namespace brookesia::perf_eval

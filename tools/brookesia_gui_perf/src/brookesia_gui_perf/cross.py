@@ -19,6 +19,13 @@ preregistered contract metrics only:
 - every contract metric must exist on both sides in each common scenario with
   stats n >= 30; with several captures per side the judged statistic is merged
   into a cross-capture mean + CV;
+- plan section 5's noise gate is enforced per cell: a capture whose recorded
+  stats carry miss sentinels (a miss is recorded as -1.0 and would otherwise be
+  aggregated as a real sample) or whose intra-distribution CV exceeds
+  stats.CV_LIMIT makes the cell not comparable — the cell stays in the output
+  with its values/means and an explicit reason list (never silently dropped),
+  and only its delta_pct is withdrawn. Cell comparability never touches
+  parity.ok, which stays a metadata-level verdict;
 - extra metrics a side still emits (e.g. the LVGL legacy bytes_per_lvgl_object)
   are ignored: they are neither compared nor reported as violations.
 """
@@ -28,7 +35,7 @@ import statistics
 from typing import Any, Dict, List
 
 from brookesia_gui_perf.report import validate_report
-from brookesia_gui_perf.stats import MIN_SAMPLES
+from brookesia_gui_perf.stats import CV_LIMIT, MIN_SAMPLES
 
 COMMON_SCENARIOS = ("startup", "scene_cycle", "open_fixed", "lifecycle_leak",
                     "push_load", "push_ladder", "mixed_load", "feedback_delay", "steady_state")
@@ -109,17 +116,76 @@ def _metric_bodies(scenario_body: Dict[str, Any]) -> Dict[str, Any]:
     return metrics if isinstance(metrics, dict) else {}
 
 
+# The percentile ladder of an aggregate stats block: the recorded values cross
+# can see for one capture's metric distribution. A miss sentinel recorded as a
+# real sample poisons the whole block, so the scan reads the ladder plus the
+# judged stat (the mean of a poisoned cell stays positive whenever enough valid
+# samples outweigh the -1.0 sentinels — the real mixed_load capture judged on a
+# mean of ~8.5 ms while its p50/p75 were -1.0).
+_LADDER_KEYS = ("p50", "p75", "p95", "p99")
+
+
+def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
+                            judge: str) -> List[str]:
+    """Reasons one capture's cell cannot be compared on its judged statistic.
+
+    Two gates, both plan section 5 semantics ("CV>5% 的指标进不可比清单并明示，
+    不静默丢弃" — a not-comparable cell is declared, never dropped):
+
+    - miss sentinels: the drivers record a miss as -1.0, so any recorded value
+      below 0.0 in the judged stat or the percentile ladder means misses were
+      aggregated as real samples and every stat of the block is poisoned;
+    - intra-distribution CV: the per-capture ``cv`` the aggregate computed (the
+      same ``stats["cv"]`` path compare.cv_ok gates), NOT the cross-capture CV
+      cross reports in the side summary. A cv that is not a usable finite
+      number in [0, CV_LIMIT] cannot pass the gate either.
+
+    Per-sample sentinel counts are not recoverable from an aggregate block, so
+    the reason names the offending recorded values instead.
+    """
+    problems: List[str] = []
+    scanned = list(_LADDER_KEYS)
+    if judge not in scanned:
+        scanned.append(judge)
+    negative = [
+        f"{key}={stats[key]}"
+        for key in scanned
+        if _usable_number(stats.get(key)) and stats[key] < 0.0
+    ]
+    if negative:
+        problems.append(
+            f"{side} capture {index}: miss sentinels (<0 recorded values): "
+            + ", ".join(negative)
+        )
+    cv = stats.get("cv")
+    if isinstance(cv, bool) or not isinstance(cv, (int, float)) or not math.isfinite(cv):
+        problems.append(f"{side} capture {index}: cv {cv!r} is not a usable finite number")
+    elif cv < 0.0:
+        problems.append(f"{side} capture {index}: cv {cv} is negative")
+    elif cv > CV_LIMIT:
+        problems.append(f"{side} capture {index}: cv {cv * 100:.1f}% > {CV_LIMIT:.0%}")
+    return problems
+
+
 def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str, Any]:
     """Compare LVGL and GSP capture reports on the preregistered bake-off exam.
 
     Returns ``{"parity": {"ok": bool, "violations": [...]},
     "scenarios": {s: {m: {"lvgl": {...}, "gsp": {...}, "delta_pct": d,
-                          "judge": ..., "n_ok": bool}}}}``.
+                          "judge": ..., "n_ok": bool, "comparable": bool,
+                          "not_comparable_reasons": [...]}}}}``.
     Every failure (invalid report, parity mismatch, missing scenario/metric,
     insufficient n) lands in ``parity.violations``; ``parity.ok`` is false when
     that list is non-empty. ``delta_pct`` is ``(gsp - lvgl) / abs(lvgl) * 100``
     with the sign preserved; a zero LVGL mean yields 0.0 only when GSP is also
     zero, otherwise None (same convention as compare.improvement_pct).
+
+    A cell whose captures carry miss sentinels or a per-capture CV above
+    stats.CV_LIMIT is not comparable: it stays in the output with its
+    values/means intact (they feed the report's section-5 table), with
+    ``not_comparable_reasons`` naming side/capture/value, and with
+    ``delta_pct`` withdrawn to None. Comparability is cell-level only —
+    ``parity.ok`` never changes because a cell is not comparable.
     """
     violations: List[str] = []
     if not lvgl_reports:
@@ -172,6 +238,9 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
             for metric in CONTRACT_METRICS.get(scenario, []):
                 judge = JUDGE_BY_METRIC.get(metric, "mean")
                 sides: Dict[str, Any] = {}
+                # Per-capture stats blocks keyed by side, for the cell-level
+                # comparability gates (miss sentinels / per-capture CV).
+                captured: Dict[str, List[Any]] = {}
                 n_ok = True
                 for side, reports in (("lvgl", lvgl_reports), ("gsp", gsp_reports)):
                     values: List[float] = []
@@ -180,6 +249,7 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                         stats = bodies.get(metric)
                         if not isinstance(stats, dict):
                             continue  # this capture does not carry scenario/metric
+                        captured.setdefault(side, []).append((index, stats))
                         count = stats.get("n")
                         if not _usable_number(count):
                             n_ok = False
@@ -213,6 +283,18 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                         )
                 lvgl_side = sides["lvgl"]
                 gsp_side = sides["gsp"]
+                # Cell comparability (plan section 5): declared per cell, never
+                # silently dropped, and never routed into parity violations —
+                # parity stays a metadata-level verdict.
+                not_comparable: List[str] = []
+                if lvgl_side is None:
+                    not_comparable.append("no recorded values on the lvgl side")
+                if gsp_side is None:
+                    not_comparable.append("no recorded values on the gsp side")
+                for side in ("lvgl", "gsp"):
+                    for index, stats in captured.get(side, []):
+                        not_comparable.extend(_comparability_problems(side, index, stats, judge))
+                comparable = not not_comparable
                 if lvgl_side is None or gsp_side is None:
                     delta = None
                 else:
@@ -225,12 +307,18 @@ def cross_reports(lvgl_reports: List[Dict], gsp_reports: List[Dict]) -> Dict[str
                         delta = 0.0 if optimized == 0 else None
                     else:
                         delta = (optimized - base) / abs(base) * 100.0
+                if not comparable:
+                    # The means stay in the cell for the report's section-5
+                    # table; only the delta is withdrawn.
+                    delta = None
                 entries[metric] = {
                     "lvgl": lvgl_side,
                     "gsp": gsp_side,
                     "delta_pct": delta,
                     "judge": judge,
                     "n_ok": n_ok,
+                    "comparable": comparable,
+                    "not_comparable_reasons": not_comparable,
                 }
             scenarios_out[scenario] = entries
     return {

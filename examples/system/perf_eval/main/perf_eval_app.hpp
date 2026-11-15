@@ -6,7 +6,9 @@
 
 #include <atomic>
 #include <expected>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "brookesia/system_core/app/iapp.hpp"
 
@@ -19,6 +21,13 @@ namespace perf_eval {
 // app record, so binding pushes against it are silently dropped by flush. This app
 // owns a separate document loaded from the same embedded root.json, mounted on the
 // /debug screen, and exposes its running state to the harness once started.
+//
+// GSP build: the same app presents the perf_eval settings bundle
+// (GuiRootKind::GspBundle + gui_runtime_config, the GspSystemShellApp pattern),
+// and on_action() timestamps the framework-dispatched GSP events (SCENE_CHANGED
+// and CALL) so the GSP drivers can measure scene_ack and input dispatch without
+// touching the system-owned session callback. The callback runs on the system's
+// app task group and only stamps atomics (no blocking, no session calls).
 class PerfEvalApp : public esp_brookesia::system::core::IApp {
 public:
     PerfEvalApp() = default;
@@ -31,6 +40,32 @@ public:
         esp_brookesia::system::core::AppContext &context) override;
     std::expected<void, std::string> on_stop(
         esp_brookesia::system::core::AppContext &context) override;
+
+#if CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    std::expected<void, std::string> on_action(
+        esp_brookesia::system::core::AppContext &context, std::string_view action) override;
+    std::span<const std::byte> gui_bundle() const override;
+    const void *gui_runtime_config() const override;
+
+    // GSP event stamps (all relaxed atomics; 0 = nothing seen yet). The GSP
+    // drivers read these from the carrier task while the app task writes them.
+    struct GspEventProbe {
+        std::atomic<int64_t> last_scene_changed_us{0};
+        std::atomic<uint32_t> last_scene_id{0};
+        std::atomic<uint32_t> scene_changed_count{0};
+        std::atomic<int64_t> last_action_us{0};
+        std::atomic<uint32_t> last_action_scene{0};
+        std::atomic<uint32_t> last_action_id{0};
+        std::atomic<uint32_t> action_count{0};
+    };
+
+    // Non-const: the GSP drivers clear/stamp the probe fields between
+    // measurements while the app task writes the event timestamps.
+    GspEventProbe &gsp_probe()
+    {
+        return probe_;
+    }
+#endif
 
     bool is_running() const
     {
@@ -47,6 +82,9 @@ private:
     std::atomic<bool> running_{false};
     std::string root_json_;
     std::string resource_dir_;
+#if CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    GspEventProbe probe_;
+#endif
 };
 
 } // namespace perf_eval

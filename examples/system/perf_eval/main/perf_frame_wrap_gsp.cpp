@@ -9,11 +9,11 @@
 // the GSP render task, where a lock or an allocation would deadlock or
 // perturb the very frame it is timing — then forwards to the real call.
 //
-// Grouping rule: draw_bitmap calls spaced more than kFrameGapMs apart belong
-// to different frames, which puts the wrap-side "frame" on the same
-// flush-layer footing as the LVGL FrameProbe's REFR_READY cycle. A frame is
-// counted when it STARTS (first write of a burst), so fps derivations are
-// plain window deltas of frame_count.
+// Frame rule: on this pipeline every draw_bitmap write commits a full frame
+// buffer (the smoke captures showed one full-screen flush per repaint), so a
+// px>0 flush IS a completed frame and fps derivations are plain window deltas
+// of frame_count — the same flush-layer footing as the LVGL FrameProbe's
+// px>0 REFR_READY cycles.
 #include "perf_frame_wrap_gsp.hpp"
 
 #include <atomic>
@@ -26,16 +26,10 @@
 
 namespace {
 
-// Adjacent draw_bitmap calls more than this far apart start a new frame. 20 ms
-// clears the declared refresh cadence on either backend (15-33 ms) while
-// keeping partial-buffer writes of one frame grouped (sub-millisecond gaps).
-constexpr int64_t kFrameGapMs = 20;
-
 struct GspWrapProbe {
     std::atomic<uint64_t> flush_count{0};
     std::atomic<uint64_t> px_total{0};
     std::atomic<uint64_t> us_total{0};
-    std::atomic<int64_t> last_call_us{0};
     std::atomic<uint64_t> frame_count{0};
     // Shared latency endpoint (perf_frame_latency.hpp): armed by the carrier
     // task, closed by the first px>0 write that completes after the arm.
@@ -62,8 +56,7 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
 
     g_wrap.flush_count.fetch_add(1, std::memory_order_relaxed);
     g_wrap.px_total.fetch_add(px, std::memory_order_relaxed);
-    const int64_t last = g_wrap.last_call_us.exchange(now, std::memory_order_relaxed);
-    if (last == 0 || (now - last) > kFrameGapMs * 1000) {
+    if (px > 0) {
         g_wrap.frame_count.fetch_add(1, std::memory_order_relaxed);
     }
     if (g_wrap.lat_armed.load(std::memory_order_relaxed) && px > 0) {
@@ -85,7 +78,6 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
 
 void perf_gsp_wrap_reset_window()
 {
-    g_wrap.last_call_us.store(0, std::memory_order_relaxed);
     g_wrap.frame_count.store(0, std::memory_order_relaxed);
 }
 

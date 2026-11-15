@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import contextlib
+import io
 import unittest
 
 from brookesia_gui_perf.parser import RunRecords
@@ -150,6 +152,65 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(judgment_value(stats, "p95"), 2.0)
         with self.assertRaises(KeyError):
             judgment_value(stats, "p50")
+
+
+class CorruptionArtifactTests(unittest.TestCase):
+    """Transport corruption can rename a metric key in a parseable record.
+
+    The rehearsal capture (/tmp/task8_lvgl_full2.log) lost a character of
+    "fps" on the wire in exactly one composite_stress record, leaving a
+    JSON-parseable sample with a bogus "ps" metric that hard-failed the whole
+    aggregate on `metric ps: only 1 samples (needs 30)`.
+    """
+
+    @staticmethod
+    def corrupt_records(bogus_indices):
+        records = make_records(33)  # 33 - 3 warmup = 30 kept records
+        for index in bogus_indices:
+            records.samples[index]["metrics"]["ps"] = 7.0
+        return records
+
+    def test_single_bogus_metric_dropped_with_warning(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            report = build_report(self.corrupt_records([10]))
+        scenario = report["scenarios"]["app_a_scroll"]
+        # The bogus metric is excluded from the report entirely...
+        self.assertNotIn("ps", scenario["metrics"])
+        self.assertNotIn("ps", scenario.get("insufficient_metrics", {}))
+        # ...while every real metric survives untouched...
+        self.assertEqual(scenario["metrics"]["first_frame_ms"]["n"], 30)
+        self.assertEqual(scenario["metrics"]["note"], {"value": "steady"})
+        # ...the aggregate validates, and the drop is stated, not silent.
+        self.assertEqual(validate_report(report), [])
+        self.assertIn(
+            "dropped corrupt metric ps in scenario app_a_scroll: "
+            "1 occurrence(s) (corruption artifact)",
+            stderr.getvalue(),
+        )
+
+    def test_three_occurrences_still_fail_the_n_gate(self):
+        # Rule boundary: three occurrences are above the corruption cutoff, so the
+        # metric keeps the normal N >= 30 gate and the run still fails on it.
+        report = build_report(self.corrupt_records([5, 10, 20]))
+        scenario = report["scenarios"]["app_a_scroll"]
+        self.assertNotIn("ps", scenario["metrics"])
+        self.assertEqual(scenario["insufficient_metrics"]["ps"], 3)
+        violations = validate_report(report)
+        self.assertTrue(any("metric ps: only 3 samples (needs 30)" in v for v in violations))
+
+    def test_bogus_metric_gated_when_scenario_is_unhealthy(self):
+        # The corruption rule only applies to a scenario whose dominant metric
+        # covers the full sample budget; below it every shortfall stays explicit.
+        records = make_records(30)  # 30 - 3 warmup = 27 kept records
+        records.samples[10]["metrics"]["ps"] = 7.0
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            report = build_report(records)
+        scenario = report["scenarios"]["app_a_scroll"]
+        self.assertEqual(scenario["insufficient_metrics"]["ps"], 1)
+        self.assertEqual(scenario["insufficient_metrics"]["first_frame_ms"], 27)
+        self.assertEqual(stderr.getvalue(), "")
 
 
 class WorktreeMetadataTests(unittest.TestCase):

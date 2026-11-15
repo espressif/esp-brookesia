@@ -55,6 +55,7 @@
     "stack_hwm_gsp_render_kb",
     "stack_hwm_lv_adapter_kb",
     "stack_hwm_worker0_kb",
+    "startup_scene_ack_ms",
     "submit_ms",
     "switch_ms",
     "ticks",

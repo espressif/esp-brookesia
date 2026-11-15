@@ -8,6 +8,7 @@
 #include "esp_app_desc.h"
 #include "perf_eval_build_info.h"
 #include "esp_idf_version.h"
+#include "esp_log.h"
 #include "perf_bench.hpp"
 #include "perf_common.hpp"
 
@@ -19,6 +20,14 @@
 // before any sdkconfig exists and neither backend is known, so it takes the
 // pending branch too.
 #if CONFIG_BROOKESIA_GUI_BACKEND_GSP
+#include "esp_gsp.h"
+#include "perf_eval_settings_gsp.h"
+#include "perf_eval_gspb_stamp.h"
+
+// gspc 0.5.0 with esp-gsp 1.4.0 (plan tech stack); the tools package carries
+// no version macro, so it is a literal like kLvglAdapterVersion.
+constexpr const char *kGspcVersion = "0.5.0";
+constexpr uint32_t kGspBundleSceneCount = 9;
 #elif CONFIG_BROOKESIA_GUI_BACKEND_LVGL
 #include "lvgl.h"
 #include "lv_version.h"
@@ -63,17 +72,27 @@ const char *kBenchmarkValidity =
 
 #if CONFIG_BROOKESIA_GUI_BACKEND_GSP
 
-// GSP-shaped metadata: the universal group only. The GSP group (gspc_version,
-// bundle_*, content_complexity) arrives with the bundle build in the GSP
-// drivers task; until then a GSP capture intentionally validates against the
-// universal fields alone. The parity-compared fields (board_id, git_sha,
-// idf_version, cpu_freq_mhz, stat_basis, present_semantics,
-// benchmark_validity) mirror emit_metadata() verbatim; display carries no
-// refresh_period_ms because there is no LVGL refresh loop to measure.
+// GSP-shaped metadata: the universal group plus the GSP group. The bundle
+// fields come from the generated bundle config (runtime size, always exact)
+// and from the build-time stamp header (component count, stamped by
+// gspb_stamp.cmake from the compiled bundle's generated header). The
+// parity-compared fields (board_id, git_sha, idf_version, cpu_freq_mhz,
+// stat_basis, present_semantics, benchmark_validity) mirror emit_metadata()
+// verbatim; display carries no refresh_period_ms because there is no LVGL
+// refresh loop to measure.
 void emit_metadata_gsp()
 {
     const esp_app_desc_t *app = esp_app_get_description();
     const char *sha = (app != nullptr && app->version[0] != '\0') ? app->version : "unknown";
+
+    // Bundle facts from the generated config (the same source the app session
+    // opens), so the metadata cannot drift from the bundle actually shipped.
+    const esp_gsp_config_t bundle_config = gsp_perf_eval_settings_config();
+    const uint32_t bundle_bytes = static_cast<uint32_t>(bundle_config.bundle_size);
+    const uint32_t component_count = static_cast<uint32_t>(PERF_EVAL_GSP_COMPONENTS);
+    if (component_count == 0) {
+        ESP_LOGW("PerfEval", "bundle component count stamped 0: build-info predates the bundle");
+    }
 
     std::string json = "{";
     json += "\"board_id\":\"" + std::string(kBoardId) + "\",";
@@ -82,6 +101,14 @@ void emit_metadata_gsp()
     json += "\"idf_preview\":true,";
     json += "\"sdkconfig_hash\":\"" PERF_EVAL_SDKCONFIG_HASH "\",";
     json += "\"cpu_freq_mhz\":" + std::to_string(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) + ",";
+    json += "\"gspc_version\":\"" + std::string(kGspcVersion) + "\",";
+    json += "\"bundle_name\":\"perf_eval_settings\",";
+    json += "\"bundle_scenes\":" + std::to_string(kGspBundleSceneCount) + ",";
+    json += "\"bundle_bytes\":" + std::to_string(bundle_bytes) + ",";
+    json += "\"bundle_queue_depth\":" + std::to_string(CONFIG_ESP_GSP_QUEUE_DEPTH) + ",";
+    json += "\"content_complexity\":{\"scene_count\":" + std::to_string(kGspBundleSceneCount) +
+            ",\"component_count\":" + std::to_string(component_count) +
+            ",\"bundle_bytes\":" + std::to_string(bundle_bytes) + "},";
     json += "\"fixture_version\":\"" + std::string(kFixtureVersion) + "\",";
     json += "\"fixture_provenance\":\"" + std::string(kFixtureProvenance) + "\",";
     json += "\"golden_case\":\"perf_eval/boot\",";

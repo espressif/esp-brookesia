@@ -209,6 +209,124 @@ class CrossReportsTests(unittest.TestCase):
         )
 
 
+class CrossComparabilityTests(unittest.TestCase):
+    """Plan section 5 cell gates: CV limit + miss sentinels, declared not dropped.
+
+    The fixtures shape the stats blocks the way make_records/aggregate produce
+    them: a complete aggregate block (all PERCENTILE_KEYS present, cv computed
+    by stats.aggregate) per scenario/metric per capture.
+    """
+
+    def test_cv_over_limit_marks_cell_not_comparable(self):
+        # (a) One capture's intra-distribution CV exceeds stats.CV_LIMIT: the
+        # cell is declared not comparable, keeps its values/means, and its
+        # delta_pct is withdrawn — while parity (metadata level) stays ok.
+        lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
+        lvgl[0]["scenarios"]["startup"]["metrics"]["first_present_ms"]["cv"] = 0.12
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("lvgl capture 0" in r and "cv 12.0%" in r and "> 5%" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        # The measured values stay in the cell for the report's section-5 table.
+        self.assertEqual(len(entry["lvgl"]["values"]), 2)
+        self.assertEqual(len(entry["gsp"]["values"]), 2)
+        # Only the offending cell is affected: sibling metrics keep their delta.
+        sibling = result["scenarios"]["startup"]["submit_ms"]
+        self.assertTrue(sibling["comparable"])
+        self.assertAlmostEqual(sibling["delta_pct"], 10.0, places=6)
+        # (d) Cell comparability never touches parity.ok.
+        self.assertTrue(result["parity"]["ok"])
+        self.assertEqual(result["parity"]["violations"], [])
+
+    def test_miss_sentinels_mark_cell_not_comparable(self):
+        # (b) The real GSP mixed_load shape: the judged mean is positive
+        # (~8.5 ms) but the recorded percentile ladder carries the -1.0 miss
+        # sentinels (93 of 105 samples). cv here is 0.0 so this isolates the
+        # sentinel gate; the combined shape is asserted below.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        poisoned = stats_block(8.52, 82.51, n=105)
+        poisoned["p50"] = -1.0
+        poisoned["p75"] = -1.0
+        gsp[0]["scenarios"]["mixed_load"]["metrics"]["event_dispatch_ms"] = poisoned
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["mixed_load"]["event_dispatch_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0" in r and "miss sentinels" in r
+                and "p50=-1.0" in r and "p75=-1.0" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        # The means stay for the section-5 table even though the delta is gone.
+        self.assertEqual(entry["gsp"]["mean"], 8.52)
+        self.assertTrue(result["parity"]["ok"])
+        self.assertEqual(result["parity"]["violations"], [])
+
+    def test_negative_judged_stat_flags_sentinel(self):
+        # A judged stat below 0 on a clean ladder is still a sentinel signature
+        # (the instruction's "for the judged stat" branch).
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        gsp[0]["scenarios"]["startup"]["metrics"]["submit_ms"]["mean"] = -0.018
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["startup"]["submit_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0" in r and "miss sentinels" in r and "mean=-0.018" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        self.assertTrue(result["parity"]["ok"])
+
+    def test_cv_and_sentinel_reasons_accumulate_on_one_cell(self):
+        # The real capture's combined shape (cv 312.6% AND p50/p75 = -1.0):
+        # both gates fire and both reasons are listed on the same cell.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        poisoned = stats_block(8.52, 82.51, n=105)
+        poisoned["cv"] = 3.1255
+        poisoned["p50"] = -1.0
+        poisoned["p75"] = -1.0
+        gsp[0]["scenarios"]["mixed_load"]["metrics"]["event_dispatch_ms"] = poisoned
+        result = cross_reports(lvgl, gsp)
+        reasons = result["scenarios"]["mixed_load"]["event_dispatch_ms"]["not_comparable_reasons"]
+        self.assertTrue(
+            any("miss sentinels" in r and "p50=-1.0" in r for r in reasons), reasons
+        )
+        self.assertTrue(
+            any("gsp capture 0" in r and "cv" in r and "> 5%" in r for r in reasons), reasons
+        )
+        self.assertFalse(result["scenarios"]["mixed_load"]["event_dispatch_ms"]["comparable"])
+        self.assertTrue(result["parity"]["ok"])
+
+    def test_missing_side_cell_is_not_comparable(self):
+        # A metric present on one side only already violates parity; the cell
+        # itself is declared not comparable with an explicit reason instead of
+        # silently carrying no delta.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        del gsp[0]["scenarios"]["open_fixed"]["metrics"]["open_ms"]
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        entry = result["scenarios"]["open_fixed"]["open_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("no recorded values on the gsp side" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+
+
 class CrossCliTests(unittest.TestCase):
     def _write_side(self, tmp: pathlib.Path, side: str, runtime_type: str) -> list:
         paths = []

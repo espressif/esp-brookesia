@@ -21,7 +21,9 @@ class CatalogTests(unittest.TestCase):
             "updates_per_s", "saturated_updates_per_s", "scene_ack_ms",
             "shell_relaunch_ms", "bundle_session_footprint_kb",
             "gsp_session_stop_ms", "stack_hwm_gsp_render_kb",
-            "stack_hwm_gsp_decode_kb",
+            "stack_hwm_gsp_decode_kb", "tap_flush_delta", "tap_px_delta",
+            "tap_render_busy_ms",
+            "startup_scene_ack_ms",
         ):
             self.assertIn(name, m)
 

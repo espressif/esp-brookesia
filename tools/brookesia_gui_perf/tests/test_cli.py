@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import contextlib
+import io
 import json
 import pathlib
 import tempfile
@@ -43,6 +45,45 @@ class CliTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             report = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(report["sample_count"], 30)
+
+    def test_aggregate_survives_corruption_artifact_metric(self):
+        # One kept record of an otherwise-healthy 30-sample scenario carries an
+        # extra renamed metric ("fps" losing a character on the wire, as in the
+        # rehearsal capture): the aggregate must succeed, state the drop on
+        # stderr, and exclude the bogus metric while keeping the real ones.
+        records = make_records(33)
+        records.samples[10]["metrics"]["ps"] = 7.0
+        header = json.dumps(
+            {
+                "record": "metadata",
+                "test_suite": records.metadata["test_suite"],
+                "app_id": records.metadata["app_id"],
+                "runtime_type": records.metadata["runtime_type"],
+                "metadata": records.metadata["metadata"],
+            }
+        )
+        lines = [f"[BENCH] {header}"]
+        for sample in records.samples:
+            lines.append(f"[BENCH] {json.dumps(sample)}")
+        lines.append('[BENCH] {"record": "completed"}')
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = pathlib.Path(tmp) / "run.log"
+            out_path = pathlib.Path(tmp) / "Baseline.esp32_p4x_function_ev.json"
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rc = main(["aggregate", str(log_path), "-o", str(out_path)])
+            self.assertEqual(rc, 0)
+            self.assertIn(
+                "dropped corrupt metric ps in scenario app_a_scroll: "
+                "1 occurrence(s) (corruption artifact)",
+                stderr.getvalue(),
+            )
+            report = json.loads(out_path.read_text(encoding="utf-8"))
+            scenario = report["scenarios"]["app_a_scroll"]
+            self.assertNotIn("ps", scenario["metrics"])
+            self.assertEqual(scenario["metrics"]["first_frame_ms"]["n"], 30)
+            self.assertNotIn("insufficient_metrics", scenario)
 
     def test_gate_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:

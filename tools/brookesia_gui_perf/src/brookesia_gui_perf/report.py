@@ -5,6 +5,7 @@
 import hashlib
 import math
 import subprocess
+import sys
 from typing import Any, Callable, Dict, List, Optional
 
 from brookesia_gui_perf.parser import RunRecords
@@ -23,6 +24,21 @@ DIAGNOSTIC_SCENARIOS = {
     "refresh_probe_local",
     "refresh_probe_full",
 }
+
+# Transport corruption can rename a metric key inside an otherwise parseable
+# record (a lost character turns "fps" into "ps" on the wire): the line survives
+# json.loads, so the malformed-record tolerance never sees it, and the renamed key
+# then hard-fails the whole aggregate on `metric <name>: only 1 samples (needs
+# 30)`. In a healthy scenario every real metric is carried by every kept record,
+# and the real sparse metrics of the smoke corpus sit far above the cutoff
+# (push_ladder/saturated_updates_per_s: 40 of 80 records,
+# mixed_load/event_dispatch_ms: 105 of 210, concurrency/flush_apply_ms: 34 of 35),
+# so while the dominant metric covers the full sample budget a metric seen in at
+# most CORRUPTION_ARTIFACT_MAX_OCCURRENCES records can only be a corruption
+# artifact. It is excluded from the report with an explicit warning instead of
+# failing the run; anything above the cutoff keeps the normal N >= MIN_SAMPLES
+# gate.
+CORRUPTION_ARTIFACT_MAX_OCCURRENCES = 2
 
 # Metadata every capture must carry regardless of which runtime produced it.
 # Runtime-specific fields live in their own groups: validate_report selects the
@@ -130,16 +146,30 @@ def build_report(
             scenarios[scenario] = {"metrics": raw, "diagnostic": True}
             continue
         kept = samples[warmup:]
+        counts: Dict[str, int] = {}
         numeric: Dict[str, List[float]] = {}
         passthrough: Dict[str, Any] = {}
         for sample in kept:
             for key, value in sample["metrics"].items():
+                counts[key] = counts.get(key, 0) + 1
                 if isinstance(value, bool):
                     passthrough[key] = value
                 elif isinstance(value, (int, float)):
                     numeric.setdefault(key, []).append(float(value))
                 else:
                     passthrough[key] = value
+        dominant = max(counts.values(), default=0)
+        if dominant >= MIN_SAMPLES:
+            for key in sorted(counts):
+                occurrences = counts[key]
+                if occurrences <= CORRUPTION_ARTIFACT_MAX_OCCURRENCES:
+                    numeric.pop(key, None)
+                    passthrough.pop(key, None)
+                    print(
+                        f"dropped corrupt metric {key} in scenario {scenario}: "
+                        f"{occurrences} occurrence(s) (corruption artifact)",
+                        file=sys.stderr,
+                    )
         metrics: Dict[str, Any] = {k: {"value": v} for k, v in passthrough.items()}
         insufficient: Dict[str, int] = {}
         for key, values in numeric.items():

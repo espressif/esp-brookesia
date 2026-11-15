@@ -36,12 +36,15 @@
 #include "brookesia/system_core.hpp"
 
 #include "perf_common.hpp"
+#include "perf_eval_app.hpp"
 #include "perf_frame_wrap_gsp.hpp"
+#include "perf_gsp_surface.hpp"
 
 namespace {
 const char *TAG = "PerfEval";
 
 using DisplayHelper = esp_brookesia::service::helper::Display;
+using AppId = esp_brookesia::system::core::AppId;
 using StorageHelper = esp_brookesia::service::helper::Storage;
 
 constexpr int kServiceTimeoutMs = 1000;
@@ -253,10 +256,41 @@ void perf_eval_gsp_main(void *arg)
 
     log_task_inventory();
 
+    // Common-suite exam drivers (bake-off design section 6.2) plus the
+    // gsp_only app_session_cycle. Everything runs inside the bench app's own
+    // GSP session: the framework stops the shell when the bench app starts and
+    // relaunches it only where the exam measures that (app_session_cycle).
+    // Order is the contract's exam order; lifecycle_leak, feedback_delay and
+    // steady_state are the GSP implementations of the shared scenarios.
+    brookesia::perf_eval::bench::Emitter emitter;
+    brookesia::perf_eval::bench::MetricSet metrics;
+    auto bench_app = std::make_shared<esp_brookesia::perf_eval::PerfEvalApp>();
+    auto installed = system->install_app(bench_app);
+    if (!installed) {
+        ESP_LOGE(TAG, "bench app install failed: %s", installed.error().c_str());
+    } else {
+        const AppId bench_app_id = installed.value();
+        if (!system->start_app(bench_app_id).has_value()) {
+            ESP_LOGE(TAG, "bench app start failed");
+        } else {
+            brookesia::perf_eval::run_gsp_startup(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_scene_cycle(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_open_fixed(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_lifecycle_leak(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_push_load(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_push_ladder(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_mixed_load(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_feedback_delay(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_steady_state(*system, emitter, metrics);
+            brookesia::perf_eval::run_gsp_app_session_cycle(*system, emitter, metrics);
+        }
+        (void)system->stop_app(bench_app_id);
+        (void)system->uninstall_app(bench_app_id);
+    }
+
     // ESP_LOG stops being reliable under a soaked render loop, while the direct
     // write used for [BENCH] records keeps working, so completion is reported on
-    // that channel; a log-line marker would never be observed. The GSP drivers
-    // task replaces this marker with the real suite once it lands.
+    // that channel; a log-line marker would never be observed.
     fputs("[BENCH] {\"record\":\"completed\"}\n", stdout);
     fflush(stdout);
     vTaskDelete(nullptr);

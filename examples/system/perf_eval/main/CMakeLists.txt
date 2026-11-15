@@ -17,7 +17,25 @@ set(_PERF_EVAL_COMMON_SRCS
 )
 set(_PERF_EVAL_BACKEND_SRCS "")
 if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
-    list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp" "perf_frame_wrap_gsp.cpp")
+    list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp" "perf_frame_wrap_gsp.cpp"
+         "perf_scenarios_gsp.cpp" "perf_gsp_surface.cpp")
+    # The carrier's GSP corpus: the settings scenes shared with
+    # app/brookesia_app_settings (design section 6.5), compiled into this
+    # example with the same helpers and the same shared CJK font. The generated
+    # header exposes the scene indices and object keys the GSP drivers use.
+    set(app_settings_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../app/brookesia_app_settings")
+    set(perf_eval_gsp_scenes
+        "${app_settings_dir}/gsp/settings_home_1024.json"
+        "${app_settings_dir}/gsp/settings_my_device_1024.json"
+        "${app_settings_dir}/gsp/settings_display_1024.json"
+        "${app_settings_dir}/gsp/settings_wifi_1024.json"
+        "${app_settings_dir}/gsp/settings_wifi_connect_1024.json"
+        "${app_settings_dir}/gsp/settings_sound_1024.json"
+        "${app_settings_dir}/gsp/settings_language_1024.json"
+        "${app_settings_dir}/gsp/settings_theme_1024.json"
+        "${app_settings_dir}/gsp/settings_time_zone_1024.json"
+    )
+    brookesia_gsp_prepare_theme(perf_eval_light_scenes light ${perf_eval_gsp_scenes})
 elseif(CONFIG_BROOKESIA_GUI_BACKEND_LVGL)
     # The embedded JSON corpus backs the LVGL Golden Case only: the GSP build
     # measures the settings bundle instead, and carrying 2.9 MB of dead JSON
@@ -50,13 +68,53 @@ idf_component_register(
              ${_PERF_EVAL_LVGL_REQUIRES}
 )
 
-# Flush-layer frame source: every esp_lcd_panel_draw_bitmap the GSP render
-# path submits passes through the wrap shim in perf_frame_wrap_gsp.cpp, which
-# keeps only relaxed atomic counters. The wrap applies at final link;
-# gsp_app's delivery probe is the precedent. Kept after idf_component_register
-# because that call is what defines COMPONENT_LIB.
+# GSP-build-only target wiring. Everything here sits after
+# idf_component_register because that call is what defines COMPONENT_LIB; the
+# same trap hit both target_link_options and the bundle helper (a pre-register
+# call would hand the helper an empty target and swallow the SCENES keyword).
 if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
+    # Flush-layer frame source: every esp_lcd_panel_draw_bitmap the GSP render
+    # path submits passes through the wrap shim in perf_frame_wrap_gsp.cpp,
+    # which keeps only relaxed atomic counters. The wrap applies at final
+    # link; gsp_app's delivery probe is the precedent.
     target_link_options(${COMPONENT_LIB} INTERFACE "LINKER:--wrap=esp_lcd_panel_draw_bitmap")
+    # The carrier's bundle: the theme files prepared above compile into a
+    # perf_eval_settings bundle whose generated header exposes the scene
+    # indices and object keys the GSP drivers use.
+    brookesia_gsp_add_bundle(${COMPONENT_LIB}
+        SCENES "${perf_eval_light_scenes}"
+        PIXEL_FORMAT rgb565
+        DYNAMIC_FONT "${app_settings_dir}/gsp/fonts/DroidSansFallback-CommonChinese.ttf"
+        SYMBOL perf_eval_settings
+    )
+    # Bundle facts stamp (PERF_EVAL_GSPB_BYTES / PERF_EVAL_GSP_COMPONENTS): the
+    # bundle only exists at build time, and the GSP build directory is wiped on
+    # every build, so a configure-time file(SIZE) always reads 0 and no later
+    # incremental build ever re-runs it. This stamp command runs after the
+    # bundle's gspc step instead (same-directory output dependency) and rewrites
+    # the header only when the stamped values change. perf_eval_main.cpp emits
+    # component_count from it; a stamped 0 would degrade the metadata's
+    # content_complexity, which is why the orchestrator still warns on 0.
+    set(_perf_eval_gspb
+        "${CMAKE_CURRENT_BINARY_DIR}/gsp_gen_perf_eval_settings/perf_eval_settings.gspb")
+    set(_perf_eval_gspb_genh
+        "${CMAKE_CURRENT_BINARY_DIR}/gsp_gen_perf_eval_settings/perf_eval_settings_gsp.h")
+    set(_perf_eval_gspb_stamp "${CMAKE_CURRENT_BINARY_DIR}/perf_eval_gspb_stamp.h")
+    add_custom_command(
+        OUTPUT "${_perf_eval_gspb_stamp}"
+        # The -D values pass as bare tokens: a -DNAME="${path}" mixed token
+        # keeps the quote characters in the value (verified against this CMake
+        # generator), which makes file(SIZE) read a path wrapped in quotes.
+        # No path in this tree contains spaces, so bare tokens are exact.
+        COMMAND "${CMAKE_COMMAND}" -DGSPB=${_perf_eval_gspb} -DGENH=${_perf_eval_gspb_genh}
+                -DOUT=${_perf_eval_gspb_stamp} -P ${CMAKE_CURRENT_LIST_DIR}/gspb_stamp.cmake
+        DEPENDS "${_perf_eval_gspb}" "${_perf_eval_gspb_genh}"
+        VERBATIM
+        COMMENT "perf_eval: stamping bundle facts into perf_eval_gspb_stamp.h")
+    add_custom_target(perf_eval_gspb_stamp DEPENDS "${_perf_eval_gspb_stamp}")
+    # The main component compiles perf_eval_main.cpp against the stamp, so it
+    # must not start before the stamp exists.
+    add_dependencies(${COMPONENT_LIB} perf_eval_gspb_stamp)
 endif()
 
 # v1.8 section 2.3 Golden Case carrier: the JSON UI document tree is embedded in
