@@ -1,0 +1,43 @@
+# ci-board: esp32_p4x_function_ev
+# GSP-backend variant of the perf_eval carrier, built with
+# PERF_EVAL_BACKEND=gsp ./build_perf_eval.sh. The first-line "# ci-board:"
+# marker is what the build_apps pre-build hook reads to run gen-bmgr-config
+# for the same board the LVGL baseline uses, because this file's name is not
+# sdkconfig.ci.board.*. The board_id entry below feeds the generated
+# perf_eval_build_info.h so both backends report the identical board.
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_PERF_EVAL_BOARD_ID="esp32_p4x_function_ev"
+CONFIG_PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT=y
+
+# Backend choice: GSP instead of the LVGL default. PERF_EVAL_GSP_CARRIER
+# selects the promptless system-core gate (defaults files cannot assign
+# promptless symbols), which reveals the GSP choice member that the next line
+# then selects. See main/Kconfig.projbuild.
+CONFIG_PERF_EVAL_GSP_CARRIER=y
+CONFIG_BROOKESIA_GUI_BACKEND_GSP=y
+
+# Pinned GSP variable (bake-off design section 4): matches gsp_app's
+# sdkconfig.defaults so a burst of scene updates is not dropped by the default
+# queue depth of 24.
+CONFIG_ESP_GSP_QUEUE_DEPTH=128
+
+# The GSP library links against rev v3.1 silicon only, same as the LVGL
+# baseline build resolves on this board (mirrors gsp_app's board config).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP32P4_REV_MIN_301=y
+
+# The LVGL components ride along in this build (main/CMakeLists.txt keeps them
+# unconditional because the REQUIRES collection pass cannot read CONFIG), but
+# the GSP flow never references them. The adapter compiles LVGL's
+# lv_ftsystem.c into the whole-archive freetype library when
+# LV_FREETYPE_USE_LVGL_PORT is on, and that object references LVGL symbols
+# which --gc-sections drops here, so turn the port off for the GSP build; the
+# LVGL fragment does not set it. gui_lvgl still needs the adapter's freetype
+# feature to compile, so the adapter and LVGL freetype options stay at their
+# defaults.
+CONFIG_LV_FREETYPE_USE_LVGL_PORT=n
+
+# CPU frequency is deliberately NOT pinned here. The LVGL baseline capture on
+# this board runs at the IDF default 400 MHz (sdkconfig.defaults.cpu is not in
+# the CI defaults chain), and the cross parity gate compares cpu_freq_mhz, so
+# the GSP build must resolve the same 400 MHz to stay comparable.

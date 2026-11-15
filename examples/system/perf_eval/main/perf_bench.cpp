@@ -112,9 +112,9 @@ void Emitter::append_escaped(const char *text) noexcept
 void Emitter::metadata(const char *metadata_json)
 {
     printf("[BENCH] {\"record\":\"metadata\",\"test_suite\":\"ESP-Brookesia-Perf\","
-           "\"app_id\":\"com.brookesia.perf_eval\",\"runtime_type\":\"JSON_UI\","
+           "\"app_id\":\"com.brookesia.perf_eval\",\"runtime_type\":\"%s\","
            "\"metadata\":%s}\n",
-           metadata_json);
+           runtime_type_, metadata_json);
     fflush(stdout);
 }
 

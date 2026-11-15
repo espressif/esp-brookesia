@@ -59,6 +59,9 @@ void add_heap_shape_metrics(brookesia::perf_eval::bench::MetricSet &metrics, uin
 std::string core_affinity_json();
 
 // Flow entry points, dispatched by app_main() in perf_eval_main.cpp.
-// emit_metadata() stays in perf_eval_main.cpp until Task 9 branches it.
+// emit_metadata()/emit_metadata_gsp() stay in perf_eval_main.cpp until the
+// GSP drivers task branches them; the GSP flow calls the _gsp variant.
 void perf_eval_lvgl_main(void *arg);
+void perf_eval_gsp_main(void *arg);
 void emit_metadata();
+void emit_metadata_gsp();

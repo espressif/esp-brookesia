@@ -35,6 +35,18 @@ BOARD_ALIAS="${BOARD##*/}"
 CONFIG_FILE="sdkconfig.ci.board.$BOARD_ALIAS"
 CONFIG_SPEC="$CONFIG_FILE=board.$BOARD_ALIAS"
 
+# Backend selection. The default path below stays byte-identical to the LVGL
+# legacy build; PERF_EVAL_BACKEND=gsp swaps the config spec so the two backends
+# never share sdkconfig state. The GSP file is named sdkconfig.ci.backend_gsp
+# rather than sdkconfig.ci.board.* on purpose: that keeps it out of the
+# wildcard branch below, and the pre-build hook then resolves the board from
+# the file's first-line "# ci-board:" marker instead of the file name.
+PERF_EVAL_BACKEND="${PERF_EVAL_BACKEND:-lvgl}"
+if [ "$PERF_EVAL_BACKEND" = "gsp" ]; then
+    CONFIG_FILE="sdkconfig.ci.backend_gsp"
+    CONFIG_SPEC="$CONFIG_FILE=gsp"
+fi
+
 # No argument means "build": that is the documented entry point, and reading $1
 # directly made the bare invocation die on `unbound variable`.
 action="${1:-build}"
@@ -70,7 +82,14 @@ IDF_VER="$(awk -F'[ )]+' '
     /^set\(IDF_VERSION_MINOR/ { minor = $2 }
     END { print major "." minor }
 ' "$IDF_PATH/tools/cmake/version.cmake")"
-BUILD_DIR="$HERE/$IDF_VER/build_${TARGET}_board.${BOARD_ALIAS}"
+# The GSP backend gets its own directory (config name "gsp"): sharing one build
+# directory with the LVGL config would leave stale LVGL-only sources in the
+# ninja graph, and the sdkconfig_hash baseline compares per-backend.
+if [ "$PERF_EVAL_BACKEND" = "gsp" ]; then
+    BUILD_DIR="$HERE/$IDF_VER/build_${TARGET}_gsp"
+else
+    BUILD_DIR="$HERE/$IDF_VER/build_${TARGET}_board.${BOARD_ALIAS}"
+fi
 
 # An empty capture is otherwise indistinguishable from a quiet boot: if the console is
 # on UART0 the USB-Serial-JTAG node only carries the bootloader output.
@@ -93,8 +112,42 @@ case "$action" in
         fi
         echo "perf_eval: building BOARD=$BOARD target=$TARGET ($CONFIG_FILE)"
         cd "$REPO_ROOT"
-        python .gitlab/tools/build_apps.py examples/system/perf_eval \
-            -t "$TARGET" --config "$CONFIG_SPEC" -vv "$@"
+        if [ "$PERF_EVAL_BACKEND" = "gsp" ]; then
+            # build_apps' pre-build hook set-targets into an sdkconfig built from
+            # board_manager.defaults + sdkconfig.defaults alone, which resolves the
+            # GUI backend choice to its LVGL default; the real build's fragment
+            # could then only add new symbols, never flip that choice, because an
+            # existing sdkconfig outranks defaults files. Drive the same hook steps
+            # here instead and keep the GSP fragment at the end of the defaults
+            # chain, so confgen reads it before any sdkconfig exists. The LVGL
+            # path below stays byte-identical to the legacy build.
+            # python "$IDF_PATH/tools/idf.py" -C "$HERE" gen-bmgr-config -b "$BOARD_ALIAS"
+            # The pre-hook's idf_ext rewrites the board alias to the full board
+            # directory path; a bare alias makes the generator scan all 28 boards
+            # and emit a selection-only Kconfig without the device menus, which
+            # then strips the board device includes. Pass the resolved path.
+            python "$IDF_PATH/tools/idf.py" -C "$HERE" gen-bmgr-config \
+                -b "$REPO_ROOT/hal/brookesia_hal_boards/boards/$BOARD"
+            rm -f "$HERE/sdkconfig"
+            rm -rf "$BUILD_DIR"
+            # board_manager.defaults leads the chain: in the build_apps flow the
+            # board manager callback prepends it for set-target, and those board
+            # device/peripheral selections then persist into the real build's
+            # sdkconfig. A direct build has no such carrier, so the generated
+            # file is listed here explicitly (the device includes of the board
+            # manager component depend on those symbols).
+            python "$IDF_PATH/tools/idf.py" -C "$HERE" -B "$BUILD_DIR" \
+                -DIDF_TARGET="$TARGET" \
+                -DSDKCONFIG_DEFAULTS="$HERE/components/gen_bmgr_codes/board_manager.defaults;$HERE/sdkconfig.defaults;$HERE/sdkconfig.defaults.esp32p4;$HERE/$CONFIG_FILE" \
+                build "$@"
+            # build_apps' copy_sdkconfig step: the flash consistency check and
+            # monitor read the build-directory sdkconfig, while confgen wrote
+            # the project-directory one (which the build-info hash reads).
+            cp "$HERE/sdkconfig" "$BUILD_DIR/sdkconfig"
+        else
+            python .gitlab/tools/build_apps.py examples/system/perf_eval \
+                -t "$TARGET" --config "$CONFIG_SPEC" -vv "$@"
+        fi
         echo "perf_eval: build dir: $BUILD_DIR"
         describe_console
         ;;

@@ -1,0 +1,257 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+// Minimal GSP-backend carrier flow: proves the GSP build chain, the
+// runtime_type=GSP_BUNDLE metadata record and the framework-mandated GSP shell
+// on the device. The scenario drivers arrive with the GSP drivers task; this TU
+// only carries the bootstrap they reuse. The order mirrors
+// examples/system/gsp_app/main/main_gsp.cpp, the proven native GSP bootstrap.
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "esp_err.h"
+#include "esp_idf_version.h"
+#include "esp_littlefs.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "boost/json/array.hpp"
+#include "brookesia/hal_adaptor/display/device.hpp"
+#include "brookesia/hal_interface/interface.hpp"
+#include "brookesia/hal_interface/interfaces/display/panel.hpp"
+#include "brookesia/hal_interface/interfaces/display/touch.hpp"
+#include "brookesia/lib_utils/describe_helpers.hpp"
+#include "brookesia/service_display/service_display.hpp"
+#include "brookesia/service_device/service_device.hpp"
+#include "brookesia/service_helper/media/display.hpp"
+#include "brookesia/service_helper/system/storage.hpp"
+#include "brookesia/service_manager/common.hpp"
+#include "brookesia/service_manager/service/manager.hpp"
+#include "brookesia/service_storage/service_storage.hpp"
+#include "brookesia/system_core.hpp"
+
+#include "perf_common.hpp"
+
+namespace {
+const char *TAG = "PerfEval";
+
+using DisplayHelper = esp_brookesia::service::helper::Display;
+using StorageHelper = esp_brookesia::service::helper::Storage;
+
+constexpr int kServiceTimeoutMs = 1000;
+
+// Same backlight bring-up gsp_app runs: without it the shell renders into a
+// dark panel and a visual scenario would read as a hang. Kept as a helper so
+// the drivers task can re-run it after a session restart if a later scenario
+// needs it.
+bool turn_backlight_on()
+{
+    auto outputs_json = DisplayHelper::call_function_sync<boost::json::array>(
+                            DisplayHelper::FunctionId::GetOutputs,
+                            esp_brookesia::service::helper::Timeout(kServiceTimeoutMs));
+    if (!outputs_json.has_value()) {
+        ESP_LOGE(TAG, "GetOutputs failed: %s", outputs_json.error().c_str());
+        return false;
+    }
+    std::vector<DisplayHelper::OutputInfo> outputs;
+    if (!BROOKESIA_DESCRIBE_FROM_JSON(boost::json::value(outputs_json.value()), outputs) ||
+            outputs.empty()) {
+        ESP_LOGE(TAG, "no usable Display output");
+        return false;
+    }
+    for (const auto &output : outputs) {
+        if (!output.backlight.has_value()) {
+            continue;
+        }
+        auto turned_on = DisplayHelper::call_function_sync(
+                             DisplayHelper::FunctionId::SetBacklightOnOff,
+                             static_cast<double>(output.id),
+                             true,
+                             esp_brookesia::service::helper::Timeout(kServiceTimeoutMs));
+        if (!turned_on.has_value()) {
+            ESP_LOGE(TAG, "SetBacklightOnOff failed: %s", turned_on.error().c_str());
+            return false;
+        }
+        ESP_LOGI(TAG, "display output %u backlight on", (unsigned)output.id);
+        return true;
+    }
+    ESP_LOGE(TAG, "Display has no backlight output");
+    return false;
+}
+
+// One-shot task inventory after the shell is up. The GSP drivers task picks its
+// steady_state stack-HWM task names from this line, so it prints every task
+// alive once the framework-mandated shell has booted.
+void log_task_inventory()
+{
+    const UBaseType_t total = uxTaskGetNumberOfTasks();
+    if (total == 0) {
+        return;
+    }
+    std::vector<TaskStatus_t> tasks(total);
+    const UBaseType_t count = uxTaskGetSystemState(tasks.data(), total, nullptr);
+    ESP_LOGI(TAG, "tasks: %u", (unsigned)count);
+    for (UBaseType_t i = 0; i < count; ++i) {
+        ESP_LOGI(TAG, "  task: %-16s prio=%2u hwm=%u", tasks[i].pcTaskName,
+                 (unsigned)tasks[i].uxCurrentPriority, (unsigned)tasks[i].usStackHighWaterMark);
+    }
+}
+} // namespace
+
+void perf_eval_gsp_main(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "perf_eval(gsp): board=%s idf=%s", kBoardId, esp_get_idf_version());
+    if (std::strcmp(kBoardId, "unknown") == 0 || kBoardId[0] == '\0') {
+        // Reports must never be archived under an unresolved board: the cross
+        // parity gate compares board ids, and a wrong one silently poisons the
+        // bake-off.
+        ESP_LOGE(TAG, "refusing to run with an unresolved board id");
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    // Destructive by design, same contract as the LVGL flow: this image rebuilds
+    // its own data partition on every boot, and that partition occupies the flash
+    // region examples/system/super uses for its LittleFS image.
+#if CONFIG_PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT
+    esp_err_t fmt = esp_littlefs_format("perf_eval_data");
+    if (fmt != ESP_OK) {
+        ESP_LOGE(TAG, "failed to format the storage partition: %s", esp_err_to_name(fmt));
+        vTaskDelete(nullptr);
+        return;
+    }
+#else
+    ESP_LOGE(TAG, "refusing to reformat perf_eval_data: enable "
+             "PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT on a board dedicated to benchmarking");
+    vTaskDelete(nullptr);
+    return;
+#endif
+
+    emit_metadata_gsp();
+
+    // Borrow the panel/touch from the HAL like gsp_app does: this carrier keeps
+    // the handles alive while System::init re-acquires its own owners for the
+    // GSP session lease, so the raw pointers handed to the config stay valid.
+    static auto panel =
+        esp_brookesia::hal::acquire_interface<esp_brookesia::hal::display::PanelIface>(
+            esp_brookesia::hal::DisplayDevice::LCD_PANEL_IMPL_NAME);
+    static auto touch =
+        esp_brookesia::hal::acquire_interface<esp_brookesia::hal::display::TouchIface>(
+            esp_brookesia::hal::DisplayDevice::LCD_TOUCH_IMPL_NAME);
+    if (!panel || !touch) {
+        ESP_LOGE(TAG, "failed to acquire panel or touch");
+        vTaskDelete(nullptr);
+        return;
+    }
+    const auto &info = panel->get_info();
+    if ((info.h_res != kDisplayW) || (info.v_res != kDisplayH)) {
+        ESP_LOGE(TAG, "panel is %dx%d, expected %dx%d", (int)info.h_res, (int)info.v_res,
+                 (int)kDisplayW, (int)kDisplayH);
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    // GSP reads the touchscreen in this carrier. Set that before Display starts.
+    esp_brookesia::service::Display::set_touch_collection_owner(
+        esp_brookesia::service::Display::TouchCollectionOwner::External);
+
+    static std::unique_ptr<esp_brookesia::system::core::System> system;
+    system = std::make_unique<esp_brookesia::system::core::System>();
+
+    // Display, Device and Storage are registered as non-owning singletons with
+    // the empty-deleter pattern, exactly like the LVGL flow.
+    auto &services = esp_brookesia::service::ServiceManager::get_instance();
+    if (!services.init()) {
+        ESP_LOGE(TAG, "ServiceManager init failed");
+        vTaskDelete(nullptr);
+        return;
+    }
+    using ServiceBase = esp_brookesia::service::ServiceBase;
+    const auto non_owning = [](ServiceBase *) {};
+    if (!services.add_service(std::shared_ptr<ServiceBase>(
+                                  &esp_brookesia::service::Display::get_instance(), non_owning))) {
+        ESP_LOGE(TAG, "failed to add Display service");
+        vTaskDelete(nullptr);
+        return;
+    }
+    if (!services.add_service(std::shared_ptr<ServiceBase>(
+                                  &esp_brookesia::service::Device::get_instance(), non_owning))) {
+        ESP_LOGE(TAG, "failed to add Device service");
+        vTaskDelete(nullptr);
+        return;
+    }
+    if (!services.add_service(std::shared_ptr<ServiceBase>(
+                                  &esp_brookesia::service::Storage::get_instance(), non_owning))) {
+        ESP_LOGE(TAG, "failed to add Storage service");
+        vTaskDelete(nullptr);
+        return;
+    }
+    // No manual start() here. System::init with start_service_manager=true makes
+    // one pass that adds the three system plugins and starts everything; a
+    // bootstrap start first would strand them on a running manager, the exact
+    // trap the LVGL flow's comments document.
+
+    esp_brookesia::system::core::System::Config config;
+    config.gsp_panel = &*panel;
+    config.gsp_touch = &*touch;
+    config.environment = {
+        .width_px = kDisplayW,
+        .height_px = kDisplayH,
+        .density = 1.0F,
+        .font_scale = 1.0F,
+    };
+    // start_service_manager stays at its true default, spelled out because the
+    // service ordering above depends on it. No gui_backend: the GSP choice is
+    // the compile-time backend, and the shell app is framework-mandated.
+    config.start_service_manager = true;
+
+    auto init_result = system->init(std::move(config));
+    if (!init_result) {
+        ESP_LOGE(TAG, "SystemCore init failed: %s", init_result.error().c_str());
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    // Bindings resolve only against a running manager, which init just started;
+    // Storage keeps the persisted backlight state, Display drives it.
+    static auto storage_binding = services.bind(StorageHelper::get_name().data());
+    if (!storage_binding.is_valid()) {
+        ESP_LOGE(TAG, "failed to bind Storage; Display cannot keep backlight state");
+        vTaskDelete(nullptr);
+        return;
+    }
+    static auto display_binding = services.bind(DisplayHelper::get_name().data());
+    if (!display_binding.is_valid()) {
+        ESP_LOGE(TAG, "failed to bind Display");
+        vTaskDelete(nullptr);
+        return;
+    }
+    if (!turn_backlight_on()) {
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    auto start_result = system->start();
+    if (!start_result) {
+        ESP_LOGE(TAG, "SystemCore start failed: %s", start_result.error().c_str());
+        vTaskDelete(nullptr);
+        return;
+    }
+    ESP_LOGI(TAG, "SystemCore started; GSP shell is the framework-mandated session");
+
+    log_task_inventory();
+
+    // ESP_LOG stops being reliable under a soaked render loop, while the direct
+    // write used for [BENCH] records keeps working, so completion is reported on
+    // that channel; a log-line marker would never be observed. The GSP drivers
+    // task replaces this marker with the real suite once it lands.
+    fputs("[BENCH] {\"record\":\"completed\"}\n", stdout);
+    fflush(stdout);
+    vTaskDelete(nullptr);
+}

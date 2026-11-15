@@ -1,23 +1,32 @@
 # Sources are grouped by backend: the LVGL flow and the frame probe compile
 # only into the LVGL backend build, the GSP flow only into the GSP one, and
-# the shared carrier files compile into both. Task 5 fills the GSP sets in.
+# the shared carrier files compile into both. SRCS selection by CONFIG works
+# because sources register in the real configure pass (after kconfig) —
+# unlike REQUIRES, which the component manager collects in an early script
+# pass where no sdkconfig exists yet, so REQUIRES cannot be conditioned on
+# CONFIG and the backend components stay unconditional here. The GSP build
+# still links the LVGL components, but its sources never reference them and
+# the linker drops the unreferenced code; the GSP adapter's headers arrive
+# through brookesia_system_core's public requirement on brookesia_gui_gsp,
+# whose own manifest is gated on the backend choice.
 set(_PERF_EVAL_COMMON_SRCS
     "perf_eval_main.cpp"
     "perf_common.cpp"
     "perf_bench.cpp"
-    "perf_eval_res.c"
     "perf_eval_app.cpp"
 )
-set(_PERF_EVAL_LVGL_SRCS
-    "perf_eval_lvgl.cpp"
-    "perf_frame_probe.cpp"
-)
-set(_PERF_EVAL_GSP_SRCS "")
-set(_PERF_EVAL_GSP_REQUIRES "")
+set(_PERF_EVAL_BACKEND_SRCS "")
 if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
-    # Task 5 appends the GSP flow sources here and adds brookesia_gui_gsp to
-    # the requirements, together with the --wrap link option; the sets stay
-    # empty until then.
+    list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp")
+    # The --wrap link option for the flush-layer frame source lands with the
+    # __wrap_ symbol definition (frame-source task); adding it here would leave
+    # the wrap unresolved and fail the GSP link.
+elseif(CONFIG_BROOKESIA_GUI_BACKEND_LVGL)
+    # The embedded JSON corpus backs the LVGL Golden Case only: the GSP build
+    # measures the settings bundle instead, and carrying 2.9 MB of dead JSON
+    # would skew the bake-off size comparison.
+    list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_res.c" "perf_eval_lvgl.cpp"
+         "perf_frame_probe.cpp")
 endif()
 
 set(_PERF_EVAL_COMMON_REQUIRES
@@ -27,8 +36,10 @@ set(_PERF_EVAL_COMMON_REQUIRES
     brookesia_service_storage
     brookesia_system_core
 )
-# esp_lvgl_adapter/brookesia_gui_lvgl back the LVGL flow only; the GSP
-# requirements live in the guarded set above.
+# esp_lvgl_adapter/brookesia_gui_lvgl back the LVGL flow and stay unconditional
+# (see the comment above). brookesia_gui_gsp is never required by name: in GSP
+# builds it is present transitively through brookesia_system_core, and in LVGL
+# builds system_core's own manifest gate keeps it out.
 set(_PERF_EVAL_LVGL_REQUIRES
     esp_lvgl_adapter
     brookesia_gui_lvgl
@@ -36,12 +47,10 @@ set(_PERF_EVAL_LVGL_REQUIRES
 
 idf_component_register(
     SRCS ${_PERF_EVAL_COMMON_SRCS}
-         ${_PERF_EVAL_LVGL_SRCS}
-         ${_PERF_EVAL_GSP_SRCS}
+         ${_PERF_EVAL_BACKEND_SRCS}
     INCLUDE_DIRS "."
     REQUIRES ${_PERF_EVAL_COMMON_REQUIRES}
              ${_PERF_EVAL_LVGL_REQUIRES}
-             ${_PERF_EVAL_GSP_REQUIRES}
 )
 
 # v1.8 section 2.3 Golden Case carrier: the JSON UI document tree is embedded in
@@ -51,6 +60,9 @@ idf_component_register(
 # EMBED_TXTFILES only covers text, and this tree also carries .bin/.png assets,
 # so every file is embedded through target_add_binary_data and perf_eval_res.c
 # looks the bytes up by path.
+# The GSP build skips the whole block together with perf_eval_res.c above: the
+# corpus is LVGL-only content and the GSP flow never reads it.
+if(NOT CONFIG_BROOKESIA_GUI_BACKEND_GSP)
 # v1.8 section 2.3 Golden Case carrier: the JSON UI document tree is embedded in
 # the firmware so the measurement needs no mounted filesystem and a capture is
 # reproducible from the binary alone.
@@ -83,6 +95,7 @@ foreach(res_file ${PERF_EVAL_RES_FILES})
         LINK_DEPENDS "${res_staged}")
 endforeach()
 message(STATUS "perf_eval: staged ${CMAKE_CURRENT_BINARY_DIR}/res_stage")
+endif()
 
 # Packed asset bundles: one per document root. The runtime opens
 # <resource root>/assets.bundle once and serves every JSON asset from it, which

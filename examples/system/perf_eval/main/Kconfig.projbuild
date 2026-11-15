@@ -22,6 +22,20 @@ config PERF_EVAL_BOARD_ID
         the component a generated sdkconfig path, so the id has to come from the
         config the job selected.
 
+config PERF_EVAL_GSP_CARRIER
+    bool "Build the perf_eval carrier for the GSP backend"
+    default n
+    select BROOKESIA_SYSTEM_CORE_ENABLE_GSP_BACKEND
+    help
+        Set from sdkconfig.ci.backend_gsp. Selecting the system-core gate is
+        what reveals the GSP member of the BROOKESIA_GUI_BACKEND choice, which
+        the same fragment then selects. The gate itself is promptless, and
+        defaults files cannot assign promptless symbols, so it has to be
+        reached through this select — the pattern
+        examples/system/gsp_app/main/Kconfig.projbuild uses. LVGL builds keep
+        this unset; its "is not set" line is a comment and does not enter the
+        sdkconfig hash.
+
 endmenu
 
 # Declaring BROOKESIA_HAL_ADAPTOR_AUDIO_ENABLE_PROCESSOR_IMPL here is what made
