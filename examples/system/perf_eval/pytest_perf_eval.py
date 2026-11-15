@@ -143,3 +143,19 @@ def test_esp32_p4_function_ev(dut: Dut) -> None:
 @pytest.mark.timeout(BENCH_TIMEOUT_S)
 def test_esp32_p4x_function_ev(dut: Dut) -> None:
     run_test(dut)
+
+
+@pytest.mark.target('esp32s31')
+@pytest.mark.env('esp32_s31_korvo1_board')
+@pytest.mark.parametrize(
+    'target, config',
+    [
+        ('esp32s31', 'esp32_s31_korvo1'),
+    ],
+)
+@pytest.mark.timeout(BENCH_TIMEOUT_S)
+def test_esp32_s31_korvo1(dut: Dut) -> None:
+    # The Golden Case run_test is board-agnostic: the embedded corpus and the
+    # screen/object gates do not depend on the panel (the constants profiles
+    # carry the 800x480 geometry).
+    run_test(dut)

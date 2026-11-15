@@ -76,6 +76,8 @@ so the guard uses `(?<!decode-)panic` plus explicit signatures, none of which
 appear in that line.
 '''
 
+import re
+
 import pytest
 from pytest_embedded import Dut
 
@@ -121,11 +123,13 @@ PANIC_PATTERNS = [
 ]
 
 
-def run_test(dut: Dut) -> None:
+def run_test(dut: Dut, board_alias: str) -> None:
     # The carrier names its backend on the first PerfEval line. A non-GSP image
-    # fails here instead of later on the runtime_type mismatch below.
+    # fails here instead of later on the runtime_type mismatch below. The board
+    # alias follows the image under test: each carrier build pins exactly one
+    # board (the ci-board marker in its GSP fragment).
     dut.expect(
-        r'perf_eval\(gsp\): board=esp32_p4x_function_ev',
+        r'perf_eval\(gsp\): board=' + re.escape(board_alias),
         timeout=EXPECT_TIMEOUT_S,
         not_matching=PANIC_PATTERNS,
     )
@@ -187,4 +191,17 @@ def run_test(dut: Dut) -> None:
 )
 @pytest.mark.timeout(BENCH_TIMEOUT_S)
 def test_esp32_p4x_function_ev_gsp(dut: Dut) -> None:
-    run_test(dut)
+    run_test(dut, 'esp32_p4x_function_ev')
+
+
+@pytest.mark.target('esp32s31')
+@pytest.mark.env('esp32_s31_korvo1_board')
+@pytest.mark.parametrize(
+    'target, config',
+    [
+        ('esp32s31', 'gsp'),
+    ],
+)
+@pytest.mark.timeout(BENCH_TIMEOUT_S)
+def test_esp32_s31_korvo1_gsp(dut: Dut) -> None:
+    run_test(dut, 'esp32_s31_korvo1')

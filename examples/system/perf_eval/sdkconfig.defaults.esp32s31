@@ -1,0 +1,51 @@
+# ESP32-S3 target fragment for the perf_eval carrier. Mirrors the P4
+# fragment's intent: performance optimization, and the hal chains the carrier
+# does not exercise stay out of the build. The Korvo1 board definition enables
+# the audio/video impls (codec player/recorder, camera, encoder), and on S3
+# those pull esp-sr and the media stacks; the benchmark needs none of them.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_BROOKESIA_HAL_ADAPTOR_ENABLE_VIDEO_DEVICE=n
+CONFIG_BROOKESIA_HAL_ADAPTOR_AUDIO_ENABLE_PROCESSOR_IMPL=n
+
+# GUI (mirrors sdkconfig.defaults.esp32p4)
+CONFIG_ESP_LVGL_ADAPTER_ENABLE_FREETYPE=y
+CONFIG_LV_USE_FREETYPE=y
+CONFIG_LV_FREETYPE_USE_LVGL_PORT=y
+CONFIG_LV_USE_FS_MEMFS=y
+CONFIG_LV_FS_MEMFS_LETTER=77
+CONFIG_LV_CACHE_DEF_SIZE=1024000
+CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT=32
+
+# Console: the Korvo1 board routes UART0 through its on-board USB-UART bridge,
+# which is the /dev/ttyUSB* node the test runs capture on. The S3
+# USB-Serial-JTAG controller is not wired to a connector on this board, so the
+# default UART0 console is the correct one (the wrapper's describe_console
+# reports the capture node from the built sdkconfig).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# The frame-pointer option (below) grows the S3 bootloader past the default
+# 0x8000 partition-table offset budget. The table here carries relative
+# offsets, so moving the table to 0x10000 shifts every partition cleanly and
+# the 16MB layout still fits.
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+
+# S31 bring-up diagnostics: the P4 builds dump named frames on TWDT without
+# this (the panic printer falls back to a register-only dump on S3), and the
+# first S31 boot wedged after the Display service start with no backtrace to
+# attribute it. Keep it on until the port's watchdog behavior matches the P4
+# baseline, then revisit.
+CONFIG_ESP_SYSTEM_USE_FRAME_POINTER=y
+
+# S31 bring-up diagnostics: the P4 builds dump named frames on TWDT without
+# this (the panic printer falls back to a register-only dump on S3), and the
+# first S31 boot wedged after the Display service start with no backtrace to
+# attribute it. Keep it on until the port's watchdog behavior matches the P4
+# baseline, then revisit.
+CONFIG_ESP_SYSTEM_USE_FRAME_POINTER=y
+
+# Console speed. The Korvo1 console is a USB-UART bridge; at the default
+# 115200 baud every [BENCH] record blocks vfprintf for ~30 ms and the LVGL
+# suite's per-sample records back up behind the render task's own log traffic
+# (the carrier was caught twice inside vfprintf with both idle tasks starved).
+# 921600 shrinks that window 8x and matches what the bridge supports.
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600

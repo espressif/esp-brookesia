@@ -140,7 +140,11 @@ devices:
         data_width: 16
         in_color_format: LCD_COLOR_FMT_RGB565
         out_color_format: LCD_COLOR_FMT_RGB565
-        num_fbs: 2
+        # 3 framebuffers: the GSP/display-present RGB path borrows 3 (direct or
+        # full contract). 2 makes esp_lcd_rgb_panel_get_frame_buffer reject the
+        # request with "invalid frame buffer number" and the GSP session fails
+        # to start. Costs one extra 768 KiB PSRAM buffer.
+        num_fbs: 3
         bounce_buffer_size_px: 0
         dma_burst_size: 128
         hsync_gpio_num: 44

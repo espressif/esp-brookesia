@@ -1,0 +1,535 @@
+{
+  "screen": "super_launcher",
+  "w": 800,
+  "h": 480,
+  "screen_bg": "#F4F5F7",
+  "font": "brookesia_gui_gsp/DejaVuSans.ttf",
+  "default_font_size": 24,
+  "objects": [
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "page_background",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "bg_color": {
+        "theme": "page_bg"
+      }
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "header_bar",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 59,
+      "bg_color": {
+        "theme": "surface"
+      }
+    },
+    {
+      "type": "label",
+      "parent_name": "header_bar",
+      "name": "title",
+      "bind": "title",
+      "x": 42,
+      "y": 13,
+      "w": 250,
+      "h": 34,
+      "text": "ESP-Brookesia",
+      "font_size": 26,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent_name": "header_bar",
+      "name": "subtitle",
+      "bind": "subtitle",
+      "x": 300,
+      "y": 19,
+      "w": 250,
+      "h": 24,
+      "text": "System Home",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent_name": "header_bar",
+      "name": "status_clock",
+      "bind": "status_clock",
+      "x": 559,
+      "y": 18,
+      "w": 81,
+      "h": 26,
+      "text": "--:--",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent_name": "header_bar",
+      "name": "open_settings",
+      "bind": "open_settings",
+      "x": 648,
+      "y": 10,
+      "w": 109,
+      "h": 38,
+      "text": "Settings",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 11,
+      "callback": "open_settings",
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "installed_caption",
+      "bind": "installed_caption",
+      "x": 42,
+      "y": 72,
+      "w": 716,
+      "h": 22,
+      "text": "Applications",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "app_slot_0_group",
+      "bind": "app_slot_0_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 104,
+      "w": 225,
+      "h": 130,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "app_slot_0",
+      "bind": "app_slot_0",
+      "x": 0,
+      "y": 0,
+      "w": 225,
+      "h": 130,
+      "text": "Settings",
+      "font_size": 19,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 16,
+      "callback": "open_app_0",
+      "hidden": false,
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_0_group"
+    },
+    {
+      "type": "label",
+      "name": "app_meta_0",
+      "bind": "app_meta_0",
+      "x": 16,
+      "y": 93,
+      "w": 194,
+      "h": 22,
+      "text": " ",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "hidden": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_0_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "app_slot_1_group",
+      "bind": "app_slot_1_group",
+      "bind_target": "visible",
+      "x": 288,
+      "y": 104,
+      "w": 225,
+      "h": 130,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "app_slot_1",
+      "bind": "app_slot_1",
+      "x": 0,
+      "y": 0,
+      "w": 225,
+      "h": 130,
+      "text": "App",
+      "font_size": 19,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 16,
+      "callback": "open_app_1",
+      "hidden": false,
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_1_group"
+    },
+    {
+      "type": "label",
+      "name": "app_meta_1",
+      "bind": "app_meta_1",
+      "x": 16,
+      "y": 93,
+      "w": 194,
+      "h": 22,
+      "text": " ",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "hidden": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_1_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "app_slot_2_group",
+      "bind": "app_slot_2_group",
+      "bind_target": "visible",
+      "x": 533,
+      "y": 104,
+      "w": 225,
+      "h": 130,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "app_slot_2",
+      "bind": "app_slot_2",
+      "x": 0,
+      "y": 0,
+      "w": 225,
+      "h": 130,
+      "text": "App",
+      "font_size": 19,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 16,
+      "callback": "open_app_2",
+      "hidden": false,
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_2_group"
+    },
+    {
+      "type": "label",
+      "name": "app_meta_2",
+      "bind": "app_meta_2",
+      "x": 16,
+      "y": 93,
+      "w": 194,
+      "h": 22,
+      "text": " ",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "hidden": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_2_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "app_slot_3_group",
+      "bind": "app_slot_3_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 250,
+      "w": 225,
+      "h": 130,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "app_slot_3",
+      "bind": "app_slot_3",
+      "x": 0,
+      "y": 0,
+      "w": 225,
+      "h": 130,
+      "text": "App",
+      "font_size": 19,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 16,
+      "callback": "open_app_3",
+      "hidden": false,
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_3_group"
+    },
+    {
+      "type": "label",
+      "name": "app_meta_3",
+      "bind": "app_meta_3",
+      "x": 16,
+      "y": 93,
+      "w": 194,
+      "h": 22,
+      "text": " ",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "hidden": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_3_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "app_slot_4_group",
+      "bind": "app_slot_4_group",
+      "bind_target": "visible",
+      "x": 288,
+      "y": 250,
+      "w": 225,
+      "h": 130,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "app_slot_4",
+      "bind": "app_slot_4",
+      "x": 0,
+      "y": 0,
+      "w": 225,
+      "h": 130,
+      "text": "App",
+      "font_size": 19,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 16,
+      "callback": "open_app_4",
+      "hidden": false,
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_4_group"
+    },
+    {
+      "type": "label",
+      "name": "app_meta_4",
+      "bind": "app_meta_4",
+      "x": 16,
+      "y": 93,
+      "w": 194,
+      "h": 22,
+      "text": " ",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "hidden": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_4_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "app_slot_5_group",
+      "bind": "app_slot_5_group",
+      "bind_target": "visible",
+      "x": 533,
+      "y": 250,
+      "w": 225,
+      "h": 130,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "app_slot_5",
+      "bind": "app_slot_5",
+      "x": 0,
+      "y": 0,
+      "w": 225,
+      "h": 130,
+      "text": "App",
+      "font_size": 19,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 16,
+      "callback": "open_app_5",
+      "hidden": false,
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_5_group"
+    },
+    {
+      "type": "label",
+      "name": "app_meta_5",
+      "bind": "app_meta_5",
+      "x": 16,
+      "y": 93,
+      "w": 194,
+      "h": 22,
+      "text": " ",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "hidden": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "app_slot_5_group"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "prev_page",
+      "bind": "prev_page",
+      "x": 42,
+      "y": 405,
+      "w": 109,
+      "h": 37,
+      "text": "Previous",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "prev_page",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "page_info",
+      "bind": "page_info",
+      "x": 172,
+      "y": 411,
+      "w": 456,
+      "h": 24,
+      "text": "1 / 1",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "next_page",
+      "bind": "next_page",
+      "x": 648,
+      "y": 405,
+      "w": 109,
+      "h": 37,
+      "text": "Next",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "next_page",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    }
+  ],
+  "themes": {
+    "accent": {
+      "type": "color",
+      "default": "#0A84FF",
+      "dynamic": true
+    },
+    "control": {
+      "type": "color",
+      "default": "#E8E8EA",
+      "dynamic": true
+    },
+    "muted": {
+      "type": "color",
+      "default": "#636366",
+      "dynamic": true
+    },
+    "on_accent": {
+      "type": "color",
+      "default": "#FFFFFF",
+      "dynamic": true
+    },
+    "page_bg": {
+      "type": "color",
+      "default": "#F4F5F7",
+      "dynamic": true
+    },
+    "surface": {
+      "type": "color",
+      "default": "#FFFFFF",
+      "dynamic": true
+    },
+    "text": {
+      "type": "color",
+      "default": "#1C1C1E",
+      "dynamic": true
+    }
+  }
+}

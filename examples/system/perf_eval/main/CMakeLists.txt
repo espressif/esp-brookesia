@@ -29,16 +29,25 @@ if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
     # match the settings app's corpus exactly. The generated header exposes
     # the scene indices and object keys the GSP drivers use.
     set(app_settings_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../app/brookesia_app_settings")
+    # Scene resolution follows the board: the 1024x600 originals serve the P4
+    # Golden Case boards, and the S31 Korvo1 build compiles the 800x480 rescaled
+    # copies (main/gen_s31_scenes.py generates them from the same sources, so
+    # both boards drive identical layouts at their native panel size).
+    if(CONFIG_ESP_BOARD_ESP32_S31_KORVO1)
+        set(perf_eval_scene_suffix "_800")
+    else()
+        set(perf_eval_scene_suffix "_1024")
+    endif()
     set(perf_eval_gsp_scenes
-        "${app_settings_dir}/gsp/settings_home_1024.json"
-        "${app_settings_dir}/gsp/settings_my_device_1024.json"
-        "${app_settings_dir}/gsp/settings_display_1024.json"
-        "${app_settings_dir}/gsp/settings_wifi_1024.json"
-        "${app_settings_dir}/gsp/settings_wifi_connect_1024.json"
-        "${app_settings_dir}/gsp/settings_sound_1024.json"
-        "${app_settings_dir}/gsp/settings_language_1024.json"
-        "${app_settings_dir}/gsp/settings_theme_1024.json"
-        "${app_settings_dir}/gsp/settings_time_zone_1024.json"
+        "${app_settings_dir}/gsp/settings_home${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_my_device${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_display${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_wifi${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_wifi_connect${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_sound${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_language${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_theme${perf_eval_scene_suffix}.json"
+        "${app_settings_dir}/gsp/settings_time_zone${perf_eval_scene_suffix}.json"
     )
     # The scene list above is the single source of truth for the bundle's
     # scene count: the metadata (perf_eval_main.cpp) reads it from

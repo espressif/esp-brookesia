@@ -34,6 +34,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "esp_gsp_debug.h"
 #include "freertos/FreeRTOS.h"
@@ -190,6 +191,10 @@ uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t 
     const int64_t period_us = 1000000LL / rate_hz;
     const int64_t window_end = esp_timer_get_time() + window_us;
     int64_t deadline = esp_timer_get_time();
+    // The 10 s ladder rounds are longer than the watchdog timeout: reset
+    // inside the window roughly every second so only a genuine wedge (a
+    // blocking set_text) can trip it.
+    int64_t next_wdt_reset = esp_timer_get_time() + 1000000LL;
     uint32_t pushes = 0;
     submit_sum_us = 0.0;
     while (esp_timer_get_time() < window_end) {
@@ -213,12 +218,17 @@ uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t 
         ++pushes;
         deadline += period_us;
         const int64_t now_us = esp_timer_get_time();
+        if (esp_timer_get_time() >= next_wdt_reset) {
+            esp_task_wdt_reset();
+            next_wdt_reset = esp_timer_get_time() + 1000000LL;
+        }
         if (deadline > now_us) {
             vTaskDelay(pdMS_TO_TICKS((deadline - now_us) / 1000));
         } else {
             deadline = now_us;
         }
     }
+    esp_task_wdt_reset();
     return pushes;
 }
 
@@ -316,6 +326,7 @@ void run_gsp_startup(System &sys, Emitter &em, MetricSet &ms)
         (void)sys.stop_app(installed.value());
         (void)sys.uninstall_app(installed.value());
         bench_probe = nullptr;
+        esp_task_wdt_reset();
         // Settle: the framework relaunches the shell on stop; the next cycle's
         // start must find it idle, not mid-relaunch.
         vTaskDelay(pdMS_TO_TICKS(400));
@@ -381,6 +392,7 @@ void run_gsp_scene_cycle(System &sys, Emitter &em, MetricSet &ms)
             ms.add(kMetricSceneAckMs, scene_ack_ms);
             em.sample(kScenarioSceneCycle, sample, ms);
             ++sample;
+            esp_task_wdt_reset();
         }
     }
     stop_bench_app(sys, app_id);
@@ -428,6 +440,7 @@ void run_gsp_open_fixed(System &sys, Emitter &em, MetricSet &ms)
             lat_sum += std::max(open_ms, 0.0);
         }
         ms.reset();
+        esp_task_wdt_reset();
         ms.add(kMetricOpenMs, all_ok ? lat_sum / kOpenFixedRepeats : -1.0);
         ms.add(kMetricSubmitMs, submit_sum / kOpenFixedRepeats);
         em.sample(kScenarioOpenFixed, static_cast<int32_t>(i), ms);
@@ -481,6 +494,7 @@ void run_gsp_lifecycle_leak(System &sys, Emitter &em, MetricSet &ms)
         ms.add(kMetricSramLeakKb, sram_base - sram_free);
         ms.add(kMetricPsramLeakKb, psram_base - psram_free);
         ms.add(kMetricSramPeakKb, sram_peak);
+        esp_task_wdt_reset();
         ms.add(kMetricPsramPeakKb, psram_peak);
         em.sample(kScenarioLifecycleLeak, static_cast<int32_t>(i), ms);
         if (i % 25 == 0) {
@@ -765,6 +779,7 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         ms.add(kMetricSramFreeKb,
                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
         em.sample(kScenarioMixedLoad, static_cast<int32_t>(second), ms);
+        esp_task_wdt_reset();
         if (second % 30 == 0) {
             ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
                      static_cast<double>(w1.frames - w0.frames));
@@ -832,6 +847,7 @@ void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
         }
         const GspTapWindow tap_window = perf_gsp_tap_window_close(handle);
         ms.reset();
+        esp_task_wdt_reset();
         ms.add(kMetricFeedbackDelayMs, feedback_ms);
         ms.add(kMetricEventDispatchMs, dispatch_ms);
         // Extras ride only a live session: without the handle no tap was
@@ -903,6 +919,7 @@ void run_gsp_steady_state(System &sys, Emitter &em, MetricSet &ms)
         }
         ms.add(kMetricOomEvents, 0.0);
         em.sample(kScenarioSteadyState, static_cast<int32_t>(i), ms);
+        esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     stop_bench_app(sys, app_id);
@@ -970,6 +987,7 @@ void run_gsp_app_session_cycle(System &sys, Emitter &em, MetricSet &ms)
             ms.add(kMetricGspSessionStopMs, stopped.has_value() ? stop_ms : -1.0);
             em.sample(kScenarioAppSessionCycle, static_cast<int32_t>(cycle - kWarmupRounds), ms);
         }
+        esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(300));
     }
     printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioAppSessionCycle, (unsigned)misses); fflush(stdout);

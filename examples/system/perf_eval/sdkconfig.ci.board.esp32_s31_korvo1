@@ -1,0 +1,8 @@
+# CI S31 target-test board (esp32_s31_korvo1, /dev/ttyUSB0). The board
+# definition supplies flash size, PSRAM mode and the hal device pins, so like
+# the P4X fragment only the target and the metadata id are needed here. The
+# 800x480 scene corpus and the display-size Kconfig defaults key off the board
+# symbol this fragment's gen-bmgr-config run emits.
+CONFIG_IDF_TARGET="esp32s31"
+CONFIG_PERF_EVAL_BOARD_ID="esp32_s31_korvo1"
+CONFIG_PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT=y

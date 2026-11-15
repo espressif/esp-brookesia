@@ -510,8 +510,8 @@ void mixed_tap_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     (void)indev;
     if (g_mixed_tap.armed.load(std::memory_order_relaxed) &&
             !g_mixed_tap.pressed_reported.load(std::memory_order_relaxed)) {
-        data->point.x = 990;
-        data->point.y = 572;
+        data->point.x = kDisplayW - 34;
+        data->point.y = kDisplayH - 28;
         data->state = LV_INDEV_STATE_PRESSED;
         g_mixed_tap.press_us.store(esp_timer_get_time(), std::memory_order_relaxed);
         g_mixed_tap.pressed_reported.store(true, std::memory_order_release);
@@ -520,8 +520,8 @@ void mixed_tap_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     if (g_mixed_tap.pressed_reported.load(std::memory_order_relaxed) &&
             g_mixed_tap.release_req.load(std::memory_order_relaxed) &&
             !g_mixed_tap.released.load(std::memory_order_relaxed)) {
-        data->point.x = 990;
-        data->point.y = 572;
+        data->point.x = kDisplayW - 34;
+        data->point.y = kDisplayH - 28;
         data->state = LV_INDEV_STATE_RELEASED;
         g_mixed_tap.released.store(true, std::memory_order_release);
     }
@@ -579,7 +579,9 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     if (esp_lv_adapter_lock(kTickLockTimeoutMs) == ESP_OK) {
         tap_btn = lv_btn_create(lv_layer_top());
         if (tap_btn != nullptr) {
-            lv_obj_set_pos(tap_btn, 968, 554);
+            // Bottom-right corner fixture, derived from the panel size: the
+            // P4 Golden Case boards resolve these to the original 968/554.
+            lv_obj_set_pos(tap_btn, kDisplayW - 56, kDisplayH - 46);
             lv_obj_set_size(tap_btn, 44, 36);
             lv_obj_add_event_cb(tap_btn, mixed_tap_event_cb, LV_EVENT_PRESSED, nullptr);
         }

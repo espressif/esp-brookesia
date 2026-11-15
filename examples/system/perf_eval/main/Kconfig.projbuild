@@ -14,6 +14,22 @@ config PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT
         Only boards dedicated to benchmarking may enable this; the CI board
         configs do so explicitly.
 
+config PERF_EVAL_DISPLAY_WIDTH
+    int
+    default 800 if ESP_BOARD_ESP32_S31_KORVO1
+    default 1024
+    help
+        Panel width of the benchmark target. The P4 Golden Case boards are
+        1024x600; the S31 Korvo1 board's RGB panel is 800x480. Used by the
+        metadata and the carrier's panel sanity check.
+
+config PERF_EVAL_DISPLAY_HEIGHT
+    int
+    default 480 if ESP_BOARD_ESP32_S31_KORVO1
+    default 600
+    help
+        Panel height counterpart of PERF_EVAL_DISPLAY_WIDTH.
+
 config PERF_EVAL_BOARD_ID
     string "Board id recorded in the [BENCH] metadata"
     default ""

@@ -43,7 +43,14 @@ CONFIG_SPEC="$CONFIG_FILE=board.$BOARD_ALIAS"
 # the file's first-line "# ci-board:" marker instead of the file name.
 PERF_EVAL_BACKEND="${PERF_EVAL_BACKEND:-lvgl}"
 if [ "$PERF_EVAL_BACKEND" = "gsp" ]; then
-    CONFIG_FILE="sdkconfig.ci.backend_gsp"
+    # The GSP fragment is per board family: the S31 file carries the S31 target
+    # and its own ci-board marker (which the build_apps pre-hook reads), while
+    # the P4 file keeps the P4 silicon gates. The config name stays "gsp" for
+    # both, so build_apps' directory naming convention is unchanged.
+    case "$TARGET" in
+        esp32s31) CONFIG_FILE="sdkconfig.ci.backend_gsp_s31" ;;
+        *) CONFIG_FILE="sdkconfig.ci.backend_gsp" ;;
+    esac
     CONFIG_SPEC="$CONFIG_FILE=gsp"
 fi
 
@@ -136,9 +143,17 @@ case "$action" in
             # sdkconfig. A direct build has no such carrier, so the generated
             # file is listed here explicitly (the device includes of the board
             # manager component depend on those symbols).
+            # The target fragment follows the board: esp32p4 on the P4 Golden
+            # Case boards, esp32s31 on the Korvo1 board (each carries the
+            # optimization level, the hal chains the carrier does not exercise
+            # and the GUI cache settings for its silicon).
+            case "$TARGET" in
+                esp32s31) TARGET_DEFAULTS="sdkconfig.defaults.esp32s31" ;;
+                *) TARGET_DEFAULTS="sdkconfig.defaults.esp32p4" ;;
+            esac
             python "$IDF_PATH/tools/idf.py" -C "$HERE" -B "$BUILD_DIR" \
                 -DIDF_TARGET="$TARGET" \
-                -DSDKCONFIG_DEFAULTS="$HERE/components/gen_bmgr_codes/board_manager.defaults;$HERE/sdkconfig.defaults;$HERE/sdkconfig.defaults.esp32p4;$HERE/$CONFIG_FILE" \
+                -DSDKCONFIG_DEFAULTS="$HERE/components/gen_bmgr_codes/board_manager.defaults;$HERE/sdkconfig.defaults;$HERE/$TARGET_DEFAULTS;$HERE/$CONFIG_FILE" \
                 build "$@"
             # build_apps' copy_sdkconfig step: the flash consistency check and
             # monitor read the build-directory sdkconfig, while confgen wrote

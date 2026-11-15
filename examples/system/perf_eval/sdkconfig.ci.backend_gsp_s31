@@ -1,0 +1,36 @@
+# ci-board: esp32_s31_korvo1
+# GSP-backend variant of the perf_eval carrier on the S31 Korvo1 board, built
+# with TARGET=esp32s31 PERF_EVAL_BACKEND=gsp ./build_perf_eval.sh. Mirrors
+# sdkconfig.ci.backend_gsp: the first-line "# ci-board:" marker is what the
+# build_apps pre-build hook reads, and the board_id entry feeds the generated
+# perf_eval_build_info.h so both backends report the identical board.
+CONFIG_IDF_TARGET="esp32s31"
+CONFIG_PERF_EVAL_BOARD_ID="esp32_s31_korvo1"
+CONFIG_PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT=y
+
+# Backend choice: GSP instead of the LVGL default. PERF_EVAL_GSP_CARRIER
+# selects the promptless system-core gate (defaults files cannot assign
+# promptless symbols), which reveals the GSP choice member that the next line
+# then selects. See main/Kconfig.projbuild.
+CONFIG_PERF_EVAL_GSP_CARRIER=y
+CONFIG_BROOKESIA_GUI_BACKEND_GSP=y
+
+# Pinned GSP variable (bake-off design section 4): matches the P4 GSP build's
+# sdkconfig.ci.backend_gsp so the queue-depth variable stays identical across
+# boards.
+CONFIG_ESP_GSP_QUEUE_DEPTH=128
+
+# The LVGL components ride along in this build (main/CMakeLists.txt keeps them
+# unconditional because the REQUIRES collection pass cannot read CONFIG), but
+# the GSP flow never references them. The adapter compiles LVGL's
+# lv_ftsystem.c into the whole-archive freetype library when
+# LV_FREETYPE_USE_LVGL_PORT is on, and that object references LVGL symbols
+# which --gc-sections drops here, so turn the port off for the GSP build; the
+# LVGL fragment does not set it. Same fix as the P4 GSP fragment, applied to
+# the S31 target where the same gc-sections behavior applies.
+CONFIG_LV_FREETYPE_USE_LVGL_PORT=n
+
+# The S31 build compiles the 800x480 scene corpus and reports the 800x480
+# display size; the board fragment (sdkconfig.ci.board.esp32_s31_korvo1) and
+# the esp32s31 defaults fragment supply the rest. No P4 revision lines here:
+# that gate is P4-silicon specific.

@@ -31,10 +31,12 @@ inline constexpr uint32_t kTickLockTimeoutMs = 100;
 
 inline constexpr const char *kBoardId = PERF_EVAL_BOARD_ID;
 
-// Display constants of the Golden Case board: emit_metadata() and the backend
-// flows report them, so they are shared rather than restated per flow.
-inline constexpr int32_t kDisplayW = 1024;
-inline constexpr int32_t kDisplayH = 600;
+// Display size of the benchmark target: emit_metadata() and the backend flows
+// report them, so they are shared rather than restated per flow. The values
+// follow the board fragment (1024x600 on the P4 Golden Case boards, 800x480 on
+// the S31 Korvo1 board); the scene corpora are sized to match per board.
+inline constexpr int32_t kDisplayW = CONFIG_PERF_EVAL_DISPLAY_WIDTH;
+inline constexpr int32_t kDisplayH = CONFIG_PERF_EVAL_DISPLAY_HEIGHT;
 
 // v1.8 section 3.3 heap-shape rows: fragmentation rate, free-block count and
 // largest-block share for one heap, from a single heap_caps_get_info() snapshot

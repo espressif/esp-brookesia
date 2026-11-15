@@ -15,6 +15,7 @@
 
 #include "esp_err.h"
 #include "esp_idf_version.h"
+#include "esp_task_wdt.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -84,8 +85,12 @@ bool turn_backlight_on()
         ESP_LOGI(TAG, "display output %u backlight on", (unsigned)output.id);
         return true;
     }
-    ESP_LOGE(TAG, "Display has no backlight output");
-    return false;
+    // A panel without a backlight device (the S31 Korvo1 board's RGB panel has
+    // none) still renders at its fixed hardware brightness, so this is a board
+    // property and not a failure: warn and keep the carrier alive. The fatal
+    // paths above are the ones where the display itself failed to enumerate.
+    ESP_LOGW(TAG, "Display has no backlight output; continuing with fixed brightness");
+    return true;
 }
 
 // One-shot task inventory after the shell is up. The GSP drivers task picks its
@@ -111,12 +116,18 @@ void perf_eval_gsp_main(void *arg)
 {
     (void)arg;
     ESP_LOGI(TAG, "perf_eval(gsp): board=%s idf=%s", kBoardId, esp_get_idf_version());
+    // Watchdog-subscribe the carrier task: a wedge under sustained set_text
+    // load (observed intermittently in long GSP runs, always silent) then
+    // self-diagnoses — the TWDT dump names the blocking frame after 10 s
+    // instead of the run freezing without a trace.
+    esp_task_wdt_add(nullptr);
     if (std::strcmp(kBoardId, "unknown") == 0 || kBoardId[0] == '\0') {
         // Reports must never be archived under an unresolved board: the cross
         // parity gate compares board ids, and a wrong one silently poisons the
         // bake-off.
         ESP_LOGE(TAG, "refusing to run with an unresolved board id");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
 
@@ -127,12 +138,14 @@ void perf_eval_gsp_main(void *arg)
     esp_err_t fmt = esp_littlefs_format("perf_eval_data");
     if (fmt != ESP_OK) {
         ESP_LOGE(TAG, "failed to format the storage partition: %s", esp_err_to_name(fmt));
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
 #else
     ESP_LOGE(TAG, "refusing to reformat perf_eval_data: enable "
              "PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT on a board dedicated to benchmarking");
+    esp_task_wdt_delete(nullptr);
     vTaskDelete(nullptr);
     return;
 #endif
@@ -150,14 +163,16 @@ void perf_eval_gsp_main(void *arg)
             esp_brookesia::hal::DisplayDevice::LCD_TOUCH_IMPL_NAME);
     if (!panel || !touch) {
         ESP_LOGE(TAG, "failed to acquire panel or touch");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     const auto &info = panel->get_info();
     if ((info.h_res != kDisplayW) || (info.v_res != kDisplayH)) {
         ESP_LOGE(TAG, "panel is %dx%d, expected %dx%d", (int)info.h_res, (int)info.v_res,
                  (int)kDisplayW, (int)kDisplayH);
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
 
@@ -173,7 +188,8 @@ void perf_eval_gsp_main(void *arg)
     auto &services = esp_brookesia::service::ServiceManager::get_instance();
     if (!services.init()) {
         ESP_LOGE(TAG, "ServiceManager init failed");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     using ServiceBase = esp_brookesia::service::ServiceBase;
@@ -181,19 +197,22 @@ void perf_eval_gsp_main(void *arg)
     if (!services.add_service(std::shared_ptr<ServiceBase>(
                                   &esp_brookesia::service::Display::get_instance(), non_owning))) {
         ESP_LOGE(TAG, "failed to add Display service");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     if (!services.add_service(std::shared_ptr<ServiceBase>(
                                   &esp_brookesia::service::Device::get_instance(), non_owning))) {
         ESP_LOGE(TAG, "failed to add Device service");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     if (!services.add_service(std::shared_ptr<ServiceBase>(
                                   &esp_brookesia::service::Storage::get_instance(), non_owning))) {
         ESP_LOGE(TAG, "failed to add Storage service");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     // No manual start() here. System::init with start_service_manager=true makes
@@ -218,7 +237,8 @@ void perf_eval_gsp_main(void *arg)
     auto init_result = system->init(std::move(config));
     if (!init_result) {
         ESP_LOGE(TAG, "SystemCore init failed: %s", init_result.error().c_str());
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
 
@@ -227,24 +247,28 @@ void perf_eval_gsp_main(void *arg)
     static auto storage_binding = services.bind(StorageHelper::get_name().data());
     if (!storage_binding.is_valid()) {
         ESP_LOGE(TAG, "failed to bind Storage; Display cannot keep backlight state");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     static auto display_binding = services.bind(DisplayHelper::get_name().data());
     if (!display_binding.is_valid()) {
         ESP_LOGE(TAG, "failed to bind Display");
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     if (!turn_backlight_on()) {
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
 
     auto start_result = system->start();
     if (!start_result) {
         ESP_LOGE(TAG, "SystemCore start failed: %s", start_result.error().c_str());
-        vTaskDelete(nullptr);
+        esp_task_wdt_delete(nullptr);
+    vTaskDelete(nullptr);
         return;
     }
     ESP_LOGI(TAG, "SystemCore started; GSP shell is the framework-mandated session");
@@ -293,5 +317,6 @@ void perf_eval_gsp_main(void *arg)
     // that channel; a log-line marker would never be observed.
     fputs("[BENCH] {\"record\":\"completed\"}\n", stdout);
     fflush(stdout);
+    esp_task_wdt_delete(nullptr);
     vTaskDelete(nullptr);
 }

@@ -1,0 +1,681 @@
+{
+  "screen": "settings_wifi",
+  "w": 800,
+  "h": 480,
+  "screen_bg": "#F4F5F7",
+  "font": "brookesia_gui_gsp/DejaVuSans.ttf",
+  "default_font_size": 24,
+  "objects": [
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "page_background",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "bg_color": {
+        "theme": "page_bg"
+      }
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "header_bar",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 59,
+      "bg_color": {
+        "theme": "surface"
+      }
+    },
+    {
+      "type": "button",
+      "parent_name": "header_bar",
+      "name": "header_back",
+      "x": 12,
+      "y": 7,
+      "w": 69,
+      "h": 45,
+      "text": "Back",
+      "font_size": 18,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 13,
+      "callback": "header_back",
+      "enabled": true,
+      "bind": "header_back",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent_name": "header_bar",
+      "name": "header_title",
+      "bind": "header_title",
+      "x": 94,
+      "y": 13,
+      "w": 594,
+      "h": 34,
+      "text": "Wi-Fi",
+      "font_size": 26,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%&-.:'"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "wifi_toggle",
+      "bind": "wifi_toggle",
+      "x": 42,
+      "y": 69,
+      "w": 141,
+      "h": 35,
+      "text": "Wi-Fi: Off",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "wifi_toggle",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "enabled": true
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "refresh",
+      "bind": "refresh",
+      "x": 636,
+      "y": 69,
+      "w": 122,
+      "h": 35,
+      "text": "Refresh",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "refresh",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "enabled": true
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "connection_status",
+      "bind": "connection_status",
+      "x": 198,
+      "y": 75,
+      "w": 422,
+      "h": 22,
+      "text": "Not connected",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "wifi_status",
+      "bind": "wifi_status",
+      "x": 42,
+      "y": 115,
+      "w": 266,
+      "h": 22,
+      "text": "Wi-Fi is off.",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "forget",
+      "bind": "forget",
+      "x": 505,
+      "y": 109,
+      "w": 122,
+      "h": 29,
+      "text": "Forget",
+      "font_size": 14,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 8,
+      "callback": "forget",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "network_0_group",
+      "bind": "network_0_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 142,
+      "w": 716,
+      "h": 48,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "network_0",
+      "bind": "network_0",
+      "x": 0,
+      "y": 0,
+      "w": 716,
+      "h": 46,
+      "text": "",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "select_0",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_0_group"
+    },
+    {
+      "type": "label",
+      "name": "ssid_0",
+      "bind": "ssid_0",
+      "x": 12,
+      "y": 4,
+      "w": 680,
+      "h": 24,
+      "text": "",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_0_group"
+    },
+    {
+      "type": "label",
+      "name": "detail_0",
+      "bind": "detail_0",
+      "x": 12,
+      "y": 27,
+      "w": 680,
+      "h": 20,
+      "text": "",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_0_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "network_1_group",
+      "bind": "network_1_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 191,
+      "w": 716,
+      "h": 48,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "network_1",
+      "bind": "network_1",
+      "x": 0,
+      "y": 0,
+      "w": 716,
+      "h": 46,
+      "text": "",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "select_1",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_1_group"
+    },
+    {
+      "type": "label",
+      "name": "ssid_1",
+      "bind": "ssid_1",
+      "x": 12,
+      "y": 4,
+      "w": 680,
+      "h": 24,
+      "text": "",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_1_group"
+    },
+    {
+      "type": "label",
+      "name": "detail_1",
+      "bind": "detail_1",
+      "x": 12,
+      "y": 27,
+      "w": 680,
+      "h": 20,
+      "text": "",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_1_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "network_2_group",
+      "bind": "network_2_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 240,
+      "w": 716,
+      "h": 48,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "network_2",
+      "bind": "network_2",
+      "x": 0,
+      "y": 0,
+      "w": 716,
+      "h": 46,
+      "text": "",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "select_2",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_2_group"
+    },
+    {
+      "type": "label",
+      "name": "ssid_2",
+      "bind": "ssid_2",
+      "x": 12,
+      "y": 4,
+      "w": 680,
+      "h": 24,
+      "text": "",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_2_group"
+    },
+    {
+      "type": "label",
+      "name": "detail_2",
+      "bind": "detail_2",
+      "x": 12,
+      "y": 27,
+      "w": 680,
+      "h": 20,
+      "text": "",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_2_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "network_3_group",
+      "bind": "network_3_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 289,
+      "w": 716,
+      "h": 48,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "network_3",
+      "bind": "network_3",
+      "x": 0,
+      "y": 0,
+      "w": 716,
+      "h": 46,
+      "text": "",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "select_3",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_3_group"
+    },
+    {
+      "type": "label",
+      "name": "ssid_3",
+      "bind": "ssid_3",
+      "x": 12,
+      "y": 4,
+      "w": 680,
+      "h": 24,
+      "text": "",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_3_group"
+    },
+    {
+      "type": "label",
+      "name": "detail_3",
+      "bind": "detail_3",
+      "x": 12,
+      "y": 27,
+      "w": 680,
+      "h": 20,
+      "text": "",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_3_group"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "network_4_group",
+      "bind": "network_4_group",
+      "bind_target": "visible",
+      "x": 42,
+      "y": 338,
+      "w": 716,
+      "h": 48,
+      "bg_color": "#00000000",
+      "hidden": true
+    },
+    {
+      "type": "button",
+      "name": "network_4",
+      "bind": "network_4",
+      "x": 0,
+      "y": 0,
+      "w": 716,
+      "h": 46,
+      "text": "",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "select_4",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_4_group"
+    },
+    {
+      "type": "label",
+      "name": "ssid_4",
+      "bind": "ssid_4",
+      "x": 12,
+      "y": 4,
+      "w": 680,
+      "h": 24,
+      "text": "",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_4_group"
+    },
+    {
+      "type": "label",
+      "name": "detail_4",
+      "bind": "detail_4",
+      "x": 12,
+      "y": 27,
+      "w": 680,
+      "h": 20,
+      "text": "",
+      "font_size": 13,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "parent_name": "network_4_group"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "previous",
+      "bind": "previous",
+      "x": 42,
+      "y": 400,
+      "w": 102,
+      "h": 35,
+      "text": "Previous",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "previous",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "enabled": true
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "pagination",
+      "bind": "pagination",
+      "x": 169,
+      "y": 408,
+      "w": 430,
+      "h": 24,
+      "text": "0 networks   1 / 1",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "next",
+      "bind": "next",
+      "x": 656,
+      "y": 400,
+      "w": 102,
+      "h": 35,
+      "text": "Next",
+      "font_size": 16,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 10,
+      "callback": "next",
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "enabled": true
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "connection_notice",
+      "bind": "connection_notice",
+      "x": 42,
+      "y": 446,
+      "w": 716,
+      "h": 22,
+      "text": "Tap a network to connect. Saved credentials are reused when available.",
+      "font_size": 14,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "disconnect",
+      "bind": "disconnect",
+      "x": 636,
+      "y": 109,
+      "w": 122,
+      "h": 29,
+      "text": "Disconnect",
+      "font_size": 14,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 8,
+      "callback": "disconnect",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "nearby_networks",
+      "bind": "nearby_networks",
+      "x": 320,
+      "y": 109,
+      "w": 84,
+      "h": 29,
+      "text": "Nearby",
+      "font_size": 14,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 8,
+      "callback": "nearby_networks",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "saved_networks",
+      "bind": "saved_networks",
+      "x": 409,
+      "y": 109,
+      "w": 84,
+      "h": 29,
+      "text": "Saved",
+      "font_size": 14,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 8,
+      "callback": "saved_networks",
+      "enabled": false,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    }
+  ],
+  "themes": {
+    "control": {
+      "type": "color",
+      "default": "#E8E8EA",
+      "dynamic": true
+    },
+    "muted": {
+      "type": "color",
+      "default": "#636366",
+      "dynamic": true
+    },
+    "page_bg": {
+      "type": "color",
+      "default": "#F4F5F7",
+      "dynamic": true
+    },
+    "surface": {
+      "type": "color",
+      "default": "#FFFFFF",
+      "dynamic": true
+    },
+    "text": {
+      "type": "color",
+      "default": "#1C1C1E",
+      "dynamic": true
+    }
+  }
+}
