@@ -1,16 +1,47 @@
+# Sources are grouped by backend: the LVGL flow and the frame probe compile
+# only into the LVGL backend build, the GSP flow only into the GSP one, and
+# the shared carrier files compile into both. Task 5 fills the GSP sets in.
+set(_PERF_EVAL_COMMON_SRCS
+    "perf_eval_main.cpp"
+    "perf_common.cpp"
+    "perf_bench.cpp"
+    "perf_eval_res.c"
+    "perf_eval_app.cpp"
+)
+set(_PERF_EVAL_LVGL_SRCS
+    "perf_eval_lvgl.cpp"
+    "perf_frame_probe.cpp"
+)
+set(_PERF_EVAL_GSP_SRCS "")
+set(_PERF_EVAL_GSP_REQUIRES "")
+if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
+    # Task 5 appends the GSP flow sources here and adds brookesia_gui_gsp to
+    # the requirements, together with the --wrap link option; the sets stay
+    # empty until then.
+endif()
+
+set(_PERF_EVAL_COMMON_REQUIRES
+    esp_app_format
+    brookesia_service_manager
+    brookesia_service_display
+    brookesia_service_storage
+    brookesia_system_core
+)
+# esp_lvgl_adapter/brookesia_gui_lvgl back the LVGL flow only; the GSP
+# requirements live in the guarded set above.
+set(_PERF_EVAL_LVGL_REQUIRES
+    esp_lvgl_adapter
+    brookesia_gui_lvgl
+)
+
 idf_component_register(
-    SRCS "perf_eval_main.cpp"
-         "perf_bench.cpp"
-         "perf_eval_res.c"
-         "perf_eval_app.cpp"
+    SRCS ${_PERF_EVAL_COMMON_SRCS}
+         ${_PERF_EVAL_LVGL_SRCS}
+         ${_PERF_EVAL_GSP_SRCS}
     INCLUDE_DIRS "."
-    REQUIRES esp_app_format
-             esp_lvgl_adapter
-             brookesia_service_manager
-             brookesia_service_display
-             brookesia_service_storage
-             brookesia_gui_lvgl
-             brookesia_system_core
+    REQUIRES ${_PERF_EVAL_COMMON_REQUIRES}
+             ${_PERF_EVAL_LVGL_REQUIRES}
+             ${_PERF_EVAL_GSP_REQUIRES}
 )
 
 # v1.8 section 2.3 Golden Case carrier: the JSON UI document tree is embedded in
