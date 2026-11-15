@@ -854,7 +854,7 @@ void run_gsp_steady_state(System &sys, Emitter &em, MetricSet &ms)
 
 // ---------------------------------------------------------------------------
 // app_session_cycle (gsp_only, record-only: sram/psram_leak_kb,
-// shell_relaunch_ms, bundle_session_footprint_kb, gsp_session_stop_ms): 30
+// shell_relaunch_ms, bundle_session_footprint_kb, gsp_session_stop_ms): 36
 // full app start/stop cycles. The shell relaunch is measured from the stop
 // call to the shell's first paint (its own px>0 write after the app session
 // closed); the bundle footprint is the PSRAM the session holds, taken as the

@@ -89,9 +89,15 @@ inline constexpr uint32_t kFeedbackTaps = 40;
 // steady_state: 300 s at 1 Hz, heap residency + stack high-water marks.
 inline constexpr uint32_t kSteadySeconds = 300;
 
-// app_session_cycle (gsp_only): 30 full app start/stop cycles including the
-// framework-mandated shell relaunch between them; N=30 meets the floor.
-inline constexpr uint32_t kAppSessionCycles = 30;
+// app_session_cycle (gsp_only): 36 full app start/stop cycles including the
+// framework-mandated shell relaunch between them. shell_relaunch_ms is a
+// latency-class judge (P95), so >= 33 usable samples are required; the
+// device-side warmup cycles emit nothing and the host aggregate drops 3 more
+// of the emitted samples, and the rehearsal GSP capture ended at exactly 27
+// usable of 30 (shell_relaunch_ms: only 27 samples (needs 30)). 36 cycles =
+// 33 required + 3 serial-loss margin: zero loss still yields 33, three lost
+// lines still yield 30.
+inline constexpr uint32_t kAppSessionCycles = 36;
 
 // ---------------------------------------------------------------------------
 // Metric-name constants. Values must match metric_catalog.json and
