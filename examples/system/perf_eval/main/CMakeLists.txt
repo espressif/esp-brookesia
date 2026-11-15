@@ -17,10 +17,7 @@ set(_PERF_EVAL_COMMON_SRCS
 )
 set(_PERF_EVAL_BACKEND_SRCS "")
 if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
-    list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp")
-    # The --wrap link option for the flush-layer frame source lands with the
-    # __wrap_ symbol definition (frame-source task); adding it here would leave
-    # the wrap unresolved and fail the GSP link.
+    list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp" "perf_frame_wrap_gsp.cpp")
 elseif(CONFIG_BROOKESIA_GUI_BACKEND_LVGL)
     # The embedded JSON corpus backs the LVGL Golden Case only: the GSP build
     # measures the settings bundle instead, and carrying 2.9 MB of dead JSON
@@ -52,6 +49,15 @@ idf_component_register(
     REQUIRES ${_PERF_EVAL_COMMON_REQUIRES}
              ${_PERF_EVAL_LVGL_REQUIRES}
 )
+
+# Flush-layer frame source: every esp_lcd_panel_draw_bitmap the GSP render
+# path submits passes through the wrap shim in perf_frame_wrap_gsp.cpp, which
+# keeps only relaxed atomic counters. The wrap applies at final link;
+# gsp_app's delivery probe is the precedent. Kept after idf_component_register
+# because that call is what defines COMPONENT_LIB.
+if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
+    target_link_options(${COMPONENT_LIB} INTERFACE "LINKER:--wrap=esp_lcd_panel_draw_bitmap")
+endif()
 
 # v1.8 section 2.3 Golden Case carrier: the JSON UI document tree is embedded in
 # the firmware so the measurement does not depend on a mounted filesystem and a

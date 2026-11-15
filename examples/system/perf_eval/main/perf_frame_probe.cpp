@@ -13,6 +13,8 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 
+#include "perf_frame_latency.hpp"
+
 namespace {
 
 static const char *TAG = "PerfEval";
@@ -76,6 +78,13 @@ struct FrameProbe {
     // presented_count snapshot taken by the read callback at press time; the
     // first presented frame past this count is the press frame's presented tier.
     std::atomic<uint64_t> fb_presented_at_press{0};
+    // Shared latency endpoint (perf_frame_latency.hpp): armed by the carrier
+    // task, closed by the first px>0 FLUSH_FINISH that lands after the arm.
+    // first_px_us of 0 means "not seen yet"; a successful collect flips armed
+    // off. Pure addition to the probe: no existing field changes semantics.
+    std::atomic<int64_t> lat_request_us{0};
+    std::atomic<int64_t> lat_first_px_us{0};
+    std::atomic<bool> lat_armed{false};
     FrameSlot ring[kFrameRingSize];
     uint32_t read_idx = 0;
     int32_t disp_w = 0;
@@ -141,6 +150,12 @@ void frame_probe_install(lv_display_t *disp)
                             ? static_cast<uint32_t>(lv_area_get_width(area)) *
                             static_cast<uint32_t>(lv_area_get_height(area))
                             : 0;
+        // Shared latency endpoint: the first px>0 flush that completes after an
+        // arm closes the measurement; the CAS keeps only the first one.
+        if (g_frames.lat_armed.load(std::memory_order_relaxed) && px > 0) {
+            int64_t expected = 0;
+            g_frames.lat_first_px_us.compare_exchange_strong(expected, now, std::memory_order_relaxed);
+        }
         g_frames.window_px.fetch_add(px, std::memory_order_relaxed);
         g_frames.px_total.fetch_add(px, std::memory_order_relaxed);
         if (g_frames.flush_open.exchange(false, std::memory_order_relaxed)) {
@@ -386,4 +401,34 @@ void frame_probe_note_presented()
     g_frames.presented_count.fetch_add(1, std::memory_order_relaxed);
     g_frames.last_presented_us.store(esp_timer_get_time(),
                                      std::memory_order_relaxed);
+}
+
+// ---------------------------------------------------------------------------
+// Shared latency endpoint (perf_frame_latency.hpp): the LVGL-side
+// implementation. The GSP build gets the identical API from
+// perf_frame_wrap_gsp.cpp; only one of the two TUs is linked per build.
+void brookesia::perf_eval::frame_latency_arm()
+{
+    g_frames.lat_request_us.store(esp_timer_get_time(), std::memory_order_relaxed);
+    g_frames.lat_first_px_us.store(0, std::memory_order_relaxed);
+    g_frames.lat_armed.store(true, std::memory_order_release);
+}
+
+double brookesia::perf_eval::frame_latency_collect_ms()
+{
+    if (!g_frames.lat_armed.load(std::memory_order_acquire)) {
+        return -1.0;
+    }
+    const int64_t first_px = g_frames.lat_first_px_us.load(std::memory_order_relaxed);
+    if (first_px == 0) {
+        return -1.0;
+    }
+    g_frames.lat_armed.store(false, std::memory_order_relaxed);
+    const int64_t request = g_frames.lat_request_us.load(std::memory_order_relaxed);
+    return static_cast<double>(first_px - request) / 1000.0;
+}
+
+void brookesia::perf_eval::frame_latency_cancel()
+{
+    g_frames.lat_armed.store(false, std::memory_order_relaxed);
 }

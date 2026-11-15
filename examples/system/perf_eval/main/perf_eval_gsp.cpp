@@ -36,6 +36,7 @@
 #include "brookesia/system_core.hpp"
 
 #include "perf_common.hpp"
+#include "perf_frame_wrap_gsp.hpp"
 
 namespace {
 const char *TAG = "PerfEval";
@@ -244,6 +245,11 @@ void perf_eval_gsp_main(void *arg)
         return;
     }
     ESP_LOGI(TAG, "SystemCore started; GSP shell is the framework-mandated session");
+
+    // The wrap counters only carry frames from this carrier's session on; the
+    // boot burst belongs to the shell's own first paint, so the window resets
+    // once the framework has started and the shell is live.
+    perf_gsp_wrap_reset_window();
 
     log_task_inventory();
 
