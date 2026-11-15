@@ -19,24 +19,26 @@ set(_PERF_EVAL_BACKEND_SRCS "")
 if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
     list(APPEND _PERF_EVAL_BACKEND_SRCS "perf_eval_gsp.cpp" "perf_frame_wrap_gsp.cpp"
          "perf_scenarios_gsp.cpp" "perf_gsp_surface.cpp")
-    # The carrier's GSP corpus: the settings scenes VENDORED from
+    # The carrier's GSP corpus: the settings scenes shared with
     # app/brookesia_app_settings (design section 6.5), compiled into this
-    # example with the same helpers and the same shared CJK font. The vendored
-    # copies carry one action-bearing tap_probe control per non-home scene
-    # (P3.2: the mixed_load dispatch coverage), so the corpus is this
-    # example's own declared content, not the settings app's. The generated
-    # header exposes the scene indices and object keys the GSP drivers use.
-    set(perf_eval_gsp_dir "${CMAKE_CURRENT_LIST_DIR}/../gsp")
+    # example with the same helpers and the same shared CJK font. The scenes
+    # are the settings app's own declared content; the mixed_load/feedback
+    # tap coverage uses the scenes' native actionable header controls
+    # (home: header_exit, others: header_back — commit ae687aa5), so no
+    # vendored probe controls are needed and the bundle bytes/components
+    # match the settings app's corpus exactly. The generated header exposes
+    # the scene indices and object keys the GSP drivers use.
+    set(app_settings_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../app/brookesia_app_settings")
     set(perf_eval_gsp_scenes
-        "${perf_eval_gsp_dir}/settings_home_1024.json"
-        "${perf_eval_gsp_dir}/settings_my_device_1024.json"
-        "${perf_eval_gsp_dir}/settings_display_1024.json"
-        "${perf_eval_gsp_dir}/settings_wifi_1024.json"
-        "${perf_eval_gsp_dir}/settings_wifi_connect_1024.json"
-        "${perf_eval_gsp_dir}/settings_sound_1024.json"
-        "${perf_eval_gsp_dir}/settings_language_1024.json"
-        "${perf_eval_gsp_dir}/settings_theme_1024.json"
-        "${perf_eval_gsp_dir}/settings_time_zone_1024.json"
+        "${app_settings_dir}/gsp/settings_home_1024.json"
+        "${app_settings_dir}/gsp/settings_my_device_1024.json"
+        "${app_settings_dir}/gsp/settings_display_1024.json"
+        "${app_settings_dir}/gsp/settings_wifi_1024.json"
+        "${app_settings_dir}/gsp/settings_wifi_connect_1024.json"
+        "${app_settings_dir}/gsp/settings_sound_1024.json"
+        "${app_settings_dir}/gsp/settings_language_1024.json"
+        "${app_settings_dir}/gsp/settings_theme_1024.json"
+        "${app_settings_dir}/gsp/settings_time_zone_1024.json"
     )
     # The scene list above is the single source of truth for the bundle's
     # scene count: the metadata (perf_eval_main.cpp) reads it from
@@ -92,7 +94,7 @@ if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
     brookesia_gsp_add_bundle(${COMPONENT_LIB}
         SCENES "${perf_eval_light_scenes}"
         PIXEL_FORMAT rgb565
-        DYNAMIC_FONT "${perf_eval_gsp_dir}/fonts/DroidSansFallback-CommonChinese.ttf"
+        DYNAMIC_FONT "${app_settings_dir}/gsp/fonts/DroidSansFallback-CommonChinese.ttf"
         SYMBOL perf_eval_settings
     )
     # Bundle facts stamp (PERF_EVAL_GSPB_BYTES / PERF_EVAL_GSP_COMPONENTS): the

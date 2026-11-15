@@ -97,7 +97,7 @@ inline constexpr uint32_t kSteadySeconds = 300;
 // usable of 30 (shell_relaunch_ms: only 27 samples (needs 30)). 36 cycles =
 // 33 required + 3 serial-loss margin: zero loss still yields 33, three lost
 // lines still yield 30.
-inline constexpr uint32_t kAppSessionCycles = 30;
+inline constexpr uint32_t kAppSessionCycles = 36;
 
 // ---------------------------------------------------------------------------
 // Metric-name constants. Values must match metric_catalog.json and
