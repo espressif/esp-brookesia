@@ -5,7 +5,7 @@
  */
 #pragma once
 
-// Shared latency endpoint for the bake-off's common suite (design section 6.2
+// Shared latency endpoint for the bake-off's common suite (values fixed by the bake-off scenario contract
 // note A): every latency metric on both backends measures from the request to
 // the first pixel-bearing flush that completes afterwards. On the LVGL build
 // the endpoint is the FrameProbe's FLUSH_FINISH handler in

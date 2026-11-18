@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-// LVGL common-suite drivers for the bake-off exam (design section 6.2): the
+// LVGL common-suite drivers for the bake-off benchmark (the bake-off scenario contract): the
 // six common scenarios the legacy flow does not already cover. The legacy
 // flow owns lifecycle_leak, feedback_delay and steady_state (same names and
 // parameters, reused verbatim); these six run after the legacy steady_state
@@ -408,7 +408,7 @@ void run_lvgl_push_load(System &sys, Emitter &em, MetricSet &ms)
 // like the legacy binding_stress ladder. After the ladder, a confirmation
 // phase pushes at the highest held rate for 40 one-second windows, emitting
 // the actually achieved throughput as saturated_updates_per_s (a rate held
-// once is a claim; 40 measured seconds at that rate is the exam value).
+// once is a claim; 40 measured seconds at that rate is the reported value).
 // ---------------------------------------------------------------------------
 void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 {

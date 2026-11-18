@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-// Pre-registered exam for the LVGL/GSP bake-off (design section 6.2): scenario
+// Pre-registered scenario set for the LVGL/GSP benchmark (the bake-off scenario contract): scenario
 // names, contract parameters and metric names that BOTH backend drivers must
 // implement with identical values. Pure constants — no logic, no storage.
 //
@@ -37,7 +37,7 @@ inline constexpr const char *kScenarioSteadyState = "steady_state";
 inline constexpr const char *kScenarioAppSessionCycle = "app_session_cycle";
 
 // ---------------------------------------------------------------------------
-// Contract parameters, values verbatim from design section 6.2. Sampling
+// Contract parameters, values fixed by the bake-off scenario contract. Sampling
 // discipline (v1.8 section 1.2): every metric N >= 30, latency scenarios are
 // judged on P95, so their cycle counts must be >= 33; warmup rounds never
 // emit samples.

@@ -2175,7 +2175,7 @@ void perf_eval_lvgl_main(void *arg)
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
-    // Common-suite exam drivers (bake-off design section 6.2): the six common
+    // Common-suite benchmark drivers (the bake-off scenario contract): the six common
     // scenarios the legacy suite above does not already cover. They run after
     // the steady_state soak with logs already pressed to WARN (same noise
     // floor), each self-contained — own bench-app sessions, own document

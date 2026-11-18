@@ -69,7 +69,7 @@ void perf_eval_gsp_main(void *arg);
 void emit_metadata();
 void emit_metadata_gsp();
 
-// Common-suite exam drivers (bake-off design section 6.2), LVGL-only, defined
+// Common-suite benchmark drivers (the bake-off scenario contract), LVGL-only, defined
 // in perf_scenarios_lvgl.cpp and called from perf_eval_lvgl.cpp after the
 // legacy steady_state block. Each driver owns its app/document sessions so it
 // does not depend on the flow's locals; sys is the started System. Emitter and
@@ -92,7 +92,7 @@ void run_lvgl_push_ladder(esp_brookesia::system::core::System &sys, bench::Emitt
 void run_lvgl_mixed_load(esp_brookesia::system::core::System &sys, bench::Emitter &em,
                          bench::MetricSet &ms);
 
-// GSP common-suite drivers (bake-off design section 6.2), defined in
+// GSP common-suite drivers (the bake-off scenario contract), defined in
 // perf_scenarios_gsp.cpp and called from perf_eval_gsp.cpp in the exam order.
 // The GSP implementations of lifecycle_leak / feedback_delay / steady_state
 // are the shared scenarios' GSP side; app_session_cycle is gsp_only.

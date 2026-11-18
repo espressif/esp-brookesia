@@ -280,11 +280,11 @@ void perf_eval_gsp_main(void *arg)
 
     log_task_inventory();
 
-    // Common-suite exam drivers (bake-off design section 6.2) plus the
+    // Common-suite benchmark drivers (the bake-off scenario contract) plus the
     // gsp_only app_session_cycle. Everything runs inside the bench app's own
     // GSP session: the framework stops the shell when the bench app starts and
-    // relaunches it only where the exam measures that (app_session_cycle).
-    // Order is the contract's exam order; lifecycle_leak, feedback_delay and
+    // relaunches it only where the scenario set measures that (app_session_cycle).
+    // Order is the contract's scenario order; lifecycle_leak, feedback_delay and
     // steady_state are the GSP implementations of the shared scenarios.
     brookesia::perf_eval::bench::Emitter emitter;
     brookesia::perf_eval::bench::MetricSet metrics;

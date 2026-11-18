@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-// GSP-side flush-layer frame source (design section 6.3): the link wraps
+// GSP-side flush-layer frame source (the bake-off frame-source design): the link wraps
 // esp_lcd_panel_draw_bitmap, so every pixel write the GSP render path submits
 // passes through here. The shim only accumulates relaxed atomics — it runs on
 // the GSP render task, where a lock or an allocation would deadlock or

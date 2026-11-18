@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-// GSP common-suite drivers for the bake-off exam (design section 6.2) plus the
+// GSP common-suite drivers for the bake-off benchmark (the bake-off scenario contract) plus the
 // gsp_only app_session_cycle. The drivers run inside the bench app's own GSP
 // session (the framework-mandated shell is stopped by the app start; it
 // relaunches only in app_session_cycle where that is the measured event), and
@@ -17,7 +17,7 @@
 // Scene and object keys come from the generated bundle header
 // (perf_eval_settings_gsp.h, SYMBOL perf_eval_settings). The push keys are
 // three text components of the settings_wifi scene, chosen from the generated
-// header once it exists (the plan's on-device decision point).
+// header once it exists (an on-device selection recorded here once the generated header exists).
 //
 // The scenario begin/end markers are direct stdout writes, not ESP_LOG: the
 // LVGL flow presses the log to WARN before its drivers run and the completed
@@ -511,7 +511,7 @@ void run_gsp_lifecycle_leak(System &sys, Emitter &em, MetricSet &ms)
 // sram_free_kb): 100 Hz batched pushes of 3 wifi-list text components for
 // 210 s, one sample per second. The pushed keys are three text components of
 // the settings_wifi scene picked from the generated header (the plan's
-// component-key decision point).
+// component-key selection).
 // ---------------------------------------------------------------------------
 void run_gsp_push_load(System &sys, Emitter &em, MetricSet &ms)
 {
@@ -526,7 +526,7 @@ void run_gsp_push_load(System &sys, Emitter &em, MetricSet &ms)
     vTaskDelay(pdMS_TO_TICKS(500));
     // The pushed components: the wifi list's first three SSID caption slots
     // (text components of the settings_wifi scene, from the generated header —
-    // the plan's component-key decision point).
+    // the plan's component-key selection).
     static const gsp_component_key_t kPushKeys[kPushBatch] = {
         GSP_SETTINGS_WIFI_OBJ_KEY_WIFI_STATUS,
         GSP_SETTINGS_WIFI_OBJ_KEY_CONNECTION_STATUS,
@@ -579,7 +579,7 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
     vTaskDelay(pdMS_TO_TICKS(500));
     // The pushed components: the wifi list's first three SSID caption slots
     // (text components of the settings_wifi scene, from the generated header —
-    // the plan's component-key decision point).
+    // the plan's component-key selection).
     static const gsp_component_key_t kPushKeys[kPushBatch] = {
         GSP_SETTINGS_WIFI_OBJ_KEY_WIFI_STATUS,
         GSP_SETTINGS_WIFI_OBJ_KEY_CONNECTION_STATUS,
@@ -649,7 +649,7 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // the release inject to the framework's CALL event stamp in on_action — the
 // 80 ms press-hold dwell is harness gesture shape, not framework latency. The
 // smoke phase verifies the tap lands, and a full-miss run switches the target
-// control, the plan's decision point 2.
+// control, the tap-target fallback rule: retarget when a full run misses every tap.
 // Record-only extras on the action seconds: tap_px_delta / tap_flush_delta
 // (wrap-counter deltas over the press-inject-to-CALL window) and
 // tap_render_busy_ms (the esp_gsp_render_stats busy delta over the window).
@@ -692,7 +692,7 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     // inside the full-width header bar (home: header_exit at 860,13 140x48;
     // all others: header_back at 16,9 88x56) — verified against the scene
     // JSONs, so the tap lands on the ACTIVE scene whatever the switch cycle
-    // selected (the plan's decision point 2).
+    // selected (the tap-target fallback rule: retarget when a full run misses every tap).
     struct SceneTapPoint {
         int16_t x;
         int16_t y;

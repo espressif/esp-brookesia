@@ -13,7 +13,7 @@
 
 namespace brookesia::perf_eval {
 
-// Own-session surface for the GSP carrier (design section 6.4): the drivers
+// Own-session surface for the GSP carrier (the bake-off carrier design): the drivers
 // drive the bench app's GSP session through AppHost::current()->handle(), the
 // GspSettingsSurface precedent. Every call is a thin esp_gsp wrapper that
 // resolves the handle on demand and returns the call's error as a string, so
