@@ -120,7 +120,7 @@ void emit_metadata_gsp()
             ",\"psram\":" + std::to_string(psram_budget_kb) + "},";
     json += "\"display\":{\"width\":" + std::to_string(kDisplayW) + ",\"height\":" +
             std::to_string(kDisplayH) + "},";
-    json += "\"touch\":{\"driver\":\"gt911\",\"max_points\":5},";
+    json += "\"touch\":{\"driver\":\"" + std::string(kTouchDriver) + "\",\"max_points\":5},";
     json += "\"core_affinity\":" + core_affinity_json() + ",";
     json += "\"profile_switches\":true,";
     json += "\"fast_action_dispatch\":false,";
@@ -169,7 +169,7 @@ void emit_metadata()
     json += "\"display\":{\"width\":" + std::to_string(kDisplayW) + ",\"height\":" +
             std::to_string(kDisplayH) + ",\"refresh_period_ms\":" +
             std::to_string(LV_DEF_REFR_PERIOD) + "},";
-    json += "\"touch\":{\"driver\":\"gt911\",\"max_points\":5},";
+    json += "\"touch\":{\"driver\":\"" + std::string(kTouchDriver) + "\",\"max_points\":5},";
     json += "\"core_affinity\":" + core_affinity_json() + ",";
     json += "\"profile_switches\":true,";
     json += "\"fast_action_dispatch\":false,";

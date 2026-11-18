@@ -73,8 +73,15 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
 )
 {
     const int64_t now = esp_timer_get_time();
-    const uint32_t px = static_cast<uint32_t>(x_end - x_start + 1) *
-                        static_cast<uint32_t>(y_end - y_start + 1);
+    // A degenerate region (x_end < x_start or y_end < y_start) would underflow
+    // the unsigned span into a ~2^32-wide phantom area and count as a px>0
+    // frame; a flush that commits no pixels is not a frame, so clamp it
+    // before the multiply.
+    const uint32_t px =
+        (x_end < x_start || y_end < y_start)
+        ? 0
+        : static_cast<uint32_t>(x_end - x_start + 1) *
+          static_cast<uint32_t>(y_end - y_start + 1);
 
     g_wrap.flush_count.fetch_add(1, std::memory_order_relaxed);
     g_wrap.px_total.fetch_add(px, std::memory_order_relaxed);

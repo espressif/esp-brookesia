@@ -26,6 +26,13 @@ preregistered contract metrics only:
   with its values/means and an explicit reason list (never silently dropped),
   and only its delta_pct is withdrawn. Cell comparability never touches
   parity.ok, which stays a metadata-level verdict;
+- the mixed_load push shapes are asymmetric by construction (GSP has no batch
+  API): the LVGL side pushes in batch mode (one gui_set_binding_values call per
+  tick) while the GSP side pushes in single mode (three separate set_text calls
+  per tick), which biases submit_ms (three enqueue-call overheads vs one) and
+  the enqueue burst shape the render queue absorbs. Aligning is not possible,
+  so this is a declared measurement-note item of both bake-off reports'
+  fairness tables — never a parity or comparability condition;
 - extra metrics a side still emits (e.g. the LVGL legacy bytes_per_lvgl_object)
   are ignored: they are neither compared nor reported as violations.
 """

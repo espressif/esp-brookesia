@@ -79,10 +79,19 @@ _FIELDS: Dict[str, Dict[str, Any]] = {
         "reason": "CLIB malloc build: LVGL heap view N/A (v1.8 §3.3)",
     },
     # --- task stacks -----------------------------------------------------
+    # Instrumented on both backends, so the field is no longer a
+    # pending_instrumentation gap: the LVGL steady_state records the
+    # adapter/worker/touch HWM, the GSP steady_state records worker0 (the
+    # contract metric) plus the record-only render/decode extras (see
+    # perf_suite.hpp's task-stack names). A report carrying none of them means
+    # that capture produced no steady_state stack samples, not that the
+    # emitter is missing — the reason states that case.
     "stack_hwm_kb": {
         "metrics": ["stack_hwm_lv_adapter_kb", "stack_hwm_worker0_kb", "stack_hwm_touch_kb", "stack_hwm_gsp_render_kb", "stack_hwm_gsp_decode_kb"],
-        "status": PENDING,
-        "reason": "display/worker/touch stack high-water marks not instrumented",
+        "status": COLLECTED,
+        "reason": "stack HWM instrumented on both backends (LVGL: adapter/worker/touch; "
+                  "GSP: worker0 plus record-only render/decode); this report carries no "
+                  "steady_state stack samples",
     },
     # --- allocation behaviour -------------------------------------------
     "alloc_churn_per_s": {

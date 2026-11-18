@@ -64,6 +64,11 @@ PERF_EVAL_ACK_ERASE=1 ./build_perf_eval.sh flash monitor
 PERF_EVAL_BACKEND=gsp ./build_perf_eval.sh
 
 PERF_EVAL_ACK_ERASE=1 PERF_EVAL_PORT=/dev/ttyACM0 PERF_EVAL_BACKEND=gsp ./build_perf_eval.sh flash monitor
+
+# S31 Korvo1 board: TARGET selects the esp32s31 fragment chain (the
+# backend_gsp_s31 fragment's ci-board marker resolves the board); the console
+# is UART0 through the on-board USB-UART bridge, so capture on /dev/ttyUSB*
+TARGET=esp32s31 BOARD=espressif/esp32_s31_korvo1 PERF_EVAL_BACKEND=gsp ./build_perf_eval.sh
 ```
 
 The GSP variant drives `gen-bmgr-config` itself (bypassing build_apps'
@@ -145,6 +150,8 @@ historical and are not part of the comparable set.
 ## Running
 
 The firmware starts the benchmark automatically and prints
-`perf_eval: completed` when every stage finished. `pytest_perf_eval.py` (LVGL)
+`[BENCH] {"record":"completed"}` on the record channel when every stage
+finished (the aggregate CLI rejects a capture log without that end marker).
+`pytest_perf_eval.py` (LVGL)
 or `pytest_perf_eval_gsp.py` (GSP) drives it on a device and asserts the
 structural contract for the selected backend.

@@ -38,6 +38,18 @@ inline constexpr const char *kBoardId = PERF_EVAL_BOARD_ID;
 inline constexpr int32_t kDisplayW = CONFIG_PERF_EVAL_DISPLAY_WIDTH;
 inline constexpr int32_t kDisplayH = CONFIG_PERF_EVAL_DISPLAY_HEIGHT;
 
+// Touch driver of the benchmark target, read by both metadata emitters so the
+// cross parity gate's whole-object touch comparison passes on every board:
+// the P4 Golden Case boards carry a GT911, the S31 Korvo1 board a GT1151
+// (the board device setup instantiates the matching esp_lcd_touch chip).
+// The first configure pass (no sdkconfig yet) takes the GT911 branch with
+// the P4 default, same as the board selection symbols above.
+#if CONFIG_ESP_BOARD_ESP32_S31_KORVO1
+inline constexpr const char *kTouchDriver = "gt1151";
+#else
+inline constexpr const char *kTouchDriver = "gt911";
+#endif
+
 // v1.8 section 3.3 heap-shape rows: fragmentation rate, free-block count and
 // largest-block share for one heap, from a single heap_caps_get_info() snapshot
 // (stack local, no allocation). The largest-block share is taken against the

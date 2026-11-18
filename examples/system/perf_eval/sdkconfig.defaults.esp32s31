@@ -36,13 +36,6 @@ CONFIG_PARTITION_TABLE_OFFSET=0x10000
 # baseline, then revisit.
 CONFIG_ESP_SYSTEM_USE_FRAME_POINTER=y
 
-# S31 bring-up diagnostics: the P4 builds dump named frames on TWDT without
-# this (the panic printer falls back to a register-only dump on S3), and the
-# first S31 boot wedged after the Display service start with no backtrace to
-# attribute it. Keep it on until the port's watchdog behavior matches the P4
-# baseline, then revisit.
-CONFIG_ESP_SYSTEM_USE_FRAME_POINTER=y
-
 # Console speed. The Korvo1 console is a USB-UART bridge; at the default
 # 115200 baud every [BENCH] record blocks vfprintf for ~30 ms and the LVGL
 # suite's per-sample records back up behind the render task's own log traffic

@@ -132,7 +132,8 @@ def build_report(
         per_scenario.setdefault(sample["scenario"], []).append(sample)
 
     scenarios: Dict[str, Dict[str, Any]] = {}
-    min_kept = None
+    min_kept = None       # smallest kept count among scenarios that met the minimum
+    min_kept_all = None   # smallest kept count among ALL graded scenarios
     for scenario, samples in sorted(per_scenario.items()):
         if scenario in DIAGNOSTIC_SCENARIOS:
             # A diagnostic probe reports one measurement per condition; applying the
@@ -188,10 +189,17 @@ def build_report(
             # early on a slower board) declares its gap per cell above; its kept
             # count must not drag the run-wide sample_count below the section 1.2
             # minimum for the scenarios that DID meet it.
-            continue
-        min_kept = len(kept) if min_kept is None else min(min_kept, len(kept))
+        else:
+            min_kept = len(kept) if min_kept is None else min(min_kept, len(kept))
+        min_kept_all = len(kept) if min_kept_all is None else min(min_kept_all, len(kept))
 
-    assert min_kept is not None, "log contains no scenarios"
+    assert min_kept_all is not None, "log contains no scenarios"
+    if min_kept is None:
+        # Every graded scenario declared a shortfall, so there is no healthy
+        # scenario to summarize: the run-wide count honestly states the kept
+        # count of what was captured, and the top-level sample_count check in
+        # validate_report stays the sole hard gate that decides the run.
+        min_kept = min_kept_all
     metadata: Dict[str, Any] = dict(head.get("metadata") or {})
     metadata["worktree_dirty"] = worktree_flag
     # False means "the source state could not be fingerprinted" (git unavailable);

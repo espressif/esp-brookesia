@@ -85,6 +85,49 @@ class CliTests(unittest.TestCase):
             self.assertEqual(scenario["metrics"]["first_frame_ms"]["n"], 30)
             self.assertNotIn("insufficient_metrics", scenario)
 
+    def test_aggregate_warns_for_insufficient_metric(self):
+        # Per-metric shortfalls are declared measurement gaps, not capture
+        # failures (the S31 binding_stress ladder retracts early on the S3):
+        # the aggregate warns on stderr and still writes the report JSON,
+        # while the run-wide sample_count — the healthy scenario — stays the
+        # hard gate the exit code reflects.
+        records = make_records(33)  # healthy scenario: 30 kept
+        for sample in make_records(30).samples:  # short scenario: 27 kept
+            sample["scenario"] = "app_a_ladder"
+            records.samples.append(sample)
+        header = json.dumps(
+            {
+                "record": "metadata",
+                "test_suite": records.metadata["test_suite"],
+                "app_id": records.metadata["app_id"],
+                "runtime_type": records.metadata["runtime_type"],
+                "metadata": records.metadata["metadata"],
+            }
+        )
+        lines = [f"[BENCH] {header}"]
+        for sample in records.samples:
+            lines.append(f"[BENCH] {json.dumps(sample)}")
+        lines.append('[BENCH] {"record": "completed"}')
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = pathlib.Path(tmp) / "run.log"
+            out_path = pathlib.Path(tmp) / "report.json"
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rc = main(["aggregate", str(log_path), "-o", str(out_path)])
+            self.assertEqual(rc, 0)
+            self.assertIn(
+                "warning: scenario app_a_ladder metric first_frame_ms: "
+                "only 27 samples (needs 30); cell left ungraded",
+                stderr.getvalue(),
+            )
+            report = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["sample_count"], 30)
+            self.assertEqual(
+                report["scenarios"]["app_a_ladder"]["insufficient_metrics"]["first_frame_ms"],
+                27,
+            )
+
     def test_gate_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp) / "Baseline.esp32_p4x_function_ev.json"

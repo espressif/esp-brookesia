@@ -127,7 +127,7 @@ void perf_eval_gsp_main(void *arg)
         // bake-off.
         ESP_LOGE(TAG, "refusing to run with an unresolved board id");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
 
@@ -139,7 +139,7 @@ void perf_eval_gsp_main(void *arg)
     if (fmt != ESP_OK) {
         ESP_LOGE(TAG, "failed to format the storage partition: %s", esp_err_to_name(fmt));
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
 #else
@@ -164,7 +164,7 @@ void perf_eval_gsp_main(void *arg)
     if (!panel || !touch) {
         ESP_LOGE(TAG, "failed to acquire panel or touch");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     const auto &info = panel->get_info();
@@ -172,7 +172,7 @@ void perf_eval_gsp_main(void *arg)
         ESP_LOGE(TAG, "panel is %dx%d, expected %dx%d", (int)info.h_res, (int)info.v_res,
                  (int)kDisplayW, (int)kDisplayH);
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
 
@@ -189,7 +189,7 @@ void perf_eval_gsp_main(void *arg)
     if (!services.init()) {
         ESP_LOGE(TAG, "ServiceManager init failed");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     using ServiceBase = esp_brookesia::service::ServiceBase;
@@ -198,21 +198,21 @@ void perf_eval_gsp_main(void *arg)
                                   &esp_brookesia::service::Display::get_instance(), non_owning))) {
         ESP_LOGE(TAG, "failed to add Display service");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     if (!services.add_service(std::shared_ptr<ServiceBase>(
                                   &esp_brookesia::service::Device::get_instance(), non_owning))) {
         ESP_LOGE(TAG, "failed to add Device service");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     if (!services.add_service(std::shared_ptr<ServiceBase>(
                                   &esp_brookesia::service::Storage::get_instance(), non_owning))) {
         ESP_LOGE(TAG, "failed to add Storage service");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     // No manual start() here. System::init with start_service_manager=true makes
@@ -238,7 +238,7 @@ void perf_eval_gsp_main(void *arg)
     if (!init_result) {
         ESP_LOGE(TAG, "SystemCore init failed: %s", init_result.error().c_str());
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
 
@@ -248,19 +248,19 @@ void perf_eval_gsp_main(void *arg)
     if (!storage_binding.is_valid()) {
         ESP_LOGE(TAG, "failed to bind Storage; Display cannot keep backlight state");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     static auto display_binding = services.bind(DisplayHelper::get_name().data());
     if (!display_binding.is_valid()) {
         ESP_LOGE(TAG, "failed to bind Display");
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     if (!turn_backlight_on()) {
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
 
@@ -268,7 +268,7 @@ void perf_eval_gsp_main(void *arg)
     if (!start_result) {
         ESP_LOGE(TAG, "SystemCore start failed: %s", start_result.error().c_str());
         esp_task_wdt_delete(nullptr);
-    vTaskDelete(nullptr);
+        vTaskDelete(nullptr);
         return;
     }
     ESP_LOGI(TAG, "SystemCore started; GSP shell is the framework-mandated session");

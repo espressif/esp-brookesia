@@ -106,6 +106,26 @@ class ReportTests(unittest.TestCase):
         scenario = report["scenarios"]["app_a_scroll"]
         self.assertNotIn("first_frame_ms", scenario["metrics"])
         self.assertEqual(scenario["insufficient_metrics"]["first_frame_ms"], 27)
+        # Every scenario declared a shortfall, so the run-wide count states the
+        # capture's real (short) budget and the top-level gate decides the run.
+        self.assertEqual(report["sample_count"], 27)
+
+    def test_min_kept_excludes_short_scenarios(self):
+        # One short scenario (insufficient) + one healthy scenario: the run-wide
+        # sample_count states the healthy scenario's kept count, so a retracted
+        # ladder (the S31 binding_stress shape) cannot drag the capture below
+        # the section 1.2 minimum for the scenarios that did meet it. The short
+        # scenario's own kept count must never become the report's number.
+        records = make_records(40)  # healthy scenario: 37 kept
+        for sample in make_records(30).samples:  # short scenario: 27 kept
+            sample["scenario"] = "app_a_ladder"
+            records.samples.append(sample)
+        report = build_report(records)
+        self.assertEqual(report["sample_count"], 37)
+        ladder = report["scenarios"]["app_a_ladder"]
+        self.assertNotIn("first_frame_ms", ladder["metrics"])
+        self.assertEqual(ladder["insufficient_metrics"]["first_frame_ms"], 27)
+        self.assertEqual(report["scenarios"]["app_a_scroll"]["metrics"]["first_frame_ms"]["n"], 37)
 
     def test_non_numeric_passthrough(self):
         report = build_report(make_records(33))
@@ -199,10 +219,13 @@ class CorruptionArtifactTests(unittest.TestCase):
         scenario = report["scenarios"]["app_a_scroll"]
         self.assertNotIn("ps", scenario["metrics"])
         self.assertEqual(scenario["insufficient_metrics"]["ps"], 3)
+        # The run's own gate still passes: the healthy metric carries 30 kept
+        # samples, so the single-scenario aggregate does not fail on the gap.
+        self.assertEqual(report["sample_count"], 30)
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             violations = validate_report(report)
-        self.assertTrue(any("metric ps: only 3 samples (needs 30)" in v for v in violations))
+        self.assertEqual(violations, [])
         self.assertIn("metric ps: only 3 samples", stderr.getvalue())
 
     def test_bogus_metric_gated_when_scenario_is_unhealthy(self):

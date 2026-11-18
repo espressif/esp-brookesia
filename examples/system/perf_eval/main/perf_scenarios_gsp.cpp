@@ -644,12 +644,13 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // ---------------------------------------------------------------------------
 // mixed_load (contract: fps, submit_ms, event_dispatch_ms, switch_ms): 50 Hz
 // push plus one scene switch every 2 s for 210 s, no animations. Input
-// dispatch latency: esp_gsp_inject_touch on the home scene's open_device row
-// (the tap target carries an action), with the dispatch endpoint running from
-// the release inject to the framework's CALL event stamp in on_action — the
-// 80 ms press-hold dwell is harness gesture shape, not framework latency. The
-// smoke phase verifies the tap lands, and a full-miss run switches the target
-// control, the tap-target fallback rule: retarget when a full run misses every tap.
+// dispatch latency: esp_gsp_inject_touch on the ACTIVE scene's actionable
+// header control (home: header_exit; every other scene: header_back — the
+// kTapPoints table, scene-JSON verified), with the dispatch endpoint running
+// from the release inject to the framework's CALL event stamp in on_action —
+// the 80 ms press-hold dwell is harness gesture shape, not framework latency.
+// The smoke phase verifies the tap lands, and a full-miss run switches the
+// target control, the tap-target fallback rule: retarget when a full run misses every tap.
 // Record-only extras on the action seconds: tap_px_delta / tap_flush_delta
 // (wrap-counter deltas over the press-inject-to-CALL window) and
 // tap_render_busy_ms (the esp_gsp_render_stats busy delta over the window).
@@ -793,8 +794,9 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
 
 // ---------------------------------------------------------------------------
 // feedback_delay (contract: feedback_delay_ms P95, event_dispatch_ms): 40
-// synthetic taps on the home scene's open_device row (the same target as
-// mixed_load); the delay endpoint is the first px>0 write after the inject,
+// synthetic taps on the home scene's header_exit button (the kTapPoint at
+// 930,37 — an actionable, always-visible header control, scene-JSON
+// verified); the delay endpoint is the first px>0 write after the inject,
 // the dispatch endpoint runs from the release inject to the framework's CALL
 // event. Press and release per tap, same as the LVGL tap cycle.
 // Record-only extras: tap_px_delta / tap_flush_delta (wrap-counter deltas

@@ -234,6 +234,11 @@ def _cmd_cross(args: argparse.Namespace) -> int:
         out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for violation in result["parity"]["violations"]:
         print(f"violation: {violation}", file=sys.stderr)
+    # Advisory breaches are watch flags, never exit conditions: they belong on
+    # stderr so a bake-off log names every band the judged values crossed,
+    # while the JSON above stays the machine-readable record.
+    for breach in result["advisory_breaches"]:
+        print(f"advisory: {breach}", file=sys.stderr)
     for scenario, metrics in result["scenarios"].items():
         for metric, entry in metrics.items():
             lvgl = entry["lvgl"]["mean"] if entry["lvgl"] else None

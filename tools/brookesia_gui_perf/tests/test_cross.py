@@ -438,6 +438,24 @@ class CrossCliTests(unittest.TestCase):
             proc = self._run_cli(["cross", "--lvgl", str(tmp / "nope.json"), "--gsp", gsp[0]])
             self.assertEqual(proc.returncode, 2, proc.stdout)
 
+    def test_cross_cli_prints_advisory_breaches(self):
+        # A breach is a watch flag on stderr, never an exit condition: the CLI
+        # still exits 0 with PARITY=OK while naming the crossed band.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            lvgl = self._write_side(tmp, "lvgl", "JSON_UI")
+            gsp = self._write_side(tmp, "gsp", "GSP_BUNDLE")
+            for path in gsp:
+                report = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+                report["scenarios"]["push_load"]["metrics"]["fps"]["mean"] = 10.0
+                pathlib.Path(path).write_text(json.dumps(report), encoding="utf-8")
+            proc = self._run_cli(["cross", "--lvgl", *lvgl, "--gsp", *gsp])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertIn("PARITY=OK", proc.stdout)
+            self.assertIn(
+                "advisory: scenario push_load metric fps: judged", proc.stderr
+            )
+
     @staticmethod
     def _write_side_board(tmp: pathlib.Path, side: str, runtime_type: str, board_id: str) -> list:
         """Both sides' fixtures re-labelled for one board (parity requires equal ids)."""
