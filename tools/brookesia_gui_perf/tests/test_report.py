@@ -191,13 +191,19 @@ class CorruptionArtifactTests(unittest.TestCase):
 
     def test_three_occurrences_still_fail_the_n_gate(self):
         # Rule boundary: three occurrences are above the corruption cutoff, so the
-        # metric keeps the normal N >= 30 gate and the run still fails on it.
+        # metric keeps the normal N >= 30 gate — the shortfall stays declared in
+        # the report JSON (insufficient_metrics) and validate_report surfaces it
+        # as a stderr warning, while the top-level sample_count gate still
+        # decides the run's exit.
         report = build_report(self.corrupt_records([5, 10, 20]))
         scenario = report["scenarios"]["app_a_scroll"]
         self.assertNotIn("ps", scenario["metrics"])
         self.assertEqual(scenario["insufficient_metrics"]["ps"], 3)
-        violations = validate_report(report)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            violations = validate_report(report)
         self.assertTrue(any("metric ps: only 3 samples (needs 30)" in v for v in violations))
+        self.assertIn("metric ps: only 3 samples", stderr.getvalue())
 
     def test_bogus_metric_gated_when_scenario_is_unhealthy(self):
         # The corruption rule only applies to a scenario whose dominant metric

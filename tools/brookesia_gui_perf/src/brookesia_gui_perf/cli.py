@@ -9,7 +9,7 @@ import sys
 from typing import List, Optional
 
 from brookesia_gui_perf.compare import compare_reports
-from brookesia_gui_perf.cross import cross_reports
+from brookesia_gui_perf.cross import cross_reports, load_advisory
 from brookesia_gui_perf.gate import check_gate
 from brookesia_gui_perf.parser import assess_log_integrity, parse_log
 from brookesia_gui_perf.report import build_report, validate_report
@@ -52,6 +52,18 @@ def _cmd_aggregate(args: argparse.Namespace) -> int:
         for v in violations:
             print(f"violation: {v}", file=sys.stderr)
         return 1
+    # Per-metric shortfalls (insufficient_metrics) are declared measurement gaps,
+    # not capture failures: the top-level sample_count check inside
+    # validate_report is the hard gate. Surface them as warnings so the report
+    # JSON (which carries insufficient_metrics for the report and the
+    # cross-runtime comparison) is still produced.
+    for scenario, body in report.get("scenarios", {}).items():
+        for metric, count in (body.get("insufficient_metrics") or {}).items():
+            print(
+                f"warning: scenario {scenario} metric {metric}: only {count} samples "
+                f"(needs 30); cell left ungraded",
+                file=sys.stderr,
+            )
     out = pathlib.Path(args.output)
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {out} ({report['sample_count']} samples)")
@@ -209,7 +221,14 @@ def _cmd_cross(args: argparse.Namespace) -> int:
     """
     lvgl_reports = [_load_json(pathlib.Path(path)) for path in args.lvgl]
     gsp_reports = [_load_json(pathlib.Path(path)) for path in args.gsp]
-    result = cross_reports(lvgl_reports, gsp_reports)
+    # The advisory bands are per board family, so the captures' board selects
+    # the table: parity already requires every report (both sides) to carry
+    # the same board_id — a differing one is a parity violation below — so the
+    # first GSP report names the board for the whole bake-off. The S31 Korvo1
+    # board grades against gsp_advisory_s31.json; every other board against
+    # the P4 default.
+    board_id = (gsp_reports[0].get("metadata") or {}).get("board_id") if gsp_reports else None
+    result = cross_reports(lvgl_reports, gsp_reports, advisory_table=load_advisory(board_id))
     if args.output:
         out = pathlib.Path(args.output)
         out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

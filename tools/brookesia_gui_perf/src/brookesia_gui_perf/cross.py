@@ -187,16 +187,30 @@ def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
     return problems
 
 
-def load_advisory() -> Dict[str, Any]:
-    """The shipped GSP advisory bands (per contract cell, non-gating).
+# Advisory bands are per board family: the default table carries the P4
+# observation generations, and the S31 Korvo1 board runs different
+# SRAM/PSRAM budgets and S3 silicon, so its captures grade against the
+# S31 table. Boards not listed here use the default (P4) table.
+ADVISORY_RESOURCE_BY_BOARD: Dict[str, str] = {
+    "esp32_s31_korvo1": "gsp_advisory_s31.json",
+}
+ADVISORY_DEFAULT_RESOURCE = "gsp_advisory.json"
 
-    Advisory is optional by nature: a package build without the resource
-    (or a caller wanting no annotations) degrades to an empty table, never
-    to an error — breaches are watch flags, not verdicts.
+
+def load_advisory(board_id: Optional[str] = None) -> Dict[str, Any]:
+    """The shipped GSP advisory bands for one board (per contract cell, non-gating).
+
+    The bands are keyed by the capture's board id (the same board_id parity
+    already requires across reports): esp32_s31_korvo1 maps to the S31
+    table, every other board falls back to the P4 default. Advisory is
+    optional by nature: a package build without the resource (or a caller
+    wanting no annotations) degrades to an empty table, never to an error —
+    breaches are watch flags, not verdicts.
     """
+    resource = ADVISORY_RESOURCE_BY_BOARD.get(board_id or "", ADVISORY_DEFAULT_RESOURCE)
     try:
         data = resources.files("brookesia_gui_perf").joinpath(
-            "gsp_advisory.json"
+            resource
         ).read_text(encoding="utf-8")
     except (FileNotFoundError, ModuleNotFoundError):
         return {}

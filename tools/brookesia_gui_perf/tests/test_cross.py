@@ -4,7 +4,9 @@
 
 """Cross-runtime (LVGL vs GSP) bake-off comparison: parity + merge + delta."""
 
+import importlib.resources
 import json
+import math
 import os
 import pathlib
 import statistics
@@ -13,7 +15,12 @@ import sys
 import tempfile
 import unittest
 
-from brookesia_gui_perf.cross import COMMON_SCENARIOS, CONTRACT_METRICS, cross_reports
+from brookesia_gui_perf.cross import (
+    COMMON_SCENARIOS,
+    CONTRACT_METRICS,
+    cross_reports,
+    load_advisory,
+)
 from brookesia_gui_perf.spec_coverage import assess_coverage
 from tests.test_report import full_metadata, gsp_metadata
 
@@ -431,6 +438,47 @@ class CrossCliTests(unittest.TestCase):
             proc = self._run_cli(["cross", "--lvgl", str(tmp / "nope.json"), "--gsp", gsp[0]])
             self.assertEqual(proc.returncode, 2, proc.stdout)
 
+    @staticmethod
+    def _write_side_board(tmp: pathlib.Path, side: str, runtime_type: str, board_id: str) -> list:
+        """Both sides' fixtures re-labelled for one board (parity requires equal ids)."""
+        paths = []
+        for i in range(2):
+            report = make_side_report(runtime_type, i)
+            report["metadata"]["board_id"] = board_id
+            path = tmp / f"{side}_{board_id}_r{i + 1}.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            paths.append(str(path))
+        return paths
+
+    def test_cross_cli_grades_s31_captures_against_the_s31_bands(self):
+        # The advisory bands are per board family: an esp32_s31_korvo1 capture
+        # must be annotated with the S31 thresholds, not the P4 ones. The
+        # fixture's push_load/fps sits above both bands' floors, so the cell
+        # carries the threshold it was graded against — the observable proof
+        # of which table the CLI selected.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            s31_lvgl = self._write_side_board(tmp, "lvgl", "JSON_UI", "esp32_s31_korvo1")
+            s31_gsp = self._write_side_board(tmp, "gsp", "GSP_BUNDLE", "esp32_s31_korvo1")
+            s31_out = tmp / "cross_s31.json"
+            proc = self._run_cli(
+                ["cross", "--lvgl", *s31_lvgl, "--gsp", *s31_gsp, "-o", str(s31_out)]
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            s31_cell = json.loads(s31_out.read_text(encoding="utf-8"))
+            self.assertEqual(s31_cell["scenarios"]["push_load"]["fps"]["advisory"]["threshold"],
+                             46.09)
+            p4_lvgl = self._write_side_board(tmp, "lvgl4", "JSON_UI", "esp32_p4x_function_ev")
+            p4_gsp = self._write_side_board(tmp, "gsp4", "GSP_BUNDLE", "esp32_p4x_function_ev")
+            p4_out = tmp / "cross_p4.json"
+            proc = self._run_cli(
+                ["cross", "--lvgl", *p4_lvgl, "--gsp", *p4_gsp, "-o", str(p4_out)]
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            p4_cell = json.loads(p4_out.read_text(encoding="utf-8"))
+            self.assertEqual(p4_cell["scenarios"]["push_load"]["fps"]["advisory"]["threshold"],
+                             44.51)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -485,3 +533,72 @@ class AdvisoryTests(unittest.TestCase):
                                    "advisory_above": 5.0}})
         self.assertNotIn("advisory", result["scenarios"]["push_load"]["fps"])
         self.assertEqual(result["advisory_breaches"], [])
+
+
+class AdvisoryBoardSelectionTests(unittest.TestCase):
+    """load_advisory maps each board to that board's shipped band table."""
+
+    def test_s31_board_selects_the_s31_table(self):
+        s31 = load_advisory("esp32_s31_korvo1")
+        p4 = load_advisory("esp32_p4x_function_ev")
+        # A cell both tables carry with different observed values: the two
+        # boards' bands must not silently grade each other's captures.
+        self.assertIn("push_load/fps", s31)
+        self.assertIn("push_load/fps", p4)
+        self.assertEqual(s31["push_load/fps"]["advisory_below"], 46.09)
+        self.assertEqual(p4["push_load/fps"]["advisory_below"], 44.51)
+        self.assertNotEqual(
+            s31["push_load/fps"]["advisory_below"], p4["push_load/fps"]["advisory_below"]
+        )
+
+    def test_unmapped_and_unnamed_boards_fall_back_to_the_p4_table(self):
+        p4 = load_advisory("esp32_p4x_function_ev")
+        self.assertEqual(load_advisory("esp32_s3_box_2"), p4)
+        self.assertEqual(load_advisory(None), p4)
+        self.assertEqual(load_advisory(), p4)
+
+
+class AdvisorySchemaTests(unittest.TestCase):
+    """Both shipped advisory tables stay schema-clean and catalog-backed.
+
+    cross_reports reads direction plus exactly one threshold key per entry,
+    and every cell key is a ``scenario/metric`` cell whose metric the catalog
+    admits — an advisory naming an uncatalogued metric would annotate a cell
+    the exam never grades.
+    """
+
+    FILES = ("gsp_advisory.json", "gsp_advisory_s31.json")
+
+    @staticmethod
+    def _load_raw(name: str) -> dict:
+        text = importlib.resources.files("brookesia_gui_perf").joinpath(name).read_text()
+        return json.loads(text)["advisory"]
+
+    @staticmethod
+    def _catalog() -> set:
+        text = importlib.resources.files("brookesia_gui_perf").joinpath(
+            "metric_catalog.json").read_text()
+        return set(json.loads(text)["metrics"])
+
+    def test_every_entry_has_direction_and_exactly_one_threshold(self):
+        for name in self.FILES:
+            advisory = self._load_raw(name)
+            self.assertTrue(advisory, name)
+            for cell, entry in advisory.items():
+                where = f"{name}: {cell}"
+                self.assertIn(entry.get("direction"), ("lower_better", "higher_better"), where)
+                thresholds = [k for k in ("advisory_above", "advisory_below") if k in entry]
+                self.assertEqual(len(thresholds), 1, where)
+                value = entry[thresholds[0]]
+                self.assertNotIsInstance(value, bool, where)
+                self.assertIsInstance(value, (int, float), where)
+                self.assertTrue(math.isfinite(value), where)
+
+    def test_cells_are_scenario_metric_pairs_with_catalogued_metrics(self):
+        catalog = self._catalog()
+        for name in self.FILES:
+            for cell in self._load_raw(name):
+                scenario, sep, metric = cell.partition("/")
+                where = f"{name}: {cell}"
+                self.assertTrue(scenario and sep and metric, where)
+                self.assertIn(metric, catalog, f"{where}: metric not in the catalog")

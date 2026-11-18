@@ -23,10 +23,7 @@ class CatalogTests(unittest.TestCase):
             "gsp_session_stop_ms", "stack_hwm_gsp_render_kb",
             "stack_hwm_gsp_decode_kb", "tap_flush_delta", "tap_px_delta",
             "tap_render_busy_ms",
-<<<<<<< HEAD
             "startup_scene_ack_ms",
-=======
->>>>>>> 536c9b71 (feat(perf_eval): wire GSP instrumentation and vendor bake-off scenes)
         ):
             self.assertIn(name, m)
 
