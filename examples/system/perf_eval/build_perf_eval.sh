@@ -179,9 +179,15 @@ case "$action" in
             if [ "$BOARD_ALIAS" = "esp32_s31_korvo1" ]; then
                 BMGR_AMEND_ARGS=(-a "$HERE/board_amend/s31_gsp_fbs3")
             fi
-            python "$IDF_PATH/tools/idf.py" -C "$HERE" gen-bmgr-config \
+            # idf_ext.py registers the gen-bmgr-config subcommand only when
+            # sys.argv[1] is exactly "gen-bmgr-config"; an "-C <dir>" prefix
+            # makes sys.argv[1] "-C", so the extension never loads and Click
+            # dies on the unknown "-b" option. Clean runners (no
+            # managed_components cache for esp_board_manager) hit this
+            # immediately. Run from the example directory instead.
+            (cd "$HERE" && python "$IDF_PATH/tools/idf.py" gen-bmgr-config \
                 -b "$REPO_ROOT/hal/brookesia_hal_boards/boards/$BOARD" \
-                "${BMGR_AMEND_ARGS[@]}"
+                "${BMGR_AMEND_ARGS[@]}")
             rm -f "$HERE/sdkconfig"
             rm -rf "$BUILD_DIR"
             # board_manager.defaults leads the chain: in the build_apps flow the
