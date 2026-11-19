@@ -264,3 +264,99 @@ class UnknownThresholdTests(unittest.TestCase):
         result = compare_reports(report, report)
         self.assertNotIn("doc_load_ms", result["unknown_thresholds"])
         self.assertNotIn("task_heap_max_kb", result["unknown_thresholds"])
+
+
+def graded_stats_block(value):
+    return {"mean": value, "std": 0.0, "cv": 0.0, "p50": value,
+            "p75": value, "p95": value, "p99": value, "n": 32}
+
+
+def current_carrier_scenarios():
+    """The current carrier's bake-off common-suite scenario shapes.
+
+    Mirrors the drivers in perf_scenarios_lvgl.cpp / perf_scenarios_gsp.cpp
+    (the six common scenarios the legacy flow does not already cover): fps
+    and event_dispatch_ms carry threshold rows, so their values sit inside
+    the passing bands -- a pair of two current captures grades them; the
+    remaining metrics have no threshold row and are recorded only.
+    """
+    g = graded_stats_block
+    return {
+        "startup": {"metrics": {"first_present_ms": g(60.0), "submit_ms": g(8.0)}},
+        "scene_cycle": {"metrics": {"switch_ms": g(45.0), "fps": g(60.0),
+                                    "submit_ms": g(8.0)}},
+        "open_fixed": {"metrics": {"open_ms": g(120.0), "submit_ms": g(8.0)}},
+        "push_load": {"metrics": {"submit_ms": g(8.0), "updates_per_s": g(300.0),
+                                  "fps": g(60.0), "flush_rate": g(60.0),
+                                  "sram_free_kb": g(300.0)}},
+        "push_ladder": {"metrics": {"fps": g(60.0), "submit_ms": g(8.0),
+                                    "saturated_updates_per_s": g(300.0)}},
+        "mixed_load": {"metrics": {"fps": g(60.0), "submit_ms": g(8.0),
+                                   "event_dispatch_ms": g(5.0), "switch_ms": g(45.0),
+                                   "sram_free_kb": g(300.0)}},
+    }
+
+
+class CrossOnlyScenarioCoverageTests(unittest.TestCase):
+    """The shipped same-backend baselines predate the bake-off common suite.
+
+    The current carriers run startup/scene_cycle/open_fixed/push_load/
+    push_ladder/mixed_load for the LVGL-vs-GSP comparison, and cross.py is
+    their acceptance gate (it refuses a common scenario or contract metric
+    that is missing from either side). A shipped baseline paired with a
+    current capture therefore legitimately lacks them, so the coverage gate
+    must not report that pairing as dropped gates -- while every scenario the
+    baseline actually carries keeps the full symmetric coverage check.
+    """
+
+    BASELINE = pathlib.Path(__file__).resolve().parents[3] / "reports" / "baseline" \
+        / "esp32_p4x_function_ev" / "Baseline.esp32_p4x_function_ev.json"
+
+    def _shipped_baseline(self):
+        return json.loads(self.BASELINE.read_text(encoding="utf-8"))
+
+    def _current_shape(self, baseline):
+        # A current P4X capture: the shipped baseline's scenarios plus the
+        # common-suite drivers the current carrier runs after them.
+        report = json.loads(json.dumps(baseline))
+        report["scenarios"].update(current_carrier_scenarios())
+        return report
+
+    def test_shipped_baseline_pairs_with_a_current_shape_capture(self):
+        from brookesia_gui_perf.gate import check_gate
+        baseline = self._shipped_baseline()
+        current = self._current_shape(baseline)
+        # The metadata gate must accept the pair (only git_sha may differ,
+        # and here even that is identical): the false coverage gap was the
+        # only thing failing this pairing.
+        self.assertEqual(check_gate(baseline, current), [])
+        result = compare_reports(baseline, current)
+        self.assertEqual(result["coverage_gaps"], [], result["coverage_gaps"])
+        self.assertTrue(result["pass"])
+
+    def test_legacy_scenario_gated_metric_gap_still_fails(self):
+        # The exemption is scenario-level and cross-only: a gated cell dropped
+        # from a legacy scenario both sides carry is still a coverage gap.
+        baseline = self._shipped_baseline()
+        current = self._current_shape(baseline)
+        current["scenarios"]["feedback_delay"]["metrics"].pop("event_dispatch_ms")
+        result = compare_reports(baseline, current)
+        self.assertEqual(
+            result["coverage_gaps"],
+            [{"scenario": "feedback_delay", "metric": "event_dispatch_ms"}],
+        )
+        self.assertFalse(result["pass"])
+
+    def test_two_current_captures_still_grade_the_cross_only_scenarios(self):
+        # The exemption covers the coverage gate only: when both sides carry
+        # the common suite (two current captures), the grading loop still
+        # judges the gated cells against their threshold rows.
+        first = self._current_shape(self._shipped_baseline())
+        second = self._current_shape(self._shipped_baseline())
+        result = compare_reports(first, second)
+        self.assertEqual(result["coverage_gaps"], [], result["coverage_gaps"])
+        self.assertEqual(result["metrics"]["push_load"]["fps"]["optimized_grade"], "pass_a")
+        self.assertEqual(
+            result["metrics"]["mixed_load"]["event_dispatch_ms"]["optimized_grade"], "pass_a"
+        )
+        self.assertTrue(result["pass"])

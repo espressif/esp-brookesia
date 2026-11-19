@@ -27,6 +27,25 @@ RECORD_ONLY_SCENARIOS = {
     "refresh_probe_local",
     "refresh_probe_full",
 }
+# The bake-off common-suite scenarios (cross.py COMMON_SCENARIOS) that the
+# shipped same-backend baselines predate: the current carriers run
+# startup/scene_cycle/open_fixed/push_load/push_ladder/mixed_load for the
+# LVGL-vs-GSP comparison, and cross.py is their acceptance gate -- it already
+# refuses a common scenario (or contract metric) missing from either side.
+# A shipped baseline paired with a current capture therefore legitimately
+# lacks them, and the symmetric coverage walk must not report that pairing
+# as a gate the capture dropped. The scenarios the shipped baseline actually
+# carries (feedback_delay, lifecycle_leak, steady_state, the legacy flow's
+# own scenarios) are deliberately absent here: they keep the full symmetric
+# coverage check.
+CROSS_ONLY_SCENARIOS = frozenset({
+    "startup",
+    "scene_cycle",
+    "open_fixed",
+    "push_load",
+    "push_ladder",
+    "mixed_load",
+})
 
 
 def load_thresholds() -> Dict[str, Any]:
@@ -268,6 +287,15 @@ def compare_reports(
     coverage_gaps: List[Dict[str, str]] = []
     for scenario in sorted(set(base_scenarios) | set(opt_scenarios)):
         if scenario in RECORD_ONLY_SCENARIOS:
+            continue
+        if scenario in CROSS_ONLY_SCENARIOS:
+            # These are judged by the cross-runtime comparison (cross.py),
+            # which requires every common scenario on both sides; the shipped
+            # same-backend baselines predate their drivers, so a one-sided
+            # presence here is a legitimate baseline pairing, not a gate the
+            # capture dropped. Scenario-level on purpose: every scenario the
+            # shipped baseline actually carries keeps the full symmetric
+            # check this walk performs on its metrics.
             continue
         base_metrics = set(base_scenarios.get(scenario, {}).get("metrics", {}))
         opt_metrics = set(opt_scenarios.get(scenario, {}).get("metrics", {}))
