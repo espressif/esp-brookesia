@@ -81,7 +81,7 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
         (x_end < x_start || y_end < y_start)
         ? 0
         : static_cast<uint32_t>(x_end - x_start + 1) *
-          static_cast<uint32_t>(y_end - y_start + 1);
+        static_cast<uint32_t>(y_end - y_start + 1);
 
     g_wrap.flush_count.fetch_add(1, std::memory_order_relaxed);
     g_wrap.px_total.fetch_add(px, std::memory_order_relaxed);

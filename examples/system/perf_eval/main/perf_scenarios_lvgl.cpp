@@ -154,7 +154,7 @@ AppId start_bench_app(System &sys, const std::string &doc_json)
         return esp_brookesia::system::core::INVALID_APP_ID;
     }
     auto to_debug = sys.gui_trigger_screen_flow(installed.value(), "settings_content",
-                                                "settings.open.debug");
+                    "settings.open.debug");
     if (!to_debug) {
         ESP_LOGE(TAG, "flow to /debug failed: %s", to_debug.error().c_str());
     }
@@ -636,8 +636,8 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             frame_latency_arm();
             const int64_t t0 = now_ms();
             auto switched = sys.gui_trigger_screen_flow(app_id, "settings_content",
-                                                        std::string("settings.open.") +
-                                                        switch_screens[(second / kMixedSwitchEveryS) % 4]);
+                            std::string("settings.open.") +
+                            switch_screens[(second / kMixedSwitchEveryS) % 4]);
             const double submit = static_cast<double>(now_ms() - t0);
             (void)submit;
             switch_ms = poll_latency_ms(switch_misses);
@@ -686,12 +686,12 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         esp_lv_adapter_unlock();
     } else if (tap_indev != nullptr || tap_btn != nullptr) {
         ESP_LOGE(TAG, "mixed_load: adapter lock timeout at teardown; tap fixture "
-                      "(indev/button) left allocated - mixed_load is the final"
-                      " driver, so the stray indev runs only until the flow's"
-                      " own final teardown");
+                 "(indev/button) left allocated - mixed_load is the final"
+                 " driver, so the stray indev runs only until the flow's"
+                 " own final teardown");
     } else {
         ESP_LOGE(TAG, "mixed_load: adapter lock timeout at teardown (no fixture "
-                      "was allocated)");
+                 "was allocated)");
     }
     stop_bench_app(sys, app_id);
     printf("PerfEval: scenario %s end (dispatch_misses=%u switch_misses=%u)\n",
