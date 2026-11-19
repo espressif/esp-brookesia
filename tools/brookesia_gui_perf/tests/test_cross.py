@@ -182,10 +182,49 @@ class CrossReportsTests(unittest.TestCase):
         )
         entry = result["scenarios"]["push_load"]["submit_ms"]
         self.assertFalse(entry["n_ok"])
-        # The measured delta is still reported for the insufficient entry.
-        self.assertIsNotNone(entry["delta_pct"])
+        # MR contract (per-cell n >= 30 comparability): a cell whose judged
+        # stats rest on fewer than MIN_SAMPLES samples is NOT comparable — the
+        # delta is withdrawn and the reason names the side, the capture and
+        # the actual sample count. This test used to assert the delta was
+        # retained; the MR review declared that assertion wrong.
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0" in r and "n=20 < 30" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        # The short-sample values stay in the cell for diagnosis.
+        self.assertEqual(len(entry["gsp"]["values"]), 1)
+        # No advisory band annotates a not-comparable cell.
+        self.assertNotIn("advisory", entry)
         # Sibling metrics in the same scenario keep their own n_ok.
         self.assertTrue(result["scenarios"]["push_load"]["fps"]["n_ok"])
+
+    def test_cross_marks_cells_the_aggregator_left_ungraded(self):
+        # The aggregator refuses to grade a short metric and records it in the
+        # scenario's insufficient_metrics instead; the declared shortfall must
+        # reach the cross cell's reasons with the actual sample count rather
+        # than disappearing into a bare "no recorded values on this side".
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        body = gsp[0]["scenarios"]["push_load"]
+        del body["metrics"]["submit_ms"]
+        body["insufficient_metrics"] = {"submit_ms": 22}
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        entry = result["scenarios"]["push_load"]["submit_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0 declared insufficient (22 samples)" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        self.assertNotIn("advisory", entry)
+        # The healthy side's values stay in the cell for the section-5 table.
+        self.assertEqual(len(entry["lvgl"]["values"]), 1)
+        self.assertIsNone(entry["gsp"])
 
     def test_cross_rejects_a_report_placed_on_the_wrong_side(self):
         # MR contract: the same backend's report passed to both sides used to

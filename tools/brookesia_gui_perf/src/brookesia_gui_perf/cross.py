@@ -26,11 +26,15 @@ preregistered contract metrics only:
   into a cross-capture mean + CV;
 - plan section 5's noise gate is enforced per cell: a capture whose recorded
   stats carry miss sentinels (a miss is recorded as -1.0 and would otherwise be
-  aggregated as a real sample) or whose intra-distribution CV exceeds
-  stats.CV_LIMIT makes the cell not comparable — the cell stays in the output
-  with its values/means and an explicit reason list (never silently dropped),
-  and only its delta_pct is withdrawn. Cell comparability never touches
-  parity.ok, which stays a metadata-level verdict;
+  aggregated as a real sample), whose intra-distribution CV exceeds
+  stats.CV_LIMIT, or whose judged stats rest on fewer than MIN_SAMPLES samples
+  (a short-sample stats block, or a cell the aggregator refused to aggregate
+  and declared in the scenario's insufficient_metrics) makes the cell not
+  comparable — the cell stays in the output with its values/means and an
+  explicit reason list (never silently dropped), and only its delta_pct is
+  withdrawn, advisory annotation included. The short-sample case additionally
+  keeps its run-wide parity violation (n_ok); cell comparability itself never
+  touches parity.ok, which stays a metadata-level verdict;
 - the mixed_load push shapes are asymmetric by construction (GSP has no batch
   API): the LVGL side pushes in batch mode (one gui_set_binding_values call
   per tick carrying three updates) while the GSP side pushes in single mode
@@ -341,12 +345,15 @@ def cross_reports(
     nothing to that side afterwards — not to the parity metadata, not to
     the scenario coverage, not to the judged statistics.
 
-    A cell whose captures carry miss sentinels or a per-capture CV above
-    stats.CV_LIMIT is not comparable: it stays in the output with its
-    values/means intact (they feed the report's section-5 table), with
-    ``not_comparable_reasons`` naming side/capture/value, and with
-    ``delta_pct`` withdrawn to None. Comparability is cell-level only —
-    ``parity.ok`` never changes because a cell is not comparable.
+    A cell whose captures carry miss sentinels, a per-capture CV above
+    stats.CV_LIMIT, or judged stats resting on fewer than MIN_SAMPLES
+    samples (a short-sample stats block, or a cell the aggregator left
+    ungraded and declared in the scenario's insufficient_metrics) is not
+    comparable: it stays in the output with its values/means intact (they
+    feed the report's section-5 table), with ``not_comparable_reasons``
+    naming side/capture/count, and with ``delta_pct`` withdrawn to None —
+    advisory bands included. Comparability is cell-level only —
+    ``parity.ok`` never changes *because* a cell is not comparable.
     """
     violations: List[str] = []
     # Rule order follows the design: structural validity first, then parity,
@@ -459,7 +466,9 @@ def cross_reports(
                 judge = JUDGE_BY_METRIC.get(metric, "mean")
                 sides: Dict[str, Any] = {}
                 # Per-capture stats blocks keyed by side, for the cell-level
-                # comparability gates (miss sentinels / per-capture CV).
+                # comparability gates (miss sentinels / per-capture CV; the
+                # short-sample and declared-insufficient reasons are appended
+                # in the loop below).
                 captured: Dict[str, List[Any]] = {}
                 not_comparable: List[str] = []
                 n_ok = True
@@ -470,9 +479,23 @@ def cross_reports(
                         if metric in _metric_bodies(_scenario_bodies(report).get(scenario) or {})
                     )
                     for index, report in enumerate(reports):
-                        bodies = _metric_bodies(_scenario_bodies(report).get(scenario) or {})
+                        body = _scenario_bodies(report).get(scenario) or {}
+                        bodies = _metric_bodies(body)
                         stats = bodies.get(metric)
                         if not isinstance(stats, dict):
+                            declared = body.get("insufficient_metrics")
+                            if isinstance(declared, dict) and metric in declared:
+                                # The aggregator refused to grade this metric
+                                # (below the 30-sample minimum) and declared
+                                # the shortfall in the scenario's
+                                # insufficient_metrics mapping. The declaration
+                                # must reach the cell's reasons with the actual
+                                # sample count instead of vanishing into a
+                                # bare "no recorded values on this side".
+                                not_comparable.append(
+                                    f"{side} capture {index} declared insufficient "
+                                    f"({declared[metric]} samples)"
+                                )
                             if carrying > 0:
                                 # Partial-capture defect: other captures of this
                                 # side carry the metric, this one does not. A
@@ -502,6 +525,15 @@ def cross_reports(
                             violations.append(
                                 f"scenario {scenario} metric {metric} on {side}[{index}]: "
                                 f"n={count} is below the {MIN_SAMPLES}-sample minimum"
+                            )
+                            # MR contract (per-cell n >= 30 comparability): a
+                            # cell graded on short-sample stats is not
+                            # comparable — the values stay in the cell for
+                            # diagnosis, the delta and the advisory
+                            # annotation do not.
+                            not_comparable.append(
+                                f"{side} capture {index}: metric stats "
+                                f"n={count} < {MIN_SAMPLES}"
                             )
                         judged = stats.get(judge)
                         if not _usable_number(judged):
