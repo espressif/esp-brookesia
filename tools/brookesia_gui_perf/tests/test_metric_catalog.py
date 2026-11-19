@@ -18,7 +18,8 @@ class CatalogTests(unittest.TestCase):
         m = set(self._catalog()["metrics"])
         for name in (
             "first_present_ms", "switch_ms", "open_ms", "submit_ms",
-            "updates_per_s", "updates_attempted_per_s", "saturated_updates_per_s",
+            "updates_per_s", "updates_attempted_per_s",
+            "flushes_attempted_per_s", "saturated_updates_per_s",
             "saturated_valid", "scene_ack_ms",
             "shell_relaunch_ms", "bundle_session_footprint_kb",
             "gsp_session_stop_ms", "stack_hwm_gsp_render_kb",

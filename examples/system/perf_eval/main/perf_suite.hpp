@@ -120,6 +120,11 @@ inline constexpr const char *kMetricOpenMs = "open_ms";
 inline constexpr const char *kMetricSubmitMs = "submit_ms";
 inline constexpr const char *kMetricFps = "fps";
 inline constexpr const char *kMetricFlushRate = "flush_rate";
+// push_load record-only diagnostic: the per-second flush SUBMITS behind
+// flush_rate, which counts only the submits the panel accepted - attempted
+// minus accepted is the rejected share, so a failing LCD path stays visible
+// next to the accepted rate it no longer feeds.
+inline constexpr const char *kMetricFlushesAttemptedPerS = "flushes_attempted_per_s";
 inline constexpr const char *kMetricUpdatesPerS = "updates_per_s";
 // push_load record-only diagnostic: the per-second update ATTEMPTS (per tick,
 // per component) behind updates_per_s, which counts only the updates the

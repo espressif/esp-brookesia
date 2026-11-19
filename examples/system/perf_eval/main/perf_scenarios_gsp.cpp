@@ -115,6 +115,7 @@ double poll_latency_ms(uint32_t &misses)
 struct FrameWindow {
     uint64_t frames;
     uint64_t flushes;
+    uint64_t flushes_attempted;
 };
 
 // One push window's accounting (the GSP twin of the LVGL driver's
@@ -131,7 +132,8 @@ struct GspPushWindow {
 
 FrameWindow frame_window()
 {
-    return {perf_gsp_frame_count(), perf_gsp_flush_count()};
+    return {perf_gsp_frame_count(), perf_gsp_flush_count(),
+            perf_gsp_flushes_attempted()};
 }
 
 // The running bench app's GSP probe (event stamps written by on_action).
@@ -625,6 +627,8 @@ void run_gsp_push_load(System &sys, Emitter &em, MetricSet &ms)
         ms.add(kMetricUpdatesAttemptedPerS, static_cast<double>(window.attempted));
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
         ms.add(kMetricFlushRate, static_cast<double>(w1.flushes - w0.flushes));
+        ms.add(kMetricFlushesAttemptedPerS,
+               static_cast<double>(w1.flushes_attempted - w0.flushes_attempted));
         ms.add(kMetricSramFreeKb,
                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
         em.sample(kScenarioPushLoad, static_cast<int32_t>(second), ms);

@@ -11,6 +11,7 @@
     "flush_apply_ms",
     "flush_rate",
     "flush_time_ms_mean",
+    "flushes_attempted_per_s",
     "flushes_per_s",
     "fps",
     "fps_drop_pct",
