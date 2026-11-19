@@ -10,6 +10,11 @@ Both sides run the same preregistered scenarios and are graded on the
 preregistered contract metrics only:
 
 - every capture must first pass `validate_report`; failures become violations;
+- each side takes only its own runtime's captures: a report whose runtime_type
+  does not match the side it was passed to (the same LVGL capture on both
+  sides, a GSP bundle slipped into the LVGL side) is a parity violation naming
+  the side and the report's position, and it contributes nothing to that side —
+  the comparison never grades a backend against itself;
 - parity metadata (board, commit, warmup, ...) must be identical across ALL
   reports, while backend-specific fields (sdkconfig_hash, the LVGL/GSP metadata
   groups) legitimately differ and are deliberately not compared;
@@ -87,6 +92,11 @@ PARITY_METADATA_KEYS = ("board_id", "git_sha", "idf_version", "cpu_freq_mhz",
 # above does not list them, but they are still parity conditions: display
 # collapses to its width/height geometry, touch must be identical as a whole.
 NESTED_PARITY_KEYS = ("display", "touch")
+# Each side takes only its own runtime's captures: the lvgl side pairs with the
+# JSON_UI backend and the gsp side with the GSP_BUNDLE backend. A report whose
+# runtime_type names the other side must never lend its values to the side it
+# was passed to.
+SIDE_RUNTIME_TYPES: Dict[str, str] = {"lvgl": "JSON_UI", "gsp": "GSP_BUNDLE"}
 
 _MISSING = object()  # an absent parity key can never be equal to a present one
 
@@ -320,10 +330,16 @@ def cross_reports(
     zero, otherwise None (same convention as compare.improvement_pct).
 
     The advisory bands are per board family: when the caller does not pass a
-    table, the board is derived from the first GSP report's metadata.board_id
-    (parity already requires every report of both sides to carry the same
-    board_id), so library callers grade S31 captures with the S31 bands
-    without CLI wiring.
+    table, the board is derived from the first eligible GSP report's
+    metadata.board_id (parity already requires every report of both sides to
+    carry the same board_id), so library callers grade S31 captures with the
+    S31 bands without CLI wiring.
+
+    Each side takes only its own runtime's captures: a report whose
+    runtime_type does not match the side it was passed to is a parity
+    violation naming the side and the report's index, and it contributes
+    nothing to that side afterwards — not to the parity metadata, not to
+    the scenario coverage, not to the judged statistics.
 
     A cell whose captures carry miss sentinels or a per-capture CV above
     stats.CV_LIMIT is not comparable: it stays in the output with its
@@ -333,10 +349,36 @@ def cross_reports(
     ``parity.ok`` never changes because a cell is not comparable.
     """
     violations: List[str] = []
+    # Rule order follows the design: structural validity first, then parity,
+    # then the contract comparison. A report that fails validation is still
+    # analysed below (defensively), so its parity and coverage problems
+    # surface in one pass. The side check comes first of all: a report
+    # placed on the wrong side must be rejected before any of its content
+    # can lend values to a backend it never ran on.
+    eligible: Dict[str, List[Dict]] = {}
+    for side, expected, side_reports in (
+        ("lvgl", SIDE_RUNTIME_TYPES["lvgl"], lvgl_reports),
+        ("gsp", SIDE_RUNTIME_TYPES["gsp"], gsp_reports),
+    ):
+        kept: List[Dict] = []
+        for index, report in enumerate(side_reports):
+            runtime_type = report.get("runtime_type")
+            if runtime_type != expected:
+                violations.append(
+                    f"{side} report {index} has runtime_type {runtime_type}; "
+                    f"the {side} side takes {expected} captures"
+                )
+                continue
+            kept.append(report)
+        if side_reports and not kept:
+            violations.append(f"{side} side has no {expected} reports")
+        eligible[side] = kept
+    lvgl_eligible = eligible["lvgl"]
+    gsp_eligible = eligible["gsp"]
     if advisory_table is None:
         board_id = None
-        if gsp_reports and isinstance(gsp_reports[0], dict):
-            metadata = gsp_reports[0].get("metadata")
+        if gsp_eligible and isinstance(gsp_eligible[0], dict):
+            metadata = gsp_eligible[0].get("metadata")
             if isinstance(metadata, dict):
                 candidate = metadata.get("board_id")
                 if isinstance(candidate, str):
@@ -347,29 +389,28 @@ def cross_reports(
         violations.append("lvgl side has no reports")
     if not gsp_reports:
         violations.append("gsp side has no reports")
-    # Rule order follows the design: structural validity first, then parity, then
-    # the contract comparison. A report that fails validation is still analysed below
-    # (defensively), so its parity and coverage problems surface in one pass.
     for side, reports in (("lvgl", lvgl_reports), ("gsp", gsp_reports)):
         for index, report in enumerate(reports):
             for problem in validate_report(report):
                 violations.append(f"{side}[{index}]: {problem}")
     # Parity metadata must be identical across ALL reports of both sides. The
     # missing-key sentinel keeps "absent" different from "present but None".
+    # Wrong-side reports are excluded: their metadata belongs to the other
+    # backend and must not be graded against this side's pairing conditions.
     for key in PARITY_METADATA_KEYS + NESTED_PARITY_KEYS:
         values = [
             _parity_value(report.get("metadata") or {}, key)
-            for report in lvgl_reports + gsp_reports
+            for report in lvgl_eligible + gsp_eligible
         ]
         if values and any(value != values[0] for value in values[1:]):
             violations.append(f"parity metadata {key} differs across reports")
     scenarios_out: Dict[str, Any] = {}
-    if lvgl_reports and gsp_reports:
+    if lvgl_eligible and gsp_eligible:
         lvgl_union = set()
-        for report in lvgl_reports:
+        for report in lvgl_eligible:
             lvgl_union.update(_scenario_bodies(report))
         gsp_union = set()
-        for report in gsp_reports:
+        for report in gsp_eligible:
             gsp_union.update(_scenario_bodies(report))
         # Per-capture scenario presence: a scenario absent from SOME captures
         # of a side that carries it in others is a partial-capture defect (a
@@ -377,8 +418,8 @@ def cross_reports(
         # violation naming the offending capture, and the scenario drops out
         # of the comparison entirely — mixing a partial capture's samples with
         # a full capture's would compare different workloads.
-        lvgl_presence = [set(_scenario_bodies(report)) for report in lvgl_reports]
-        gsp_presence = [set(_scenario_bodies(report)) for report in gsp_reports]
+        lvgl_presence = [set(_scenario_bodies(report)) for report in lvgl_eligible]
+        gsp_presence = [set(_scenario_bodies(report)) for report in gsp_eligible]
         rejected: Set[str] = set()
         compared = []
         for scenario in COMMON_SCENARIOS:
@@ -422,7 +463,7 @@ def cross_reports(
                 captured: Dict[str, List[Any]] = {}
                 not_comparable: List[str] = []
                 n_ok = True
-                for side, reports in (("lvgl", lvgl_reports), ("gsp", gsp_reports)):
+                for side, reports in (("lvgl", lvgl_eligible), ("gsp", gsp_eligible)):
                     values: List[float] = []
                     carrying = sum(
                         1 for report in reports

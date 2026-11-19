@@ -187,6 +187,51 @@ class CrossReportsTests(unittest.TestCase):
         # Sibling metrics in the same scenario keep their own n_ok.
         self.assertTrue(result["scenarios"]["push_load"]["fps"]["n_ok"])
 
+    def test_cross_rejects_a_report_placed_on_the_wrong_side(self):
+        # MR contract: the same backend's report passed to both sides used to
+        # pass with PARITY=OK — the second side's values were relabeled and
+        # the advisory table graded them. A wrong-side report must fail parity
+        # naming the side and the report's position, and must contribute no
+        # statistics to that side.
+        report = make_side_report("JSON_UI", 0)
+        result = cross_reports([report], [report])
+        self.assertFalse(result["parity"]["ok"])
+        self.assertIn(
+            "gsp report 0 has runtime_type JSON_UI; "
+            "the gsp side takes GSP_BUNDLE captures",
+            result["parity"]["violations"],
+        )
+        self.assertIn(
+            "gsp side has no GSP_BUNDLE reports", result["parity"]["violations"]
+        )
+        # The wrong-side report lent nothing to the comparison: no cell exists.
+        self.assertEqual(result["scenarios"], {})
+
+    def test_cross_excludes_a_wrong_side_report_from_aggregation(self):
+        # A swapped pair: one GSP_BUNDLE report slipped into the lvgl side
+        # among valid captures. The offending report is excluded from the
+        # side's statistics while the valid pairing still compares.
+        lvgl = [make_side_report("JSON_UI", 0), make_side_report("GSP_BUNDLE", 1)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertIn(
+            "lvgl report 1 has runtime_type GSP_BUNDLE; "
+            "the lvgl side takes JSON_UI captures",
+            result["parity"]["violations"],
+        )
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        # Only the valid LVGL capture feeds the side summary: the GSP drift
+        # scale of capture 1 never enters the lvgl values.
+        self.assertEqual(
+            entry["lvgl"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("JSON_UI", 0)],
+        )
+        self.assertEqual(
+            entry["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 0)],
+        )
+
     def test_cross_rejects_scenario_missing_from_one_capture(self):
         lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
         gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
@@ -440,6 +485,24 @@ class CrossCliTests(unittest.TestCase):
             # Missing report file -> 2 (OSError path).
             proc = self._run_cli(["cross", "--lvgl", str(tmp / "nope.json"), "--gsp", gsp[0]])
             self.assertEqual(proc.returncode, 2, proc.stdout)
+
+    def test_cross_cli_rejects_the_same_report_on_both_sides(self):
+        # The MR comment's scenario: the same LVGL report JSON passed to both
+        # --lvgl and --gsp used to print PARITY=OK with the second side's
+        # values relabeled GSP. The CLI must exit 1 naming the side and the
+        # report's position.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            report = tmp / "lvgl_r1.json"
+            report.write_text(json.dumps(make_side_report("JSON_UI", 0)), encoding="utf-8")
+            proc = self._run_cli(["cross", "--lvgl", str(report), "--gsp", str(report)])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            self.assertIn("PARITY=FAIL", proc.stdout)
+            self.assertIn(
+                "gsp report 0 has runtime_type JSON_UI; "
+                "the gsp side takes GSP_BUNDLE captures",
+                proc.stderr,
+            )
 
     def test_cross_cli_reports_warmup_rounds_parity_mismatch(self):
         # warmup_rounds is parity metadata like git_sha: a capture processed
