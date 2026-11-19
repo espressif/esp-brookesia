@@ -285,6 +285,71 @@ class CrossReportsTests(unittest.TestCase):
             [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 0)],
         )
 
+    def test_cross_rejects_mixed_sdkconfig_hash_within_one_side(self):
+        # MR comment (sdkconfig_hash consistency within a side): two captures
+        # of one backend built from different firmware configs used to
+        # silently average into the same cell with PARITY=OK. The side's
+        # first capture is the reference; a later capture with a different
+        # hash is a parity violation naming the side and the ORIGINAL input
+        # index, and it contributes nothing to that side afterwards.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0), make_side_report("GSP_BUNDLE", 1)]
+        gsp[1]["metadata"]["sdkconfig_hash"] = "gsp-alt-defaults"
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertTrue(
+            any("gsp report 1 has sdkconfig_hash 'gsp-alt-defaults'; "
+                "gsp[0] recorded 'gsp-defaults'" in v
+                for v in result["parity"]["violations"]),
+            result["parity"]["violations"],
+        )
+        # The wrong-build capture lent nothing to the side's statistics.
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertEqual(
+            entry["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 0)],
+        )
+        # The surviving pairing still compares.
+        self.assertTrue(entry["comparable"])
+        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
+    def test_cross_tolerates_backend_specific_sdkconfig_hashes(self):
+        # The declared backend difference: LVGL and GSP are built from
+        # different sdkconfig defaults by construction, so the per-side
+        # consistency check must never turn into a cross-side parity key.
+        lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
+        for report in lvgl:
+            report["metadata"]["sdkconfig_hash"] = "lvgl-defaults"
+        for report in gsp:
+            report["metadata"]["sdkconfig_hash"] = "gsp-defaults"
+        result = cross_reports(lvgl, gsp)
+        self.assertTrue(result["parity"]["ok"], result["parity"]["violations"])
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertTrue(entry["comparable"])
+        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
+    def test_cross_rejects_mixed_sdkconfig_hash_within_the_lvgl_side(self):
+        # The same rejection pattern on the other side: the lvgl fixtures
+        # carry sdkconfig_hash None, so the second capture's explicit hash is
+        # the mismatch, and only the first capture feeds the side.
+        lvgl = [make_side_report("JSON_UI", 0), make_side_report("JSON_UI", 1)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        lvgl[1]["metadata"]["sdkconfig_hash"] = "lvgl-alt-defaults"
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertTrue(
+            any("lvgl report 1 has sdkconfig_hash 'lvgl-alt-defaults'; "
+                "lvgl[0] recorded None" in v
+                for v in result["parity"]["violations"]),
+            result["parity"]["violations"],
+        )
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertEqual(
+            entry["lvgl"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("JSON_UI", 0)],
+        )
+
     def test_diagnostics_name_the_original_input_index_after_a_wrong_side_filter(self):
         # The wrong-side filter renumbers the kept list from zero, so with
         # [wrong-backend, missing-scenario, complete] on one side the

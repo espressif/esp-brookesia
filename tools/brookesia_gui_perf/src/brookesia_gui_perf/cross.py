@@ -16,8 +16,13 @@ preregistered contract metrics only:
   the side and the report's position, and it contributes nothing to that side —
   the comparison never grades a backend against itself;
 - parity metadata (board, commit, warmup, ...) must be identical across ALL
-  reports, while backend-specific fields (sdkconfig_hash, the LVGL/GSP metadata
-  groups) legitimately differ and are deliberately not compared;
+  reports, while backend-specific fields (the LVGL/GSP metadata groups)
+  legitimately differ and are deliberately not compared; sdkconfig_hash is
+  backend-specific ACROSS the sides (the two stacks are built from different
+  sdkconfig defaults by construction) but a pairing condition WITHIN each side:
+  captures of one backend averaged into the same cell must come from the same
+  firmware build, and a side mixing hashes is a parity violation naming the
+  side and the offending capture, which contributes nothing further;
 - every preregistered common scenario must be present on both sides: absent
   from one side or from both is a violation, so the comparison never shrinks
   silently;
@@ -96,7 +101,8 @@ CONTRACT_METRICS: Dict[str, List[str]] = {  # preregistered comparison cells (de
 }
 # Metadata that must be identical across ALL reports on both sides. git_sha pins
 # the same-commit protocol; sdkconfig_hash is deliberately absent because the two
-# backends are built from different sdkconfig defaults by construction.
+# backends are built from different sdkconfig defaults by construction — it is
+# still a pairing condition WITHIN each side (_consistent_sdkconfig below).
 PARITY_METADATA_KEYS = ("board_id", "git_sha", "idf_version", "cpu_freq_mhz",
                         "stat_basis", "present_semantics", "warmup_rounds",
                         "benchmark_validity")
@@ -324,6 +330,38 @@ def load_advisory(board_id: Optional[str] = None) -> Dict[str, Any]:
     return _advisory_from_text(text, resource)
 
 
+def _consistent_sdkconfig(side: str, kept: List[Any],
+                          violations: List[str]) -> List[Any]:
+    """Keep only the captures of one side that share its firmware build.
+
+    sdkconfig_hash differs ACROSS the sides by construction (LVGL and GSP are
+    built from different sdkconfig defaults), so it is not a cross-side parity
+    key — but two captures of ONE backend averaged into the same cell must
+    come from the same build. The side's first eligible capture is the
+    reference; a later capture whose hash differs is a parity violation
+    naming the side and both ORIGINAL input positions, and it contributes
+    nothing further to the side (the wrong-side rejection tier): not to the
+    parity metadata, not to the scenario coverage, not to the judged
+    statistics.
+    """
+    if not kept:
+        return kept
+    reference_index, reference = kept[0]
+    reference_hash = (reference.get("metadata") or {}).get("sdkconfig_hash")
+    consistent: List[Any] = [kept[0]]
+    for index, report in kept[1:]:
+        sdkconfig_hash = (report.get("metadata") or {}).get("sdkconfig_hash")
+        if sdkconfig_hash != reference_hash:
+            violations.append(
+                f"{side} report {index} has sdkconfig_hash {sdkconfig_hash!r}; "
+                f"{side}[{reference_index}] recorded {reference_hash!r}; "
+                "one side's captures must share one firmware config"
+            )
+            continue
+        consistent.append((index, report))
+    return consistent
+
+
 def cross_reports(
     lvgl_reports: List[Dict],
     gsp_reports: List[Dict],
@@ -347,15 +385,16 @@ def cross_reports(
     carry the same board_id), so library callers grade S31 captures with the
     S31 bands without CLI wiring.
 
-    Each side takes only its own runtime's captures: a report whose
-    runtime_type does not match the side it was passed to is a parity
-    violation naming the side and the report's index, and it contributes
-    nothing to that side afterwards — not to the parity metadata, not to
-    the scenario coverage, not to the judged statistics. Every diagnostic
-    that names a capture (a coverage, short-sample, sentinel or CV reason)
-    keeps the report's ORIGINAL argument index: filtering a wrong-side
-    report renumbers the kept list from zero, and a renumbered diagnostic
-    would blame the wrong input file.
+    Each side takes only its own runtime's captures, and those captures must
+    share one firmware build: a report whose runtime_type does not match the
+    side it was passed to, or whose sdkconfig_hash differs from its side's
+    first capture, is a parity violation naming the side and the report's
+    ORIGINAL index, and it contributes nothing to that side afterwards —
+    not to the parity metadata, not to the scenario coverage, not to the
+    judged statistics. Every diagnostic that names a capture (a coverage,
+    short-sample, sentinel or CV reason) keeps the report's ORIGINAL
+    argument index: filtering a rejected report renumbers the kept list from
+    zero, and a renumbered diagnostic would blame the wrong input file.
 
     A cell whose captures carry miss sentinels, a per-capture CV above
     stats.CV_LIMIT, or judged stats resting on fewer than MIN_SAMPLES
@@ -371,11 +410,14 @@ def cross_reports(
     # Rule order follows the design: structural validity first, then parity,
     # then the contract comparison. A report that fails validation is still
     # analysed below (defensively), so its parity and coverage problems
-    # surface in one pass. The side check comes first of all: a report
-    # placed on the wrong side must be rejected before any of its content
-    # can lend values to a backend it never ran on.
+    # surface in one pass. The capture-rejection tiers come first of all:
+    # a report placed on the wrong side must be rejected before any of its
+    # content can lend values to a backend it never ran on, and a report of
+    # the right runtime but a different firmware build (sdkconfig_hash) is
+    # rejected for the same reason — its samples belong to a build that side
+    # never preregistered.
     # Eligible entries carry the ORIGINAL argument index beside the report:
-    # dropping a wrong-side report renumbers the kept list, and a diagnostic
+    # dropping a rejected report renumbers the kept list, and a diagnostic
     # that then names the renumbered position blames the wrong input file.
     # With nothing filtered the original index IS the argument order, so the
     # numbering a no-filter run prints never changes.
@@ -396,6 +438,11 @@ def cross_reports(
             kept.append((index, report))
         if side_reports and not kept:
             violations.append(f"{side} side has no {expected} reports")
+        # A rejected capture is a parity violation naming its ORIGINAL input
+        # index and contributes nothing further to the side — not to the
+        # parity metadata, not to the scenario coverage, not to the judged
+        # statistics.
+        kept = _consistent_sdkconfig(side, kept, violations)
         eligible[side] = kept
     lvgl_eligible = eligible["lvgl"]
     gsp_eligible = eligible["gsp"]
