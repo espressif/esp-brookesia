@@ -4,6 +4,7 @@
 
 ### Enhancements:
 
+- test(perf): cover the LVGL and GSP backends with the dual-backend performance verification harness (`tools/brookesia_gui_perf` plus the `perf_eval` carrier) on esp32p4 and esp32s31 boards, with per-generation advisory bands and cross-runtime comparability gates. The harness does not change the interface runtime.
 - feat(asset): bundles can now carry media files, and `brookesia/gui_interface/asset_source.hpp`
   lets any component read an asset through the bundle that the loaded document registered, so the
   LVGL image loader no longer opens one file per image.
