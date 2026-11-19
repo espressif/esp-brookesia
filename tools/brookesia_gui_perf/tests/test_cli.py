@@ -207,6 +207,55 @@ class CliTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("esp32_p4x_function_ev: missing optimized report", stderr.getvalue())
 
+    def test_verify_ignores_archived_baselines(self):
+        # MR contract: an archived baseline (the pre-GSP capture) lives in an
+        # archive/ subdirectory the current-baseline glob never touches. verify
+        # must judge only the current pairing (Baseline.<board>.json +
+        # Optimized.<board>.json) and stay strict about whatever the glob does
+        # find — no skip-with-freeze — so a stray archive at the top level
+        # still fails loudly instead of being waved through.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            bdir, odir = root / "baseline", root / "optimized"
+            archive = bdir / "archive"
+            bdir.mkdir(), odir.mkdir(), archive.mkdir()
+            write_report(bdir / "Baseline.a.json", 1.0)
+            write_report(odir / "Optimized.a.json", 0.85)
+            write_report(archive / "Baseline.a.pre-gsp.json", 1.0)
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                rc = main(
+                    ["verify", "--baseline-dir", str(bdir), "--optimized-dir", str(odir)]
+                )
+            # Only board "a" is judged; the archived pair asks for no
+            # Optimized counterpart of its own.
+            self.assertEqual(rc, 0)
+            self.assertIn("a: PASS", stdout.getvalue())
+            self.assertNotIn("pre-gsp", stdout.getvalue() + stderr.getvalue())
+            # The verdict still tracks the current pair's grade.
+            write_report(odir / "Optimized.a.json", 1.05)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                rc = main(
+                    ["verify", "--baseline-dir", str(bdir), "--optimized-dir", str(odir)]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("a: FAIL", stdout.getvalue())
+            # Strictness is kept for the glob itself: an archive dropped at
+            # the top level is still treated as a board id demanding its
+            # optimized report, never skipped.
+            write_report(bdir / "Baseline.b.pre-gsp.json", 1.0)
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rc = main(
+                    ["verify", "--baseline-dir", str(bdir), "--optimized-dir", str(odir)]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn(
+                "b.pre-gsp: missing optimized report", stderr.getvalue()
+            )
+
     def test_gate_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp) / "Baseline.esp32_p4x_function_ev.json"
