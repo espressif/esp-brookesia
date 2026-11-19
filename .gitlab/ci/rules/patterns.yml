@@ -816,6 +816,10 @@
   # .rules:build:examples_system_perf_eval, not through paths here. The
   # wrapper line below stays because it is this carrier's own entry point.
   - "examples/system/perf_eval/build_perf_eval.sh"
+  # The GSP build's amend dir: the S31 matrix row of the GSP build job feeds
+  # board_amend/s31_gsp_fbs3 to gen-bmgr-config -a (the RGB path's num_fbs 3
+  # budget), so these YAML files are build inputs of this carrier.
+  - "examples/system/perf_eval/board_amend/**/*"
   - "examples/system/perf_eval/components/**/*"
   - "examples/system/perf_eval/CMakeLists.txt"
   - "examples/system/perf_eval/idf_ext.py"

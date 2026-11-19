@@ -161,8 +161,19 @@ build_examples_system_perf_eval_gsp:
   timeout: 3 hour
   parallel:
     # Keep matrix values literal. GitLab shows raw variable names in matrix job names instead of expanded values.
+    # The wrapper reads TARGET/BOARD from the environment and defaults to the
+    # P4X pair, so the first row rides those defaults while the S31 row takes
+    # the wrapper's esp32_s31_korvo1 branch - the only branch that appends
+    # -a board_amend/s31_gsp_fbs3 (the RGB path's num_fbs 3 budget, compiled
+    # against sdkconfig.ci.backend_gsp_s31). The backend stays chosen by the
+    # script line below (PERF_EVAL_BACKEND=gsp), which applies to every row.
+    # Compile-only on purpose: whether the S31 hardware tests run stays with
+    # the target-test jobs' own runner tags.
     matrix:
       - IMAGE: "espressif/idf:release-v6.2"
+      - IMAGE: "espressif/idf:release-v6.2"
+        TARGET: "esp32s31"
+        BOARD: "espressif/esp32_s31_korvo1"
   script:
     - pip list | grep idf-component-manager
     - pip install --upgrade "idf-component-manager${ESP_IDF_COMPONENT_MANAGER_VERSION}"
