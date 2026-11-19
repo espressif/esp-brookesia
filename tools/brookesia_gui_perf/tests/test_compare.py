@@ -276,14 +276,17 @@ def current_carrier_scenarios():
 
     Mirrors the drivers in perf_scenarios_lvgl.cpp / perf_scenarios_gsp.cpp
     (the six common scenarios the legacy flow does not already cover): fps
-    and event_dispatch_ms carry threshold rows, so their values sit inside
-    the passing bands -- a pair of two current captures grades them; the
-    remaining metrics have no threshold row and are recorded only.
+    and event_dispatch_ms carry threshold rows, and the sustained-load
+    scenarios keep their values inside the passing bands -- a pair of two
+    current captures grades them. scene_cycle's settle window is static
+    (the panel commits 0-1 frames, so a real capture records ~1 FPS there),
+    which thresholds.json marks record-only for that scenario; the remaining
+    metrics have no threshold row and are recorded only.
     """
     g = graded_stats_block
     return {
         "startup": {"metrics": {"first_present_ms": g(60.0), "submit_ms": g(8.0)}},
-        "scene_cycle": {"metrics": {"switch_ms": g(45.0), "fps": g(60.0),
+        "scene_cycle": {"metrics": {"switch_ms": g(45.0), "fps": g(1.0),
                                     "submit_ms": g(8.0)}},
         "open_fixed": {"metrics": {"open_ms": g(120.0), "submit_ms": g(8.0)}},
         "push_load": {"metrics": {"submit_ms": g(8.0), "updates_per_s": g(300.0),
@@ -366,7 +369,8 @@ class CrossOnlyScenarioCoverageTests(unittest.TestCase):
     def test_two_current_captures_still_grade_the_cross_only_scenarios(self):
         # When both sides carry the common suite (two current captures), the
         # grading loop still judges the gated cells against their threshold
-        # rows.
+        # rows -- and the static scene_cycle settle window grades as record,
+        # not against the sustained-load fps floor.
         first = self._current_shape(self._shipped_baseline())
         second = self._current_shape(self._shipped_baseline())
         result = compare_reports(first, second)
@@ -375,4 +379,21 @@ class CrossOnlyScenarioCoverageTests(unittest.TestCase):
         self.assertEqual(
             result["metrics"]["mixed_load"]["event_dispatch_ms"]["optimized_grade"], "pass_a"
         )
+        self.assertEqual(
+            result["metrics"]["scene_cycle"]["fps"]["optimized_grade"], "record"
+        )
         self.assertTrue(result["pass"])
+
+    def test_static_scene_cycle_window_does_not_fail_the_regression_gate(self):
+        # The scene_cycle settle window is static: the panel commits 0-1
+        # frames, so a real capture records ~1 FPS there. Grading that cell
+        # against the sustained 40-FPS floor failed identical-config pairs
+        # (the static-window exemption only knew the old screen_cycle name),
+        # so two current captures carrying the real static value must pass.
+        first = self._current_shape(self._shipped_baseline())
+        second = self._current_shape(self._shipped_baseline())
+        for report in (first, second):
+            report["scenarios"]["scene_cycle"]["metrics"]["fps"] = graded_stats_block(1.0)
+        result = compare_reports(first, second)
+        self.assertEqual(result["metrics"]["scene_cycle"]["fps"]["optimized_grade"], "record")
+        self.assertTrue(result["pass"], result["coverage_gaps"])
