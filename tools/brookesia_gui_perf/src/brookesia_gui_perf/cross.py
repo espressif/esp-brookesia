@@ -220,10 +220,12 @@ def _advisory_from_text(text: str, resource: str) -> Dict[str, Any]:
 
     The advisory is a non-gating annotation, so corruption degrades to an
     empty table (with a stderr warning naming the file), never to an error —
-    the same contract as a missing resource. Entries whose ``judge`` is not
-    "mean" are dropped with a warning too: cross annotates the cross-capture
-    mean only, so a band derived from another judge (a future p95 band, say)
-    would silently annotate the wrong statistic.
+    the same contract as a missing resource. Per-entry problems drop only
+    that cell, also with a warning: entries whose ``judge`` is not "mean"
+    (cross annotates the cross-capture mean only, so a band derived from
+    another judge would silently annotate the wrong statistic), non-mapping
+    entries, and schema-malformed entries (a direction the annotator cannot
+    read, or anything but exactly one finite threshold key).
     """
     try:
         payload = json.loads(text)
@@ -244,11 +246,34 @@ def _advisory_from_text(text: str, resource: str) -> Dict[str, Any]:
         return {}
     kept: Dict[str, Any] = {}
     for cell, entry in table.items():
-        judge = entry.get("judge") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            print(
+                f"warning: advisory cell {cell} in {resource} is not a mapping; dropped",
+                file=sys.stderr,
+            )
+            continue
+        judge = entry.get("judge")
         if judge != "mean":
             print(
                 f"warning: advisory cell {cell} in {resource} judges on {judge!r}; "
                 "cross annotates the cross-capture mean only, so the band is dropped",
+                file=sys.stderr,
+            )
+            continue
+        direction = entry.get("direction")
+        threshold_keys = [k for k in ("advisory_above", "advisory_below") if k in entry]
+        value = entry.get(threshold_keys[0]) if len(threshold_keys) == 1 else None
+        schema_ok = (
+            direction in ("lower_better", "higher_better")
+            and len(threshold_keys) == 1
+            and not isinstance(value, bool)
+            and isinstance(value, (int, float))
+            and math.isfinite(value)
+        )
+        if not schema_ok:
+            print(
+                f"warning: advisory cell {cell} in {resource} is schema-malformed"
+                " (direction and exactly one finite threshold are required); dropped",
                 file=sys.stderr,
             )
             continue
@@ -313,7 +338,9 @@ def cross_reports(
         if gsp_reports and isinstance(gsp_reports[0], dict):
             metadata = gsp_reports[0].get("metadata")
             if isinstance(metadata, dict):
-                board_id = metadata.get("board_id")
+                candidate = metadata.get("board_id")
+                if isinstance(candidate, str):
+                    board_id = candidate
         advisory_table = load_advisory(board_id)
     advisory_breaches: List[str] = []
     if not lvgl_reports:

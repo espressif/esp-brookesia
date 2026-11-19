@@ -743,8 +743,9 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     // puts header_exit at 672,10 109x38 (center 726,29 — the P4 point is off
     // the 800-wide panel) and header_back at 12,7 69x45, whose rect contains
     // the shared (60,37) point (the control's own center is 46,29). So the
-    // tap lands on the ACTIVE scene whatever the switch cycle selected (the
-    // tap-target fallback rule: retarget when a full run misses every tap).
+    // tap lands on the ACTIVE scene whatever the switch cycle selected (no
+    // runtime fallback - a full-miss run means retargeting the static table
+    // manually; see the header note).
     struct SceneTapPoint {
         int16_t x;
         int16_t y;

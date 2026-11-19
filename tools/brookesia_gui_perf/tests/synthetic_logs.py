@@ -8,7 +8,7 @@ The MR carries no capture logs, so the parser and CLI tests exercise their
 robustness against deterministic copies of the shapes a genuine P4 cold
 boot emits: image-load banners, GuiIface load profiles, HeapTrace notes,
 register-dump blocks with the deliberate 0xdeadc0de crash marker, random
-debug lines, and a truncated tail - and not a single [BENCH] record.
+debug lines, and a truncated final line - and not a single [BENCH] record.
 """
 
 

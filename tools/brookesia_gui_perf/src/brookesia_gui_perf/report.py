@@ -197,7 +197,15 @@ def build_report(
             min_kept = len(kept) if min_kept is None else min(min_kept, len(kept))
         min_kept_all = len(kept) if min_kept_all is None else min(min_kept_all, len(kept))
 
-    assert min_kept_all is not None, "log contains no scenarios"
+    if min_kept_all is None:
+        # Every scenario in the capture is a diagnostic probe (refresh_probe_*):
+        # they are kept out of the shared budget by design, so there is no
+        # graded scenario to summarize. That is a capture-shaped problem the
+        # caller must see, not an internal invariant - raise instead of assert.
+        raise ValueError(
+            "log contains no graded scenarios (only refresh_probe_* diagnostic"
+            " samples)"
+        )
     if min_kept is None:
         # Every graded scenario declared a shortfall, so there is no healthy
         # scenario to summarize: the run-wide count honestly states the kept

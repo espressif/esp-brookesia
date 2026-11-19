@@ -117,6 +117,24 @@ class CompareTests(unittest.TestCase):
         gaps = result["coverage_gaps"]
         self.assertTrue(any(g["metric"] == "first_frame_ms" for g in gaps), gaps)
 
+    def test_scenario_record_only_override_one_sided_is_not_a_gap(self):
+        # fps is graded on load phases but record-only in steady_state via the
+        # row's scenario_overrides: a one-sided fps cell there is a measurement
+        # difference, not a missing gate. Reading the UNFOLDED threshold row
+        # flagged it as a gated-metric gap and failed the run.
+        base = scaled_report(1.0)
+        base["scenarios"]["steady_state"] = {
+            "metrics": {"fps": 59.0, "sram_free_kb": 300.0}
+        }
+        opt = json.loads(json.dumps(base))
+        opt["scenarios"]["steady_state"]["metrics"].pop("fps")
+        result = compare_reports(base, opt)
+        self.assertFalse(
+            any(g["scenario"] == "steady_state" for g in result["coverage_gaps"]),
+            result["coverage_gaps"],
+        )
+        self.assertTrue(result["pass"])
+
     def test_empty_optimized_is_not_a_pass(self):
         base = scaled_report(1.0)
         opt = scaled_report(1.0)

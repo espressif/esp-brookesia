@@ -515,10 +515,6 @@ class CrossCliTests(unittest.TestCase):
                              44.51)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AdvisoryTests(unittest.TestCase):
     """The GSP advisory bands annotate comparable cells without gating."""
 
@@ -606,6 +602,42 @@ class AdvisoryLoadTests(unittest.TestCase):
         self.assertIn("judges on 'p95'", stderr.getvalue())
         self.assertIn("push_load/fps", stderr.getvalue())
 
+    def test_schema_malformed_entries_degrade_to_a_warning(self):
+        # A schema-malformed entry used to escape main()'s (ValueError,
+        # OSError) handler as a KeyError (missing direction/threshold keys) or
+        # a TypeError (a string threshold compared with a float) - the
+        # annotation contract requires a degrade, never an error.
+        table = {
+            "push_load/fps": {"judge": "mean"},
+            "push_load/submit_ms": {"direction": "lower_better", "judge": "mean",
+                                    "advisory_above": "fast"},
+            "lifecycle_leak/sram_free_kb": {"judge": "mean",
+                                            "advisory_below": 1.0,
+                                            "advisory_above": 2.0},
+            "push_ladder/saturated_updates_per_s": {
+                "direction": "higher_better", "judge": "mean",
+                "advisory_below": 5000.0,
+            },
+        }
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            kept = _advisory_from_text(json.dumps({"advisory": table}), "table.json")
+        self.assertEqual(list(kept), ["push_ladder/saturated_updates_per_s"])
+        self.assertIn("schema-malformed", stderr.getvalue())
+        self.assertIn("push_load/fps", stderr.getvalue())
+
+    def test_non_mapping_entries_are_dropped_with_a_warning(self):
+        table = {
+            "push_load/fps": "oops",
+            "push_load/submit_ms": {"direction": "lower_better", "judge": "mean",
+                                    "advisory_above": 5.0},
+        }
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            kept = _advisory_from_text(json.dumps({"advisory": table}), "table.json")
+        self.assertEqual(list(kept), ["push_load/submit_ms"])
+        self.assertIn("not a mapping", stderr.getvalue())
+
 
 class AdvisoryBoardSelectionTests(unittest.TestCase):
     """load_advisory maps each board to that board's shipped band table."""
@@ -641,6 +673,18 @@ class AdvisoryBoardSelectionTests(unittest.TestCase):
         result = cross_reports(lvgl, gsp)
         cell = result["scenarios"]["push_load"]["fps"]
         self.assertEqual(cell["advisory"]["threshold"], 46.09)
+
+    def test_unhashable_board_id_falls_back_to_the_p4_table(self):
+        # A torn or corrupt metadata block can carry a non-string board_id;
+        # the selection must degrade to the P4 default, not raise an
+        # unhashable-type TypeError from the resource lookup.
+        lvgl = [make_side_report("JSON_UI")]
+        gsp = [make_side_report("GSP_BUNDLE")]
+        for report in lvgl + gsp:
+            report["metadata"]["board_id"] = {"family": "esp32"}
+        result = cross_reports(lvgl, gsp)
+        cell = result["scenarios"]["push_load"]["fps"]
+        self.assertEqual(cell["advisory"]["threshold"], 44.51)
 
 
 class AdvisorySchemaTests(unittest.TestCase):
@@ -712,3 +756,7 @@ class AdvisorySchemaTests(unittest.TestCase):
                     metric, CONTRACT_METRICS.get(scenario, []),
                     f"{where}: metric is not a contract metric of {scenario}",
                 )
+
+
+if __name__ == "__main__":
+    unittest.main()

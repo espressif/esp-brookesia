@@ -30,8 +30,9 @@ Consequences:
 - Back up the super volume before switching images if you need it later, and
   restore it by re-flashing the super image plus your saved files.
 - Reformatting requires `CONFIG_PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT=y`. Every
-  board config bundled with this example (`sdkconfig.ci.board.*` and
-  `sdkconfig.ci.backend_gsp`) sets it to `y`, and `build_perf_eval.sh` always
+  board config bundled with this example (`sdkconfig.ci.board.*`,
+  `sdkconfig.ci.backend_gsp` and `sdkconfig.ci.backend_gsp_s31`) sets it to
+  `y`, and `build_perf_eval.sh` always
   merges that file into `SDKCONFIG_DEFAULTS`, so **any firmware produced by the
   documented build formats the partition on boot**. Building without a board
   config leaves it at `n`; such a firmware refuses to start the benchmark

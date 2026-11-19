@@ -264,7 +264,7 @@ def compare_reports(
     # gap whichever side dropped it, and the same holds for a gated metric that
     # lives in a scenario only one side emitted. Iterating the baseline only
     # (or intersecting the sides) skips the optimized-only shapes and still
-    # returns pass — the exam never shrinks silently.
+    # returns pass — the gate never shrinks silently.
     coverage_gaps: List[Dict[str, str]] = []
     for scenario in sorted(set(base_scenarios) | set(opt_scenarios)):
         if scenario in RECORD_ONLY_SCENARIOS:
@@ -272,8 +272,16 @@ def compare_reports(
         base_metrics = set(base_scenarios.get(scenario, {}).get("metrics", {}))
         opt_metrics = set(opt_scenarios.get(scenario, {}).get("metrics", {}))
         for name in sorted(base_metrics | opt_metrics):
-            row = thresholds.get(name)
-            if row is None or row.get("record_only"):
+            base_row = thresholds.get(name)
+            if base_row is None:
+                continue
+            # Fold the scenario overrides before the record check: a metric
+            # that is globally graded can be record-only in a specific scenario
+            # (fps in steady_state/screen_cycle override "record": true), and a
+            # one-sided presence there is a measurement difference, not a
+            # missing gate.
+            row = scenario_row(base_row, scenario)
+            if row.get("record_only") or row.get("record"):
                 continue
             if name not in base_metrics or name not in opt_metrics:
                 coverage_gaps.append({"scenario": scenario, "metric": name})

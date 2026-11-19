@@ -127,6 +127,22 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(ladder["insufficient_metrics"]["first_frame_ms"], 27)
         self.assertEqual(report["scenarios"]["app_a_scroll"]["metrics"]["first_frame_ms"]["n"], 37)
 
+    def test_diagnostic_only_capture_raises_instead_of_asserting(self):
+        # A capture carrying only refresh_probe_* samples has no graded
+        # scenario to summarize: the builder states that as a ValueError (the
+        # CLI turns it into exit 2 with the message), not a stale assert whose
+        # "no scenarios" text is false - the scenarios exist, they are
+        # diagnostic and stay out of the shared budget by design.
+        records = make_records(30)
+        records.samples[:] = [{
+            "record": "sample",
+            "scenario": "refresh_probe_full",
+            "sample_index": 0,
+            "metrics": {"frame_us": 16000},
+        }]
+        with self.assertRaisesRegex(ValueError, "no graded scenarios"):
+            build_report(records)
+
     def test_non_numeric_passthrough(self):
         report = build_report(make_records(33))
         note = report["scenarios"]["app_a_scroll"]["metrics"]["note"]

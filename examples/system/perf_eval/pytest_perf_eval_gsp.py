@@ -23,9 +23,11 @@ Steps to run these test cases:
    The wrapper drives gen-bmgr-config itself, rebuilds the gspc bundle from
    scratch (expected on a fresh GSP build) and names the output directory
    6.2/build_esp32p4_gsp, which is what the `config` fixture below resolves.
-   The board defaults to espressif/esp32_p4x_function_ev: the GSP carrier
-   ships for that board only (sdkconfig.ci.backend_gsp carries the ci-board
-   marker), so this file has no esp32_p4_function_ev twin like the LVGL file.
+    The board defaults to espressif/esp32_p4x_function_ev: the *default* GSP
+   fragment (sdkconfig.ci.backend_gsp) is P4X-only and carries the ci-board
+   marker; the S31 Korvo1 build uses sdkconfig.ci.backend_gsp_s31 (test at
+   the bottom of this file), so there is no esp32_p4_function_ev twin like
+   the LVGL file has.
 
 ## Test
 
