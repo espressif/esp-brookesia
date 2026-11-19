@@ -354,6 +354,17 @@ void run_lvgl_scene_cycle(System &sys, Emitter &em, MetricSet &ms)
             vTaskDelay(pdMS_TO_TICKS(50));
         }
     }
+    // The document tree stays loaded until system_gui_unload (the Runtime
+    // keeps it after the screens are unmounted - unmounting releases the
+    // screen, not the document), so the driver must unload its document
+    // before returning or the temp document outlives the scenario and skews
+    // every later SRAM reading. The only earlier exit is the failed load
+    // above, where no document exists to unload.
+    if (!sys.system_gui_unload(doc_id.value())) {
+        ESP_LOGE(TAG, "scene_cycle: document unload failed; the Runtime keeps the"
+                 " loaded tree, so subsequent SRAM readings include the leaked"
+                 " document");
+    }
     printf("PerfEval: scenario %s end (samples=%d misses=%u)\n", kScenarioSceneCycle, (int)sample, (unsigned)misses); fflush(stdout);
 }
 
@@ -400,6 +411,17 @@ void run_lvgl_open_fixed(System &sys, Emitter &em, MetricSet &ms)
         ms.add(kMetricOpenMs, all_ok ? lat_sum / kOpenFixedRepeats : -1.0);
         ms.add(kMetricSubmitMs, submit_sum / kOpenFixedRepeats);
         em.sample(kScenarioOpenFixed, static_cast<int32_t>(i), ms);
+    }
+    // Same leak rule as scene_cycle: the Runtime keeps the document tree
+    // until system_gui_unload (unmounting the screen does not release it),
+    // so the driver unloads its document before returning or the temp
+    // document outlives the scenario and skews every later SRAM reading. The
+    // only earlier exit is the failed load above, where no document exists
+    // to unload.
+    if (!sys.system_gui_unload(doc_id.value())) {
+        ESP_LOGE(TAG, "open_fixed: document unload failed; the Runtime keeps the"
+                 " loaded tree, so subsequent SRAM readings include the leaked"
+                 " document");
     }
     printf("PerfEval: scenario %s end (misses=%u)\n", kScenarioOpenFixed, (unsigned)misses); fflush(stdout);
 }
