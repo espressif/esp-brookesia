@@ -1,0 +1,12 @@
+# Amend manifest for the S31 Korvo1 GSP perf_eval build (esp_board_manager
+# gen-bmgr-config -a/--amend; manifest schema version 1.0). The shared board
+# yaml stays at the LVGL budget (num_fbs: 2); this amend is applied only by
+# the GSP branch of build_perf_eval.sh, whose display-present RGB path
+# borrows 3 framebuffers - 2 makes esp_lcd_rgb_panel_get_frame_buffer reject
+# the session's 3-buffer request and the GSP session fail to start. The extra
+# 768 KiB PSRAM buffer is therefore spent on the GSP image only.
+version: "1.0"
+description: "esp32_s31_korvo1: display_lcd RGB panel to 3 framebuffers (GSP perf_eval build only)"
+
+apply:
+  - display_lcd_num_fbs3.yaml

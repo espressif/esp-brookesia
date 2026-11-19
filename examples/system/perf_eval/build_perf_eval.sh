@@ -169,8 +169,19 @@ case "$action" in
             # directory path; a bare alias makes the generator scan all 28 boards
             # and emit a selection-only Kconfig without the device menus, which
             # then strips the board device includes. Pass the resolved path.
+            # The S31 Korvo1 board carries the shared LVGL framebuffer budget
+            # (num_fbs: 2 in its board_devices.yaml); the GSP build's
+            # display-present RGB path needs 3, so this branch alone appends
+            # the -a/--amend manifest that overrides display_lcd's num_fbs to 3
+            # (esp_board_manager's amend deep-merges the fragment over the
+            # generated board config). The P4X GSP build needs no amend.
+            BMGR_AMEND_ARGS=()
+            if [ "$BOARD_ALIAS" = "esp32_s31_korvo1" ]; then
+                BMGR_AMEND_ARGS=(-a "$HERE/board_amend/s31_gsp_fbs3")
+            fi
             python "$IDF_PATH/tools/idf.py" -C "$HERE" gen-bmgr-config \
-                -b "$REPO_ROOT/hal/brookesia_hal_boards/boards/$BOARD"
+                -b "$REPO_ROOT/hal/brookesia_hal_boards/boards/$BOARD" \
+                "${BMGR_AMEND_ARGS[@]}"
             rm -f "$HERE/sdkconfig"
             rm -rf "$BUILD_DIR"
             # board_manager.defaults leads the chain: in the build_apps flow the

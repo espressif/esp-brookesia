@@ -75,7 +75,12 @@ TARGET=esp32s31 BOARD=espressif/esp32_s31_korvo1 PERF_EVAL_BACKEND=gsp ./build_p
 The GSP variant drives `gen-bmgr-config` itself (bypassing build_apps'
 `set-target`, whose sdkconfig would silently outrank the backend fragment),
 keeps `sdkconfig.ci.backend_gsp` at the end of the defaults chain, and
-isolates the build in `build_<target>_gsp`. It requires `esp-gsp-tools`
+isolates the build in `build_<target>_gsp`. On the S31 Korvo1 board it also
+passes the `board_amend/s31_gsp_fbs3` amend manifest to `gen-bmgr-config`:
+the shared board yaml stays at the LVGL framebuffer budget
+(`num_fbs: 2`), while the GSP image's display-present RGB path borrows 3, so
+the amend overrides `display_lcd`'s `num_fbs` to 3 for that build only. It
+requires `esp-gsp-tools`
 (`pip install -U esp-gsp-tools`) for the gspc bundle compiler; the
 `espressif/esp-gsp` component pins the exact gspc version and downloads on
 first use.
