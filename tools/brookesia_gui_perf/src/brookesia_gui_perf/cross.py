@@ -351,7 +351,11 @@ def cross_reports(
     runtime_type does not match the side it was passed to is a parity
     violation naming the side and the report's index, and it contributes
     nothing to that side afterwards — not to the parity metadata, not to
-    the scenario coverage, not to the judged statistics.
+    the scenario coverage, not to the judged statistics. Every diagnostic
+    that names a capture (a coverage, short-sample, sentinel or CV reason)
+    keeps the report's ORIGINAL argument index: filtering a wrong-side
+    report renumbers the kept list from zero, and a renumbered diagnostic
+    would blame the wrong input file.
 
     A cell whose captures carry miss sentinels, a per-capture CV above
     stats.CV_LIMIT, or judged stats resting on fewer than MIN_SAMPLES
@@ -370,12 +374,17 @@ def cross_reports(
     # surface in one pass. The side check comes first of all: a report
     # placed on the wrong side must be rejected before any of its content
     # can lend values to a backend it never ran on.
-    eligible: Dict[str, List[Dict]] = {}
+    # Eligible entries carry the ORIGINAL argument index beside the report:
+    # dropping a wrong-side report renumbers the kept list, and a diagnostic
+    # that then names the renumbered position blames the wrong input file.
+    # With nothing filtered the original index IS the argument order, so the
+    # numbering a no-filter run prints never changes.
+    eligible: Dict[str, List[Any]] = {}
     for side, expected, side_reports in (
         ("lvgl", SIDE_RUNTIME_TYPES["lvgl"], lvgl_reports),
         ("gsp", SIDE_RUNTIME_TYPES["gsp"], gsp_reports),
     ):
-        kept: List[Dict] = []
+        kept: List[Any] = []
         for index, report in enumerate(side_reports):
             runtime_type = report.get("runtime_type")
             if runtime_type != expected:
@@ -384,7 +393,7 @@ def cross_reports(
                     f"the {side} side takes {expected} captures"
                 )
                 continue
-            kept.append(report)
+            kept.append((index, report))
         if side_reports and not kept:
             violations.append(f"{side} side has no {expected} reports")
         eligible[side] = kept
@@ -392,12 +401,14 @@ def cross_reports(
     gsp_eligible = eligible["gsp"]
     if advisory_table is None:
         board_id = None
-        if gsp_eligible and isinstance(gsp_eligible[0], dict):
-            metadata = gsp_eligible[0].get("metadata")
-            if isinstance(metadata, dict):
-                candidate = metadata.get("board_id")
-                if isinstance(candidate, str):
-                    board_id = candidate
+        if gsp_eligible:
+            _, first = gsp_eligible[0]
+            if isinstance(first, dict):
+                metadata = first.get("metadata")
+                if isinstance(metadata, dict):
+                    candidate = metadata.get("board_id")
+                    if isinstance(candidate, str):
+                        board_id = candidate
         advisory_table = load_advisory(board_id)
     advisory_breaches: List[str] = []
     if not lvgl_reports:
@@ -415,26 +426,32 @@ def cross_reports(
     for key in PARITY_METADATA_KEYS + NESTED_PARITY_KEYS:
         values = [
             _parity_value(report.get("metadata") or {}, key)
-            for report in lvgl_eligible + gsp_eligible
+            for _, report in lvgl_eligible + gsp_eligible
         ]
         if values and any(value != values[0] for value in values[1:]):
             violations.append(f"parity metadata {key} differs across reports")
     scenarios_out: Dict[str, Any] = {}
     if lvgl_eligible and gsp_eligible:
         lvgl_union = set()
-        for report in lvgl_eligible:
+        for _, report in lvgl_eligible:
             lvgl_union.update(_scenario_bodies(report))
         gsp_union = set()
-        for report in gsp_eligible:
+        for _, report in gsp_eligible:
             gsp_union.update(_scenario_bodies(report))
         # Per-capture scenario presence: a scenario absent from SOME captures
         # of a side that carries it in others is a partial-capture defect (a
         # truncated monitor window, an aggregate regression). It is a parity
         # violation naming the offending capture, and the scenario drops out
         # of the comparison entirely — mixing a partial capture's samples with
-        # a full capture's would compare different workloads.
-        lvgl_presence = [set(_scenario_bodies(report)) for report in lvgl_eligible]
-        gsp_presence = [set(_scenario_bodies(report)) for report in gsp_eligible]
+        # a full capture's would compare different workloads. The pairs carry
+        # the original argument index so the violation blames the actual
+        # input file even when a wrong-side report was filtered out first.
+        lvgl_presence = [
+            (index, set(_scenario_bodies(report))) for index, report in lvgl_eligible
+        ]
+        gsp_presence = [
+            (index, set(_scenario_bodies(report))) for index, report in gsp_eligible
+        ]
         rejected: Set[str] = set()
         compared = []
         for scenario in COMMON_SCENARIOS:
@@ -454,12 +471,12 @@ def cross_reports(
                 continue
             partial = False
             for side, presence in (("lvgl", lvgl_presence), ("gsp", gsp_presence)):
-                if all(scenario in scenes for scenes in presence):
+                if all(scenario in scenes for _, scenes in presence):
                     continue
-                if not any(scenario in scenes for scenes in presence):
+                if not any(scenario in scenes for _, scenes in presence):
                     continue  # whole-side absence: handled by the checks above
                 partial = True
-                for index, scenes in enumerate(presence):
+                for index, scenes in presence:
                     if scenario not in scenes:
                         violations.append(
                             f"common scenario {scenario} missing from {side}[{index}]"
@@ -483,10 +500,13 @@ def cross_reports(
                 for side, reports in (("lvgl", lvgl_eligible), ("gsp", gsp_eligible)):
                     values: List[float] = []
                     carrying = sum(
-                        1 for report in reports
+                        1 for _, report in reports
                         if metric in _metric_bodies(_scenario_bodies(report).get(scenario) or {})
                     )
-                    for index, report in enumerate(reports):
+                    # (original_index, report) pairs: every diagnostic below
+                    # must name the input the caller actually passed, not the
+                    # renumbered position this side's kept list shrank to.
+                    for index, report in reports:
                         body = _scenario_bodies(report).get(scenario) or {}
                         bodies = _metric_bodies(body)
                         stats = bodies.get(metric)
@@ -574,7 +594,7 @@ def cross_reports(
                 # (older carriers) are unaffected.
                 if scenario == "push_ladder" and metric == "saturated_updates_per_s":
                     for side, reports in (("lvgl", lvgl_eligible), ("gsp", gsp_eligible)):
-                        for index, report in enumerate(reports):
+                        for index, report in reports:
                             flag = _metric_bodies(
                                 _scenario_bodies(report).get(scenario) or {}
                             ).get("saturated_valid")

@@ -285,6 +285,45 @@ class CrossReportsTests(unittest.TestCase):
             [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 0)],
         )
 
+    def test_diagnostics_name_the_original_input_index_after_a_wrong_side_filter(self):
+        # The wrong-side filter renumbers the kept list from zero, so with
+        # [wrong-backend, missing-scenario, complete] on one side the
+        # missing-scenario violation used to blame the first KEPT capture --
+        # the same input file the backend violation had already named. Every
+        # capture-level diagnostic must name the ORIGINAL argument index:
+        # the backend error is input 0, the scenario gap is input 1.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        wrong_backend = make_side_report("JSON_UI", 1)
+        missing_scenario = make_side_report("GSP_BUNDLE", 0)
+        del missing_scenario["scenarios"]["steady_state"]
+        complete = make_side_report("GSP_BUNDLE", 1)
+        result = cross_reports(lvgl, [wrong_backend, missing_scenario, complete])
+        self.assertFalse(result["parity"]["ok"])
+        self.assertEqual(
+            result["parity"]["violations"],
+            [
+                "gsp report 0 has runtime_type JSON_UI; "
+                "the gsp side takes GSP_BUNDLE captures",
+                "common scenario steady_state missing from gsp[1]",
+            ],
+        )
+        # The partial side still compares the scenarios its complete
+        # captures carry.
+        self.assertNotIn("steady_state", result["scenarios"])
+        self.assertIn("startup", result["scenarios"])
+
+    def test_capture_numbering_without_a_filter_keeps_argument_order(self):
+        # Nothing was filtered on either side: the diagnostic index is the
+        # argument order of that side's inputs, unchanged.
+        lvgl = [make_side_report("JSON_UI", i) for i in range(3)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(3)]
+        del gsp[1]["scenarios"]["steady_state"]
+        result = cross_reports(lvgl, gsp)
+        self.assertEqual(
+            result["parity"]["violations"],
+            ["common scenario steady_state missing from gsp[1]"],
+        )
+
     def test_cross_rejects_scenario_missing_from_one_capture(self):
         lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
         gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
