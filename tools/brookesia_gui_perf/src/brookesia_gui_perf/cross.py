@@ -15,6 +15,13 @@ preregistered contract metrics only:
   sides, a GSP bundle slipped into the LVGL side) is a parity violation naming
   the side and the report's position, and it contributes nothing to that side —
   the comparison never grades a backend against itself;
+- every eligible capture must also pass the spec section 1.4 benchmark
+  validity rules, the same `gate.check_validity` the paired gate runs per
+  report: an invalid capture (opt_enabled=false set identically on BOTH sides
+  is equal metadata, not valid metadata — no equality check can reject it) is
+  a parity violation naming the side, the capture and the validity reasons,
+  and it contributes nothing further, so a shared invalid config can never
+  grade a delta;
 - parity metadata (board, commit, warmup, ...) must be identical across ALL
   reports, while backend-specific fields (the LVGL/GSP metadata groups)
   legitimately differ and are deliberately not compared; sdkconfig_hash is
@@ -70,6 +77,7 @@ import statistics
 import sys
 from typing import Any, Dict, List, Optional, Set
 
+from brookesia_gui_perf.gate import check_validity
 from brookesia_gui_perf.report import validate_report
 from brookesia_gui_perf.stats import CV_LIMIT, MIN_SAMPLES
 
@@ -362,6 +370,33 @@ def _consistent_sdkconfig(side: str, kept: List[Any],
     return consistent
 
 
+def _valid_benchmarks(side: str, kept: List[Any],
+                      violations: List[str]) -> List[Any]:
+    """Keep only the captures whose benchmark config is benchmark-grade.
+
+    `gate.check_validity` is the spec section 1.4 rule set the paired gate
+    runs on each of its two reports; cross runs the same check per eligible
+    report. A capture whose config fails it (opt_enabled=false, asserts on,
+    a VERBOSE log level, ...) measured a build that was never benchmark
+    config: identical-but-invalid settings on both sides pass the
+    metadata-equality parity check by construction, so each failing capture
+    is a parity violation naming the side, the ORIGINAL input index and the
+    validity reasons, and it contributes nothing further to the side — its
+    cells never reach the statistics or the comparability verdict.
+    """
+    valid: List[Any] = []
+    for index, report in kept:
+        problems = check_validity(report.get("metadata") or {})
+        if problems:
+            violations.append(
+                f"{side} report {index} fails the benchmark validity check: "
+                + "; ".join(problems)
+            )
+            continue
+        valid.append((index, report))
+    return valid
+
+
 def cross_reports(
     lvgl_reports: List[Dict],
     gsp_reports: List[Dict],
@@ -385,16 +420,18 @@ def cross_reports(
     carry the same board_id), so library callers grade S31 captures with the
     S31 bands without CLI wiring.
 
-    Each side takes only its own runtime's captures, and those captures must
-    share one firmware build: a report whose runtime_type does not match the
-    side it was passed to, or whose sdkconfig_hash differs from its side's
-    first capture, is a parity violation naming the side and the report's
-    ORIGINAL index, and it contributes nothing to that side afterwards —
-    not to the parity metadata, not to the scenario coverage, not to the
-    judged statistics. Every diagnostic that names a capture (a coverage,
-    short-sample, sentinel or CV reason) keeps the report's ORIGINAL
-    argument index: filtering a rejected report renumbers the kept list from
-    zero, and a renumbered diagnostic would blame the wrong input file.
+    Each side takes only its own runtime's captures, built from one firmware
+    config, in a benchmark-grade configuration: a report whose runtime_type
+    does not match the side it was passed to, whose sdkconfig_hash differs
+    from its side's first capture, or whose metadata fails the spec section
+    1.4 validity rules (`gate.check_validity`) is a parity violation naming
+    the side and the report's ORIGINAL index, and it contributes nothing to
+    that side afterwards — not to the parity metadata, not to the scenario
+    coverage, not to the judged statistics. Every diagnostic that names a
+    capture (a coverage, short-sample, sentinel or CV reason) keeps the
+    report's ORIGINAL argument index: filtering a rejected report renumbers
+    the kept list from zero, and a renumbered diagnostic would blame the
+    wrong input file.
 
     A cell whose captures carry miss sentinels, a per-capture CV above
     stats.CV_LIMIT, or judged stats resting on fewer than MIN_SAMPLES
@@ -413,9 +450,9 @@ def cross_reports(
     # surface in one pass. The capture-rejection tiers come first of all:
     # a report placed on the wrong side must be rejected before any of its
     # content can lend values to a backend it never ran on, and a report of
-    # the right runtime but a different firmware build (sdkconfig_hash) is
-    # rejected for the same reason — its samples belong to a build that side
-    # never preregistered.
+    # the right runtime but a different firmware build (sdkconfig_hash) or an
+    # invalid benchmark config is rejected for the same reason — its samples
+    # belong to a build or a measurement mode the side never preregistered.
     # Eligible entries carry the ORIGINAL argument index beside the report:
     # dropping a rejected report renumbers the kept list, and a diagnostic
     # that then names the renumbered position blames the wrong input file.
@@ -443,6 +480,7 @@ def cross_reports(
         # parity metadata, not to the scenario coverage, not to the judged
         # statistics.
         kept = _consistent_sdkconfig(side, kept, violations)
+        kept = _valid_benchmarks(side, kept, violations)
         eligible[side] = kept
     lvgl_eligible = eligible["lvgl"]
     gsp_eligible = eligible["gsp"]

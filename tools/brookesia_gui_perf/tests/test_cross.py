@@ -350,6 +350,74 @@ class CrossReportsTests(unittest.TestCase):
             [(100.0 + P95_OFFSET) * side_scale("JSON_UI", 0)],
         )
 
+    def test_cross_rejects_invalid_benchmark_validity_on_both_sides(self):
+        # MR comment (benchmark_validity): setting opt_enabled=false on BOTH
+        # sides used to pass with PARITY=OK and a delta — the metadata
+        # equality parity check saw two identical (invalid) configs and
+        # nothing ever ran the spec section 1.4 rules. Each failing report is
+        # now its own parity violation naming the side, the original input
+        # index and the validity reason, and it contributes nothing.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        for report in lvgl + gsp:
+            report["metadata"]["benchmark_validity"]["opt_enabled"] = False
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertEqual(
+            result["parity"]["violations"],
+            [
+                "lvgl report 0 fails the benchmark validity check: "
+                "benchmark_validity.opt_enabled must be true",
+                "gsp report 0 fails the benchmark validity check: "
+                "benchmark_validity.opt_enabled must be true",
+            ],
+        )
+        # Both sides' only captures were rejected: no cell exists to compare,
+        # so nothing is comparable and no delta is ever computed.
+        self.assertEqual(result["scenarios"], {})
+
+    def test_cross_excludes_one_sides_invalid_report_but_keeps_the_pairing(self):
+        # Only one side carries an invalid capture: the offender is excluded
+        # (violation + no statistics) while the valid captures on both sides
+        # still compare — the other side's values stay diagnostic.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0), make_side_report("GSP_BUNDLE", 1)]
+        gsp[1]["metadata"]["benchmark_validity"]["opt_enabled"] = False
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertEqual(
+            result["parity"]["violations"],
+            [
+                "gsp report 1 fails the benchmark validity check: "
+                "benchmark_validity.opt_enabled must be true",
+            ],
+        )
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        # The invalid capture's drift never entered the gsp values; the valid
+        # capture 0 keeps feeding the side.
+        self.assertEqual(
+            entry["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 0)],
+        )
+        # The other side's values stay diagnostic and the pairing compares.
+        self.assertEqual(
+            entry["lvgl"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("JSON_UI", 0)],
+        )
+        self.assertTrue(entry["comparable"])
+        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
+    def test_valid_benchmarks_on_both_sides_still_compare(self):
+        # The mirror case: every capture passes check_validity, so the
+        # comparison runs exactly as it did before the check existed.
+        lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
+        result = cross_reports(lvgl, gsp)
+        self.assertTrue(result["parity"]["ok"], result["parity"]["violations"])
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertTrue(entry["comparable"])
+        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
     def test_diagnostics_name_the_original_input_index_after_a_wrong_side_filter(self):
         # The wrong-side filter renumbers the kept list from zero, so with
         # [wrong-backend, missing-scenario, complete] on one side the
