@@ -913,8 +913,8 @@ void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
     // Tap target: the home scene's header_exit (actionable, always visible;
     // the tap point is keyed per board from the generated scene corpora —
     // P4 1024x600: 860,13 140x48 -> center 930,37; S31 800x480: 672,10 109x38
-    // -> center 726,29). 40 taps on one static scene — the plan's decision
-    // point 2 fallback (re-target) was not needed.
+    // -> center 726,29). 40 taps on one static scene — the capture plan's
+    // retarget-fallback decision did not trigger.
 #if CONFIG_ESP_BOARD_ESP32_S31_KORVO1
     constexpr int16_t kTapX = 726;
     constexpr int16_t kTapY = 29;

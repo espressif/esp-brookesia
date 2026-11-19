@@ -14,7 +14,7 @@ preregistered contract metrics only:
   reports, while backend-specific fields (sdkconfig_hash, the LVGL/GSP metadata
   groups) legitimately differ and are deliberately not compared;
 - every preregistered common scenario must be present on both sides: absent
-  from one side or from both is a violation, so the exam never shrinks
+  from one side or from both is a violation, so the comparison never shrinks
   silently;
 - every contract metric must exist on both sides in each common scenario with
   stats n >= 30; with several captures per side the judged statistic is merged
@@ -63,7 +63,7 @@ JUDGE_BY_METRIC: Dict[str, str] = {  # latency on P95, everything else on mean (
     "first_present_ms": "p95", "switch_ms": "p95", "open_ms": "p95",
     "feedback_delay_ms": "p95",
 }   # metrics not listed here are judged on "mean"
-CONTRACT_METRICS: Dict[str, List[str]] = {  # preregistered exam (design section 6.2 table)
+CONTRACT_METRICS: Dict[str, List[str]] = {  # preregistered comparison cells (design section 6.2 table)
     "startup": ["first_present_ms", "submit_ms"],
     "scene_cycle": ["switch_ms", "fps", "submit_ms"],
     "open_fixed": ["open_ms", "submit_ms"],
@@ -307,7 +307,7 @@ def cross_reports(
     gsp_reports: List[Dict],
     advisory_table: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Compare LVGL and GSP capture reports on the preregistered bake-off exam.
+    """Compare LVGL and GSP capture reports on the preregistered bake-off comparison.
 
     Returns ``{"parity": {"ok": bool, "violations": [...]},
     "scenarios": {s: {m: {"lvgl": {...}, "gsp": {...}, "delta_pct": d,
@@ -348,7 +348,7 @@ def cross_reports(
     if not gsp_reports:
         violations.append("gsp side has no reports")
     # Rule order follows the design: structural validity first, then parity, then
-    # the contract exam. A report that fails validation is still analysed below
+    # the contract comparison. A report that fails validation is still analysed below
     # (defensively), so its parity and coverage problems surface in one pass.
     for side, reports in (("lvgl", lvgl_reports), ("gsp", gsp_reports)):
         for index, report in enumerate(reports):
@@ -385,13 +385,13 @@ def cross_reports(
             in_lvgl = scenario in lvgl_union
             in_gsp = scenario in gsp_union
             if not in_lvgl and not in_gsp:
-                # The exam preregistered this scenario: a shared capture defect
+                # The comparison preregistered this scenario: a shared capture defect
                 # (e.g. an aggregate-path regression dropping it on both
                 # backends) must shrink nothing silently either.
                 violations.append(f"common scenario {scenario} missing from both sides")
                 continue
             if in_lvgl != in_gsp:
-                # Asymmetric presence is a capture defect: the exam preregistered
+                # Asymmetric presence is a capture defect: the comparison preregistered
                 # this scenario, so one side missing it is reported, not skipped.
                 missing_side = "gsp" if in_lvgl else "lvgl"
                 violations.append(f"common scenario {scenario} missing from the {missing_side} side")
