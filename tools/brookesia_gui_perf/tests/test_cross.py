@@ -139,6 +139,20 @@ class CrossReportsTests(unittest.TestCase):
         self.assertEqual(entry["lvgl"]["cv"], 0.0)
         self.assertEqual(entry["gsp"]["cv"], 0.0)
 
+    def test_oom_events_cell_is_withdrawn(self):
+        # MR-134 #12 (oom_events 始终报告零): both carriers emit oom_events as
+        # a constant 0.0 with no backing counter - IDF exposes no readable
+        # failed-allocation count (multi_heap_info_t carries watermarks only;
+        # the failed-alloc hook is a single-slot callback) - so the steady
+        # state contract no longer lists it and the shipped advisory tables no
+        # longer band it. The emitted extra is ignored like any other extra
+        # (the module docstring's rule), never compared.
+        self.assertNotIn("oom_events", CONTRACT_METRICS["steady_state"])
+        for name in ("gsp_advisory.json", "gsp_advisory_s31.json"):
+            advisory = json.loads(importlib.resources.files(
+                "brookesia_gui_perf").joinpath(name).read_text())["advisory"]
+            self.assertNotIn("steady_state/oom_events", advisory, name)
+
     def test_cross_rejects_missing_common_scenario(self):
         lvgl = [make_side_report("JSON_UI", 0)]
         gsp = [make_side_report("GSP_BUNDLE", 0)]

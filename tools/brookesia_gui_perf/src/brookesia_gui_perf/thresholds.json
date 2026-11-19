@@ -148,6 +148,11 @@
     "judge": "mean",
     "budget": "psram"
   },
+  "oom_events": {
+    "direction": "lower_better",
+    "judge": "mean",
+    "record_only": true
+  },
   "doc_load_transient_kb": {
     "direction": "lower_better",
     "judge": "mean",

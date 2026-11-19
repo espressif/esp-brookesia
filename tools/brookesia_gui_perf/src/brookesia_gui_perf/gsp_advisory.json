@@ -133,12 +133,6 @@
       "advisory_above": 676.44,
       "basis": "max observed 541.1486 over 2 GSP captures x 1.25"
     },
-    "steady_state/oom_events": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 0.0,
-      "basis": "max observed 0.0000 over 2 GSP captures x 1.25"
-    },
     "steady_state/psram_frag_rate_pct": {
       "direction": "lower_better",
       "judge": "mean",

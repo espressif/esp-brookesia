@@ -52,8 +52,10 @@ preregistered contract metrics only:
   windows, so their delta is a declared measurement-note item (the contract's
   dispatch acceptance evidence comes from the dedicated feedback_delay
   scenario on each side);
-- extra metrics a side still emits (e.g. the LVGL legacy bytes_per_lvgl_object)
-  are ignored: they are neither compared nor reported as violations.
+- extra metrics a side still emits (e.g. the LVGL legacy
+  bytes_per_lvgl_object, and oom_events, withdrawn from the contract and
+  emitted record-only as a constant 0.0 with no backing counter) are
+  ignored: they are neither compared nor reported as violations.
 """
 
 import importlib.resources as resources
@@ -82,8 +84,14 @@ CONTRACT_METRICS: Dict[str, List[str]] = {  # preregistered comparison cells (de
     "push_ladder": ["fps", "submit_ms", "saturated_updates_per_s"],
     "mixed_load": ["fps", "submit_ms", "event_dispatch_ms", "switch_ms"],
     "feedback_delay": ["feedback_delay_ms", "event_dispatch_ms"],
+    # steady_state: oom_events is WITHDRAWN from the contract (MR-134 #12):
+    # both carriers emit it as a constant 0.0 with no backing counter - IDF
+    # exposes no readable failed-allocation count (multi_heap_info_t carries
+    # watermarks only; the failed-alloc hook is a single-slot callback,
+    # unusable as a portable count) - so the emitted extra stays in the
+    # report record-only and cross ignores it like any other extra.
     "steady_state": ["sram_free_kb", "psram_free_kb", "sram_largest_kb", "psram_largest_kb",
-                     "sram_frag_rate_pct", "psram_frag_rate_pct", "oom_events",
+                     "sram_frag_rate_pct", "psram_frag_rate_pct",
                      "stack_hwm_worker0_kb"],
 }
 # Metadata that must be identical across ALL reports on both sides. git_sha pins

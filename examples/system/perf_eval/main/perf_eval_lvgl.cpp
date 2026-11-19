@@ -2174,6 +2174,12 @@ void perf_eval_lvgl_main(void *arg)
                 metrics.add("bytes_per_lvgl_object", resident_bytes / static_cast<double>(object_count));
             }
         }
+        // oom_events is record-only and NOT COLLECTED: IDF exposes no
+        // readable failed-allocation count (multi_heap_info_t carries
+        // watermarks only; the failed-alloc hook is a single-slot callback,
+        // unusable as a portable count), so the constant 0.0 keeps the field
+        // present in the report while the cross comparison has withdrawn the
+        // cell (steady_state's CONTRACT_METRICS no longer list it).
         metrics.add("oom_events", 0.0);
         emitter.sample("steady_state", i, metrics);
         vTaskDelay(pdMS_TO_TICKS(1000));
