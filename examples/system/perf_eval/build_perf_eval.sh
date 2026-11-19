@@ -24,7 +24,8 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 
 # The P4X board is the baseline board (spec v1.8 section 1.1), and its USB-Serial-JTAG
 # console lets the [BENCH] records share the download port. The P4 EV board still
-# builds with BOARD=espressif/esp32_p4_function_ev.
+# builds on the LVGL backend with BOARD=espressif/esp32_p4_function_ev; the GSP
+# path below accepts the exact P4X board only.
 BOARD="${BOARD:-espressif/esp32_p4x_function_ev}"
 TARGET="${TARGET:-esp32p4}"
 
@@ -57,10 +58,31 @@ fi
 # the file's first-line "# ci-board:" marker instead of the file name.
 PERF_EVAL_BACKEND="${PERF_EVAL_BACKEND:-lvgl}"
 if [ "$PERF_EVAL_BACKEND" = "gsp" ]; then
-    # The GSP fragment is per board family: the S31 file carries the S31 target
-    # and its own ci-board marker (which the build_apps pre-hook reads), while
-    # the P4 file keeps the P4 silicon gates. The config name stays "gsp" for
-    # both, so build_apps' directory naming convention is unchanged.
+    # The GSP path is per exact board, not per family: the family check above
+    # only serves the LVGL path, which keeps accepting both P4 aliases. Each
+    # GSP fragment pins its board twice (the "# ci-board:" marker the
+    # build_apps pre-hook reads and CONFIG_PERF_EVAL_BOARD_ID the metadata
+    # stamps), and the build directory is shared per target (build_${TARGET}_gsp),
+    # so BOARD=espressif/esp32_p4_function_ev would pass the family check, run
+    # gen-bmgr-config for the P4 EV devices, then build the P4X-pinned fragment
+    # into the P4X directory: mislabeled metadata at best, clobbered P4X
+    # artifacts at worst. Whitelist the exact (alias,target) pairs the fragments
+    # pin, and fail before gen-bmgr-config runs or any build directory is
+    # touched.
+    case "$BOARD_ALIAS:$TARGET" in
+        esp32_p4x_function_ev:esp32p4|esp32_s31_korvo1:esp32s31) ;;
+        *)
+            echo "perf_eval: BOARD '$BOARD' is not supported on the GSP backend (PERF_EVAL_BACKEND=gsp)." >&2
+            echo "perf_eval: supported GSP boards: espressif/esp32_p4x_function_ev (TARGET=esp32p4), espressif/esp32_s31_korvo1 (TARGET=esp32s31)." >&2
+            echo "perf_eval: the P4 EV board is LVGL-only in this carrier; leave PERF_EVAL_BACKEND unset (default: lvgl) to build it." >&2
+            exit 1
+            ;;
+    esac
+    # The GSP fragment follows the validated board: the S31 file carries the
+    # S31 target and its own ci-board marker (which the build_apps pre-hook
+    # reads), while the P4 file is pinned to the P4X board. The config name
+    # stays "gsp" for both, so build_apps' directory naming convention is
+    # unchanged.
     case "$TARGET" in
         esp32s31) CONFIG_FILE="sdkconfig.ci.backend_gsp_s31" ;;
         *) CONFIG_FILE="sdkconfig.ci.backend_gsp" ;;
