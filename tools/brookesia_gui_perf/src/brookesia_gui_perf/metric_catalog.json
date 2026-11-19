@@ -44,6 +44,7 @@
     "refresh_area_ratio_pct",
     "refresh_period_ms",
     "saturated_updates_per_s",
+    "saturated_valid",
     "scene_ack_ms",
     "shell_relaunch_ms",
     "sram_frag_rate_pct",

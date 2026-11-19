@@ -554,6 +554,29 @@ def cross_reports(
                         )
                 lvgl_side = sides["lvgl"]
                 gsp_side = sides["gsp"]
+                # push_ladder's saturated throughput carries the ladder's own
+                # validity flag: the drivers emit saturated_valid beside every
+                # saturated_updates_per_s sample (1.0 when some rung held,
+                # 0.0 when the ladder fully retracted — the published value is
+                # then the withdrawn ladder's fallback diagnostic at the entry
+                # rate, not a rate the fps gate ever held). A capture whose
+                # saturated_valid judged 0 makes the cell not comparable,
+                # naming the side and the capture; the values stay in the cell
+                # for the report's section-5 table. Captures without the flag
+                # (older carriers) are unaffected.
+                if scenario == "push_ladder" and metric == "saturated_updates_per_s":
+                    for side, reports in (("lvgl", lvgl_eligible), ("gsp", gsp_eligible)):
+                        for index, report in enumerate(reports):
+                            flag = _metric_bodies(
+                                _scenario_bodies(report).get(scenario) or {}
+                            ).get("saturated_valid")
+                            if isinstance(flag, dict):
+                                judged_flag = flag.get("mean")
+                                if _usable_number(judged_flag) and judged_flag <= 0.0:
+                                    not_comparable.append(
+                                        f"{side} capture {index}: ladder fully retracted"
+                                        " (saturated_valid=0)"
+                                    )
                 # Cell comparability (plan section 5): declared per cell, never
                 # silently dropped, and never routed into parity violations —
                 # parity stays a metadata-level verdict.

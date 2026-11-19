@@ -467,6 +467,64 @@ class CrossComparabilityTests(unittest.TestCase):
             entry["not_comparable_reasons"],
         )
 
+    def test_retracted_ladder_marks_saturated_cell_not_comparable(self):
+        # MR #5: a ladder that lost its first rung used to publish the batch
+        # confirm at the entry rate as a valid saturated throughput. The
+        # drivers now emit saturated_valid beside every
+        # saturated_updates_per_s sample (0.0 when the ladder fully
+        # retracted, 1.0 when some rung held); a capture whose flag judged 0
+        # must keep its measured value for the report table but lose the
+        # delta, the advisory and the comparability.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        for report in lvgl + gsp:
+            report["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = stats_block(1.0, 1.0)
+        lvgl[0]["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = stats_block(0.0, 0.0)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["push_ladder"]["saturated_updates_per_s"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("lvgl capture 0" in r and "saturated_valid=0" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        # The measured fallback throughput stays in the cell for the table.
+        self.assertEqual(len(entry["lvgl"]["values"]), 1)
+        self.assertEqual(len(entry["gsp"]["values"]), 1)
+        # No advisory band annotates a not-comparable cell.
+        self.assertNotIn("advisory", entry)
+        # The cell-level verdict never touches parity, and sibling cells of the
+        # same scenario keep their own comparability.
+        self.assertTrue(result["parity"]["ok"], result["parity"]["violations"])
+        self.assertTrue(result["scenarios"]["push_ladder"]["fps"]["comparable"])
+        self.assertAlmostEqual(
+            result["scenarios"]["push_ladder"]["fps"]["delta_pct"], 10.0, places=6
+        )
+
+    def test_held_ladder_stays_comparable(self):
+        # The mirror case: saturated_valid judged 1 on both sides means the
+        # confirm pass ran at a rate the fps gate actually held, so the cell
+        # compares exactly as it did before the flag existed.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        for report in lvgl + gsp:
+            report["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = stats_block(1.0, 1.0)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["push_ladder"]["saturated_updates_per_s"]
+        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
+    def test_capture_without_the_validity_flag_is_unchanged(self):
+        # Older carriers predate saturated_valid: a capture without the flag
+        # must not gain a reason the device never declared.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["push_ladder"]["saturated_updates_per_s"]
+        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
 
 class CrossCliTests(unittest.TestCase):
     def _write_side(self, tmp: pathlib.Path, side: str, runtime_type: str) -> list:

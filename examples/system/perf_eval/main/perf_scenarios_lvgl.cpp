@@ -469,19 +469,31 @@ void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
     }
     // Confirmation phase at the highest held rate: 40 one-second windows of
     // achieved throughput (the same window shape as push_load, so the CV gate
-    // sees a real distribution rather than a single claim).
+    // sees a real distribution rather than a single claim). The confirm mode
+    // must be a mode that actually PASSED: batch when batch held the winning
+    // rung, single when only single held it. When no mode held any rung the
+    // ladder is fully retracted: the confirm pass still runs (batch, entry
+    // rate) so the log keeps the measured fallback throughput as a diagnostic,
+    // but saturated_valid (emitted beside every saturated_updates_per_s
+    // sample) is then 0.0 and the cross comparison must not treat the value
+    // as a saturated-throughput cell (the push_ladder contract in
+    // perf_suite.hpp defines this case).
+    const bool ladder_valid = saturated[0] >= 0 || saturated[1] >= 0;
+    const bool confirm_single_mode = saturated[1] > saturated[0];
     int32_t held = std::max(saturated[0], saturated[1]);
     if (held < 0) {
         held = static_cast<int32_t>(kLadderRates[0]);
     }
-    ESP_LOGI(TAG, "%s: saturated batch=%d single=%d; confirming at %d upd/s",
-             kScenarioPushLadder, saturated[0], saturated[1], held);
+    ESP_LOGI(TAG, "%s: saturated batch=%d single=%d; confirming at %d upd/s mode=%s valid=%d",
+             kScenarioPushLadder, saturated[0], saturated[1], held,
+             confirm_single_mode ? "single" : "batch", ladder_valid ? 1 : 0);
     for (uint32_t second = 0; second < kLadderRounds * 10; ++second) {
         const FrameWindow w0 = frame_window();
-        pushes = push_window(sys, app_id, static_cast<uint32_t>(held), false, push_tag, 1000000LL,
-                             batch, submit_sum_us);
+        pushes = push_window(sys, app_id, static_cast<uint32_t>(held), confirm_single_mode, push_tag,
+                             1000000LL, batch, submit_sum_us);
         const FrameWindow w1 = frame_window();
         ms.reset();
+        ms.add(kMetricSaturatedValid, ladder_valid ? 1.0 : 0.0);
         ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
         ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);

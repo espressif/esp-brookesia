@@ -69,10 +69,18 @@ inline constexpr uint32_t kPushSeconds = 210;
 inline constexpr uint32_t kPushRateHz = 100;
 inline constexpr uint32_t kPushBatch = 3;
 
-// push_ladder: stepped update rate, 4 rounds per step, 10 s per round. The
-// saturated_updates_per_s metric is taken from the last step whose fps still
-// held 40 before the ladder was cut (fps < 40 withdraws the step, matching
-// the legacy ladder rule).
+// push_ladder: stepped update rate, 4 rounds per step, 10 s per round. A rung
+// only counts as held when all 4 of its rounds held fps >= 40 (fps < 40
+// withdraws the step, matching the legacy ladder rule), and the
+// saturated_updates_per_s metric is confirmed at the highest held rate. When
+// NO rung held in either mode the ladder is fully retracted: the confirm pass
+// still runs (batch mode, entry rate) so the captured log keeps a measured
+// fallback throughput as a diagnostic, but that value is NOT a saturated
+// throughput — every confirm sample then carries saturated_valid=0.0 (1.0 when
+// some rung held), and the host cross comparison must not compare the
+// saturated_updates_per_s cell of such a capture. The confirm pass runs in a
+// mode that actually PASSED: batch when batch held the winning rung, single
+// when only single held it.
 inline constexpr uint32_t kLadderRates[] = {100, 250, 500, 1000, 2000};
 inline constexpr uint32_t kLadderRatesCount =
     sizeof(kLadderRates) / sizeof(kLadderRates[0]);
@@ -114,6 +122,11 @@ inline constexpr const char *kMetricFps = "fps";
 inline constexpr const char *kMetricFlushRate = "flush_rate";
 inline constexpr const char *kMetricUpdatesPerS = "updates_per_s";
 inline constexpr const char *kMetricSaturatedUpdatesPerS = "saturated_updates_per_s";
+// push_ladder record-only validity flag (see the push_ladder contract above):
+// 1.0 when some rung held, 0.0 when the ladder fully retracted — a retracted
+// ladder's saturated_updates_per_s is a withdrawn fallback diagnostic, and the
+// cross comparison must not treat it as a comparable cell.
+inline constexpr const char *kMetricSaturatedValid = "saturated_valid";
 inline constexpr const char *kMetricEventDispatchMs = "event_dispatch_ms";
 inline constexpr const char *kMetricFeedbackDelayMs = "feedback_delay_ms";
 inline constexpr const char *kMetricSramFreeKb = "sram_free_kb";
