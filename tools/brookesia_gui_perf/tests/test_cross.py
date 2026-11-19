@@ -20,6 +20,7 @@ import unittest
 from brookesia_gui_perf.cross import (
     COMMON_SCENARIOS,
     CONTRACT_METRICS,
+    MISS_SENTINEL_METRICS,
     _advisory_from_text,
     cross_reports,
     load_advisory,
@@ -634,6 +635,71 @@ class CrossComparabilityTests(unittest.TestCase):
         )
         self.assertFalse(result["scenarios"]["mixed_load"]["event_dispatch_ms"]["comparable"])
         self.assertTrue(result["parity"]["ok"])
+
+    def test_exact_sentinel_value_on_sram_leak_is_data_not_a_miss(self):
+        # MR comment (miss sentinels on signed memory deltas): sram_leak_kb
+        # is sram_base - sram_free — a lifecycle cycle that FREED 1 KiB
+        # records exactly -1.0, which the blanket <0 sentinel scan used to
+        # read as a miss. The sentinel check now applies only to the metrics
+        # whose drivers record one (MISS_SENTINEL_METRICS), so the -1.0 leak
+        # reading stays comparable data.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        gsp[0]["scenarios"]["lifecycle_leak"]["metrics"]["sram_leak_kb"] = stats_block(-1.0, -1.0)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["lifecycle_leak"]["sram_leak_kb"]
+        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertIsNotNone(entry["delta_pct"])
+        self.assertEqual(entry["gsp"]["values"], [-1.0])
+        self.assertFalse(
+            any("miss sentinels" in r for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+
+    def test_exact_sentinel_value_on_psram_leak_is_data_not_a_miss(self):
+        # The same signed-delta contract on the PSRAM side of the cell pair.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        gsp[0]["scenarios"]["lifecycle_leak"]["metrics"]["psram_leak_kb"] = stats_block(-1.0, -1.0)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["lifecycle_leak"]["psram_leak_kb"]
+        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertIsNotNone(entry["delta_pct"])
+        self.assertFalse(
+            any("miss sentinels" in r for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+
+    def test_latency_metric_judged_sentinel_is_still_flagged(self):
+        # The restriction must not weaken the original gate: switch_ms is a
+        # latency metric whose drivers record -1.0 when the paint never
+        # landed, so a judged -1.0 still marks the cell not comparable.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        gsp[0]["scenarios"]["scene_cycle"]["metrics"]["switch_ms"] = stats_block(8.52, -1.0)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["scene_cycle"]["switch_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0" in r and "miss sentinels" in r and "p95=-1.0" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        # The means stay for the section-5 table even though the delta is gone.
+        self.assertEqual(entry["gsp"]["values"], [-1.0])
+        self.assertTrue(result["parity"]["ok"])
+
+    def test_miss_sentinel_allowlist_covers_the_drivers_not_a_name_pattern(self):
+        # The allowlist is the driver contract, not a name pattern: the four
+        # signed memory deltas must be absent from it and the contract
+        # latency metrics present, so a future metric taught to record
+        # misses has to be added explicitly rather than inherit a suffix.
+        for metric in ("sram_leak_kb", "psram_leak_kb", "sram_peak_kb", "psram_peak_kb"):
+            self.assertNotIn(metric, MISS_SENTINEL_METRICS, metric)
+        for metric in ("first_present_ms", "submit_ms", "switch_ms", "open_ms",
+                       "event_dispatch_ms", "feedback_delay_ms", "scene_ack_ms"):
+            self.assertIn(metric, MISS_SENTINEL_METRICS, metric)
 
     def test_missing_side_cell_is_not_comparable(self):
         # A metric present on one side only already violates parity; the cell

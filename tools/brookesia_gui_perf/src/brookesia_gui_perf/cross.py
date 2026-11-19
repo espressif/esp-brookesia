@@ -37,8 +37,11 @@ preregistered contract metrics only:
   stats n >= 30; with several captures per side the judged statistic is merged
   into a cross-capture mean + CV;
 - plan section 5's noise gate is enforced per cell: a capture whose recorded
-  stats carry miss sentinels (a miss is recorded as -1.0 and would otherwise be
-  aggregated as a real sample), whose intra-distribution CV exceeds
+  stats carry miss sentinels on a metric whose driver records them (the
+  latency metrics of MISS_SENTINEL_METRICS — a miss is -1.0 and would
+  otherwise be aggregated as a real sample; the signed memory deltas never
+  record one, so their legitimate -1.0 readings stay data), whose
+  intra-distribution CV exceeds
   stats.CV_LIMIT, or whose judged stats rest on fewer than MIN_SAMPLES samples
   (a short-sample stats block, or a cell the aggregator refused to aggregate
   and declared in the scenario's insufficient_metrics) makes the cell not
@@ -181,11 +184,27 @@ def _metric_bodies(scenario_body: Dict[str, Any]) -> Dict[str, Any]:
 _LADDER_KEYS = ("p50", "p75", "p95", "p99")
 
 
-# Memory-delta metrics are deltas against a scenario-start baseline and
-# legitimately go negative (a heap that shrinks over the scenario records a
-# negative leak). For them only the exact -1.0 miss sentinel the drivers
-# record is a corruption marker; any other negative value is data.
-_NEGATIVE_LEGAL_SUFFIX = "_leak_kb"
+# The metrics whose carrier drivers record a miss as exactly -1.0 — the
+# allowlist the sentinel scan keys off, not a name pattern. Evidence:
+# perf_scenarios_lvgl.cpp / perf_scenarios_gsp.cpp emit -1.0 for
+# first_present_ms, submit_ms, switch_ms, open_ms, scene_ack_ms,
+# event_dispatch_ms, feedback_delay_ms (GSP side), gsp_session_stop_ms and
+# the tap_* extras whenever the window a latency metric times never observed
+# its event; perf_eval_lvgl.cpp does the same for mount_ms /
+# mount_all_screens_ms. Memory-delta metrics never record a miss:
+# sram_leak_kb is sram_base - sram_free (perf_scenarios_gsp.cpp) /
+# sram_after_first - sram_after_last (perf_eval_lvgl.cpp) — a signed delta
+# that legitimately lands on exactly -1.0 when the scenario freed 1 KiB —
+# and the peaks are totals minus the window's min-free. For those ANY
+# negative value is data, so no sentinel scan applies to a metric outside
+# this set; a future metric taught to record misses must be added here
+# explicitly instead of inheriting a suffix.
+MISS_SENTINEL_METRICS = frozenset({
+    "first_present_ms", "submit_ms", "switch_ms", "open_ms", "scene_ack_ms",
+    "event_dispatch_ms", "feedback_delay_ms", "gsp_session_stop_ms",
+    "tap_px_delta", "tap_flush_delta", "tap_render_busy_ms",
+    "mount_ms", "mount_all_screens_ms",
+})
 
 
 def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
@@ -195,12 +214,14 @@ def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
     Two gates, both plan section 5 semantics ("CV>5% 的指标进不可比清单并明示，
     不静默丢弃" — a not-comparable cell is declared, never dropped):
 
-    - miss sentinels: the drivers record a miss as -1.0, so a recorded value
+    - miss sentinels: the drivers record a miss as -1.0, but only on the
+      metrics listed in MISS_SENTINEL_METRICS. For those a recorded value
       below 0.0 in the judged stat or the percentile ladder means misses were
       aggregated as real samples and every stat of the block is poisoned.
-      Memory-delta metrics (``*_leak_kb``) are exempt from the below-0 scan —
-      their deltas legitimately go negative — and are only flagged on the
-      exact sentinel value;
+      A metric outside the set never records one — the memory deltas
+      (sram_leak_kb & co.) are signed and legitimately go negative, and a
+      -1.0 among them is a heap that freed 1 KiB — so no sentinel scan
+      applies to it at all;
     - intra-distribution CV: the per-capture ``cv`` the aggregate computed (the
       same ``stats["cv"]`` path compare.cv_ok gates), NOT the cross-capture CV
       cross reports in the side summary. A cv that is not a usable finite
@@ -210,27 +231,20 @@ def _comparability_problems(side: str, index: int, stats: Dict[str, Any],
     the reason names the offending recorded values instead.
     """
     problems: List[str] = []
-    scanned = list(_LADDER_KEYS)
-    if judge not in scanned:
-        scanned.append(judge)
-    negative_legal = metric.endswith(_NEGATIVE_LEGAL_SUFFIX)
-    if negative_legal:
-        negative = [
-            f"{key}={stats[key]}"
-            for key in scanned
-            if _usable_number(stats.get(key)) and stats[key] == -1.0
-        ]
-    else:
+    if metric in MISS_SENTINEL_METRICS:
+        scanned = list(_LADDER_KEYS)
+        if judge not in scanned:
+            scanned.append(judge)
         negative = [
             f"{key}={stats[key]}"
             for key in scanned
             if _usable_number(stats.get(key)) and stats[key] < 0.0
         ]
-    if negative:
-        problems.append(
-            f"{side} capture {index}: miss sentinels (<0 recorded values): "
-            + ", ".join(negative)
-        )
+        if negative:
+            problems.append(
+                f"{side} capture {index}: miss sentinels (<0 recorded values): "
+                + ", ".join(negative)
+            )
     cv = stats.get("cv")
     if isinstance(cv, bool) or not isinstance(cv, (int, float)) or not math.isfinite(cv):
         problems.append(f"{side} capture {index}: cv {cv!r} is not a usable finite number")
@@ -433,7 +447,8 @@ def cross_reports(
     the kept list from zero, and a renumbered diagnostic would blame the
     wrong input file.
 
-    A cell whose captures carry miss sentinels, a per-capture CV above
+    A cell whose captures carry miss sentinels on a metric that records them
+    (MISS_SENTINEL_METRICS), a per-capture CV above
     stats.CV_LIMIT, or judged stats resting on fewer than MIN_SAMPLES
     samples (a short-sample stats block, or a cell the aggregator left
     ungraded and declared in the scenario's insufficient_metrics) is not
