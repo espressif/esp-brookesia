@@ -271,6 +271,13 @@
       changes: !reference [.patterns-build_system]
     - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-examples_system_perf_eval]
+    # The settings app feeds both backends of this carrier: its gsp/ scenes are
+    # the GSP bundle's inputs (main/CMakeLists.txt), and the LVGL corpus's
+    # littlefs/apps/brookesia.general.settings tree mirrors its package
+    # content. The component pattern covers all of that, including
+    # app/brookesia_app_settings/gsp/**.
+    - if: !reference [.patterns-if-dev-push, if]
+      changes: !reference [.patterns-component_brookesia_app_settings]
     - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-component_brookesia_gui_interface]
     - if: !reference [.patterns-if-dev-push, if]
@@ -295,6 +302,9 @@
       changes: !reference [.patterns-component_brookesia_service_manager]
     - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-component_brookesia_service_storage]
+    # system_core also supplies the GSP build's shell scenes
+    # (gsp/super_launcher|keyboard|dialog_*.json), which its pattern's
+    # system/brookesia_system_core/gsp/** entry already covers.
     - if: !reference [.patterns-if-dev-push, if]
       changes: !reference [.patterns-component_brookesia_system_core]
 

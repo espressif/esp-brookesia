@@ -806,8 +806,15 @@
   - "examples/system/perf_eval/main/**/*"
   - "examples/system/perf_eval/littlefs/**/*"
   - "examples/system/perf_eval/res/**/*"
-  # GSP backend: the vendored bundle scenes and the build wrapper its CI job runs.
-  - "examples/system/perf_eval/gsp/**/*"
+  # GSP backend: this example vendors no gsp/ directory of its own. The bundle
+  # compiles the settings app's scenes (app/brookesia_app_settings/gsp, named
+  # in main/CMakeLists.txt) and the system-core shell scenes
+  # (system/brookesia_system_core/gsp) straight out of those components, so
+  # their files reach these jobs through the
+  # .patterns-component_brookesia_app_settings and
+  # .patterns-component_brookesia_system_core references in
+  # .rules:build:examples_system_perf_eval, not through paths here. The
+  # wrapper line below stays because it is this carrier's own entry point.
   - "examples/system/perf_eval/build_perf_eval.sh"
   - "examples/system/perf_eval/components/**/*"
   - "examples/system/perf_eval/CMakeLists.txt"
