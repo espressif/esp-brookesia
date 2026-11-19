@@ -118,6 +118,18 @@ struct FrameWindow {
     uint64_t flushes;
 };
 
+// One push window's accounting: ticks are the enqueue rounds made (the
+// submit-time average divides by them), attempted counts the component
+// updates those rounds tried to write (ticks x kPushBatch here) and accepted
+// counts the ones the gui binding calls actually took (a failed call accepts
+// nothing). The update-rate metrics are computed from accepted so a rejected
+// update never inflates the throughput.
+struct PushWindow {
+    uint32_t ticks;
+    uint32_t attempted;
+    uint32_t accepted;
+};
+
 FrameWindow frame_window()
 {
     return {frame_probe_frame_count(), frame_probe_flush_count()};
@@ -187,29 +199,51 @@ void make_push_batch(std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
 }
 
 // Drives the pushes of one window at the given rate, accumulating the enqueue
-// wall time and the push count. Returns the pushes actually made.
-uint32_t push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_mode,
-                     uint32_t &push_tag, int64_t window_us,
-                     std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
-                     double &submit_sum_us)
+// wall time and the accepted/attempted accounting. Single mode reports
+// acceptance per component (one gui_set_binding_value call each); batch mode
+// reports it per call - the API returns one status for the whole vector, so a
+// successful batch call credits all kPushBatch updates and a failed one
+// credits none (component-level acceptance is not distinguishable through
+// the batch call). A first failure is logged once per run so a persistently
+// failing binding cannot spam the log at the push rate; the accepted count
+// still shows the effect in every window.
+PushWindow push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_mode,
+                       uint32_t &push_tag, int64_t window_us,
+                       std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
+                       double &submit_sum_us)
 {
+    static bool push_failure_logged = false;
+    auto count_failure = [&]() {
+        if (!push_failure_logged) {
+            push_failure_logged = true;
+            ESP_LOGW(TAG, "push binding update failed (further failures not logged)");
+        }
+    };
     const int64_t period_us = 1000000LL / rate_hz;
     const int64_t window_end = esp_timer_get_time() + window_us;
     int64_t deadline = esp_timer_get_time();
-    uint32_t pushes = 0;
+    uint32_t ticks = 0;
+    uint32_t accepted = 0;
     submit_sum_us = 0.0;
     while (esp_timer_get_time() < window_end) {
         make_push_batch(batch, push_tag++);
         const int64_t t0 = esp_timer_get_time();
         if (single_mode) {
             for (const auto &one : batch) {
-                (void)sys.gui_set_binding_value(app_id, one.absolute_path, one.key, one.value);
+                if (sys.gui_set_binding_value(app_id, one.absolute_path, one.key,
+                                              one.value).has_value()) {
+                    ++accepted;
+                } else {
+                    count_failure();
+                }
             }
+        } else if (sys.gui_set_binding_values(app_id, batch).has_value()) {
+            accepted += kPushBatch;
         } else {
-            (void)sys.gui_set_binding_values(app_id, batch);
+            count_failure();
         }
         submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
-        ++pushes;
+        ++ticks;
         deadline += period_us;
         const int64_t now_us = esp_timer_get_time();
         if (deadline > now_us) {
@@ -218,7 +252,7 @@ uint32_t push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_mo
             deadline = now_us;
         }
     }
-    return pushes;
+    return {ticks, ticks * kPushBatch, accepted};
 }
 
 } // namespace
@@ -387,17 +421,21 @@ void run_lvgl_push_load(System &sys, Emitter &em, MetricSet &ms)
     batch.reserve(kPushBatch);
     uint32_t push_tag = kPushTagBase;
     double submit_sum_us = 0.0;
-    uint32_t pushes = 0;
     // Warmup: three seconds of pushes that emit nothing.
     (void)push_window(sys, app_id, kPushRateHz, false, push_tag, 3000000LL, batch, submit_sum_us);
     for (uint32_t second = 0; second < kPushSeconds; ++second) {
         const FrameWindow w0 = frame_window();
-        pushes = push_window(sys, app_id, kPushRateHz, false, push_tag, 1000000LL, batch,
-                             submit_sum_us);
+        const PushWindow window = push_window(sys, app_id, kPushRateHz, false, push_tag, 1000000LL,
+                                              batch, submit_sum_us);
         const FrameWindow w1 = frame_window();
         ms.reset();
-        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
-        ms.add(kMetricUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
+        // Throughput counts only accepted updates: a binding call that was
+        // rejected never lands on the screen, so it must not count as
+        // delivered work (the attempted rate rides along as a record-only
+        // diagnostic so the gap stays visible).
+        ms.add(kMetricUpdatesPerS, static_cast<double>(window.accepted));
+        ms.add(kMetricUpdatesAttemptedPerS, static_cast<double>(window.attempted));
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
         ms.add(kMetricFlushRate, static_cast<double>(w1.flushes - w0.flushes));
         ms.add(kMetricSramFreeKb,
@@ -432,7 +470,6 @@ void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
     batch.reserve(kPushBatch);
     uint32_t push_tag = kPushTagBase + 100000;
     double submit_sum_us = 0.0;
-    uint32_t pushes = 0;
     int32_t saturated[2] = {-1, -1};
     int32_t sample = 0;
     // Warmup: one batch round at the entry rate.
@@ -446,15 +483,15 @@ void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
             ESP_LOGI(TAG, "%s: mode=%s rate=%u", kScenarioPushLadder, mode_name, rate);
             for (uint32_t round = 0; round < kLadderRounds; ++round) {
                 const FrameWindow w0 = frame_window();
-                pushes = push_window(sys, app_id, rate, mode == 1, push_tag,
-                                     kLadderRoundSeconds * 1000000LL, batch, submit_sum_us);
-                (void)pushes;
+                const PushWindow window = push_window(sys, app_id, rate, mode == 1, push_tag,
+                                                      kLadderRoundSeconds * 1000000LL, batch,
+                                                      submit_sum_us);
                 const FrameWindow w1 = frame_window();
                 const double fps = static_cast<double>(w1.frames - w0.frames) / kLadderRoundSeconds;
                 ms.reset();
                 ms.add(kMetricFps, fps);
                 ms.add(kMetricSubmitMs,
-                       pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+                       window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
                 em.sample(kScenarioPushLadder, sample++, ms);
                 if (fps < 40.0) {
                     rung_ok = false;
@@ -489,14 +526,17 @@ void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
              confirm_single_mode ? "single" : "batch", ladder_valid ? 1 : 0);
     for (uint32_t second = 0; second < kLadderRounds * 10; ++second) {
         const FrameWindow w0 = frame_window();
-        pushes = push_window(sys, app_id, static_cast<uint32_t>(held), confirm_single_mode, push_tag,
-                             1000000LL, batch, submit_sum_us);
+        const PushWindow window = push_window(sys, app_id, static_cast<uint32_t>(held),
+                                              confirm_single_mode, push_tag,
+                                              1000000LL, batch, submit_sum_us);
         const FrameWindow w1 = frame_window();
         ms.reset();
         ms.add(kMetricSaturatedValid, ladder_valid ? 1.0 : 0.0);
-        ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        // Saturated throughput counts only the updates the binding call
+        // accepted, the same rule as push_load's updates_per_s.
+        ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(window.accepted));
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
-        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
         em.sample(kScenarioPushLadder, sample++, ms);
     }
     stop_bench_app(sys, app_id);
@@ -624,7 +664,6 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     const char *switch_screens[4] = {"debug", "display", "sound", "more"};
     uint32_t push_tag = kPushTagBase + 500000;
     double submit_sum_us = 0.0;
-    uint32_t pushes = 0;
     uint32_t dispatch_misses = 0;
     uint32_t switch_misses = 0;
     // Warmup: three seconds of pushes plus one tap and one switch, no samples.
@@ -658,12 +697,12 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             }
         }
         const FrameWindow w0 = frame_window();
-        pushes = push_window(sys, app_id, kMixedPushHz, false, push_tag, 1000000LL, batch,
-                             submit_sum_us);
+        const PushWindow window = push_window(sys, app_id, kMixedPushHz, false, push_tag, 1000000LL,
+                                              batch, submit_sum_us);
         const FrameWindow w1 = frame_window();
         ms.reset();
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
-        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
             ms.add(kMetricSwitchMs, switch_ms);

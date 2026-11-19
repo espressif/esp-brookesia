@@ -65,6 +65,7 @@
     "tap_px_delta",
     "tap_render_busy_ms",
     "ticks",
+    "updates_attempted_per_s",
     "updates_per_s"
   ]
 }

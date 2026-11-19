@@ -121,6 +121,11 @@ inline constexpr const char *kMetricSubmitMs = "submit_ms";
 inline constexpr const char *kMetricFps = "fps";
 inline constexpr const char *kMetricFlushRate = "flush_rate";
 inline constexpr const char *kMetricUpdatesPerS = "updates_per_s";
+// push_load record-only diagnostic: the per-second update ATTEMPTS (per tick,
+// per component) behind updates_per_s, which counts only the updates the
+// backend call actually accepted - attempted minus accepted is the rejected
+// share, and only accepted counts as delivered throughput.
+inline constexpr const char *kMetricUpdatesAttemptedPerS = "updates_attempted_per_s";
 inline constexpr const char *kMetricSaturatedUpdatesPerS = "saturated_updates_per_s";
 // push_ladder record-only validity flag (see the push_ladder contract above):
 // 1.0 when some rung held, 0.0 when the ladder fully retracted — a retracted

@@ -117,6 +117,18 @@ struct FrameWindow {
     uint64_t flushes;
 };
 
+// One push window's accounting (the GSP twin of the LVGL driver's
+// PushWindow): ticks are the enqueue rounds made (the submit-time average
+// divides by them), attempted counts the component updates those rounds
+// tried to write (ticks x components_per_tick) and accepted counts the ones
+// whose set_text returned success. The update-rate metrics are computed from
+// accepted so a rejected set_text never inflates the throughput.
+struct GspPushWindow {
+    uint32_t ticks;
+    uint32_t attempted;
+    uint32_t accepted;
+};
+
 FrameWindow frame_window()
 {
     return {perf_gsp_frame_count(), perf_gsp_flush_count()};
@@ -171,27 +183,35 @@ void stop_bench_app(System &sys, AppId app_id)
 }
 
 // Drives the set_text pushes of one window at the given rate, accumulating
-// the enqueue wall time. Returns the pushes actually made. Each push tick
-// writes exactly components_per_tick components read from keys[0..
-// components_per_tick - 1]: batch mode writes them in one pass, single mode
-// writes each component as its own esp_gsp call (the same contrast the LVGL
-// ladder makes). The caller owns the count: push_load/push_ladder pass the
-// full three-key kPushKeys array (the kPushBatch default), mixed_load passes
-// 1 because the active scene's title is its only mounted push component —
-// passing a larger count there would read keys past the caller's one-element
-// array.
-uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t *keys,
-                         uint32_t rate_hz, bool single_mode, uint32_t &push_tag,
-                         int64_t window_us, double &submit_sum_us,
-                         uint32_t components_per_tick = kPushBatch)
+// the enqueue wall time and the accepted/attempted accounting. Returns the
+// push accounting: ticks are the enqueue rounds made, attempted the component
+// updates those rounds tried, accepted the component updates whose set_text
+// returned success. Each push tick writes exactly components_per_tick
+// components read from keys[0..components_per_tick - 1]: batch mode writes
+// them in one pass, single mode writes each component as its own esp_gsp call
+// (the same contrast the LVGL ladder makes). The caller owns the count:
+// push_load/push_ladder pass the full three-key kPushKeys array (the
+// kPushBatch default), mixed_load passes 1 because the active scene's title
+// is its only mounted push component — passing a larger count there would
+// read keys past the caller's one-element array.
+GspPushWindow gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t *keys,
+                              uint32_t rate_hz, bool single_mode, uint32_t &push_tag,
+                              int64_t window_us, double &submit_sum_us,
+                              uint32_t components_per_tick = kPushBatch)
 {
     // set_text failures are surfaced once: a persistently failing key would
     // otherwise spam the log at the push rate, so only the first failure over
-    // the whole run is logged (the submit/miss metrics still show the effect).
+    // the whole run is logged (the accepted/attempted split still shows the
+    // effect in every window).
     static bool set_text_failure_logged = false;
+    uint32_t accepted = 0;
     auto push_text = [&](gsp_component_key_t key, const char *text) {
         auto pushed = surface.set_text(key, text);
-        if (!pushed.has_value() && !set_text_failure_logged) {
+        if (pushed.has_value()) {
+            ++accepted;
+            return;
+        }
+        if (!set_text_failure_logged) {
             set_text_failure_logged = true;
             ESP_LOGW(TAG, "push set_text failed on key %lu: %s (further failures not logged)",
                      static_cast<unsigned long>(key), pushed.error().c_str());
@@ -204,7 +224,7 @@ uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t 
     // inside the window roughly every second so only a genuine wedge (a
     // blocking set_text) can trip it.
     int64_t next_wdt_reset = esp_timer_get_time() + 1000000LL;
-    uint32_t pushes = 0;
+    uint32_t ticks = 0;
     submit_sum_us = 0.0;
     while (esp_timer_get_time() < window_end) {
         const int64_t t0 = esp_timer_get_time();
@@ -224,7 +244,7 @@ uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t 
             ++push_tag;
         }
         submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
-        ++pushes;
+        ++ticks;
         deadline += period_us;
         const int64_t now_us = esp_timer_get_time();
         if (esp_timer_get_time() >= next_wdt_reset) {
@@ -238,7 +258,7 @@ uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t 
         }
     }
     esp_task_wdt_reset();
-    return pushes;
+    return {ticks, ticks * components_per_tick, accepted};
 }
 
 
@@ -587,18 +607,22 @@ void run_gsp_push_load(System &sys, Emitter &em, MetricSet &ms)
     };
     uint32_t push_tag = kPushTagBase;
     double submit_sum_us = 0.0;
-    uint32_t pushes = 0;
     // Warmup: three seconds of pushes that emit nothing.
     (void)gsp_push_window(surface, kPushKeys, kPushRateHz, false, push_tag, 3000000LL,
                           submit_sum_us);
     for (uint32_t second = 0; second < kPushSeconds; ++second) {
         const FrameWindow w0 = frame_window();
-        pushes = gsp_push_window(surface, kPushKeys, kPushRateHz, false, push_tag, 1000000LL,
-                                 submit_sum_us);
+        const GspPushWindow window = gsp_push_window(surface, kPushKeys, kPushRateHz, false,
+                                     push_tag, 1000000LL, submit_sum_us);
         const FrameWindow w1 = frame_window();
         ms.reset();
-        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
-        ms.add(kMetricUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
+        // Throughput counts only accepted set_text calls: an update the
+        // surface rejected never reaches the render queue, so it must not
+        // count as delivered work (the attempted rate rides along as a
+        // record-only diagnostic so the gap stays visible).
+        ms.add(kMetricUpdatesPerS, static_cast<double>(window.accepted));
+        ms.add(kMetricUpdatesAttemptedPerS, static_cast<double>(window.attempted));
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
         ms.add(kMetricFlushRate, static_cast<double>(w1.flushes - w0.flushes));
         ms.add(kMetricSramFreeKb,
@@ -642,7 +666,6 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
     int32_t saturated[2] = {-1, -1};
     int32_t sample = 0;
     double submit_sum_us = 0.0;
-    uint32_t pushes = 0;
     // Warmup: one batch round at the entry rate.
     (void)gsp_push_window(surface, kPushKeys, kLadderRates[0], false, push_tag,
                           kLadderRoundSeconds * 1000000LL, submit_sum_us);
@@ -654,13 +677,16 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
             ESP_LOGI(TAG, "%s: mode=%s rate=%u", kScenarioPushLadder, mode_name, rate);
             for (uint32_t round = 0; round < kLadderRounds; ++round) {
                 const FrameWindow w0 = frame_window();
-                pushes = gsp_push_window(surface, kPushKeys, rate, mode == 1, push_tag,
-                                         kLadderRoundSeconds * 1000000LL, submit_sum_us);
+                const GspPushWindow window = gsp_push_window(surface, kPushKeys, rate, mode == 1,
+                                             push_tag,
+                                             kLadderRoundSeconds * 1000000LL,
+                                             submit_sum_us);
                 const FrameWindow w1 = frame_window();
                 const double fps = static_cast<double>(w1.frames - w0.frames) / kLadderRoundSeconds;
                 ms.reset();
                 ms.add(kMetricFps, fps);
-                ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+                ms.add(kMetricSubmitMs,
+                       window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
                 em.sample(kScenarioPushLadder, sample++, ms);
                 if (fps < 40.0) {
                     rung_ok = false;
@@ -694,14 +720,18 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
              confirm_single_mode ? "single" : "batch", ladder_valid ? 1 : 0);
     for (uint32_t second = 0; second < kLadderRounds * 10; ++second) {
         const FrameWindow w0 = frame_window();
-        pushes = gsp_push_window(surface, kPushKeys, static_cast<uint32_t>(held), confirm_single_mode,
-                                 push_tag, 1000000LL, submit_sum_us);
+        const GspPushWindow window = gsp_push_window(surface, kPushKeys,
+                                     static_cast<uint32_t>(held),
+                                     confirm_single_mode, push_tag, 1000000LL,
+                                     submit_sum_us);
         const FrameWindow w1 = frame_window();
         ms.reset();
         ms.add(kMetricSaturatedValid, ladder_valid ? 1.0 : 0.0);
-        ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(pushes) * kPushBatch);
+        // Saturated throughput counts only the set_text calls the surface
+        // accepted, the same rule as push_load's updates_per_s.
+        ms.add(kMetricSaturatedUpdatesPerS, static_cast<double>(window.accepted));
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
-        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
         em.sample(kScenarioPushLadder, sample++, ms);
     }
     stop_bench_app(sys, app_id);
@@ -810,7 +840,6 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     uint32_t switch_misses = 0;
     uint32_t switch_idx = 0;
     double submit_sum_us = 0.0;
-    uint32_t pushes = 0;
     // Warmup: three seconds of one-title pushes (home is the active scene
     // here, so kSceneTitleKeys[0] is its single mounted component) plus one
     // tap and one switch.
@@ -858,12 +887,12 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         const gsp_component_key_t title_key =
             kSceneTitleKeys[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
         const FrameWindow w0 = frame_window();
-        pushes = gsp_push_window(surface, &title_key, kMixedPushHz, true, push_tag, 1000000LL,
-                                 submit_sum_us, 1);
+        const GspPushWindow window = gsp_push_window(surface, &title_key, kMixedPushHz, true,
+                                     push_tag, 1000000LL, submit_sum_us, 1);
         const FrameWindow w1 = frame_window();
         ms.reset();
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
-        ms.add(kMetricSubmitMs, pushes > 0 ? submit_sum_us / pushes / 1000.0 : -1.0);
+        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
             ms.add(kMetricSwitchMs, switch_ms);
