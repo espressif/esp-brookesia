@@ -2,20 +2,18 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import pathlib
 import unittest
 
 from brookesia_gui_perf.parser import PREFIX, assess_log_integrity, parse_log
-
-FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "sample_device.log"
+from tests.synthetic_logs import coldboot_noise, sample_device_stream
 
 
 class ParserTests(unittest.TestCase):
     def test_prefix_constant(self):
         self.assertEqual(PREFIX, "[BENCH] ")
 
-    def test_parse_fixture(self):
-        records = parse_log(FIXTURE.read_text(encoding="utf-8"))
+    def test_parse_sample_device_stream(self):
+        records = parse_log(sample_device_stream())
         self.assertIsNotNone(records.metadata)
         self.assertEqual(records.metadata["metadata"]["board_id"], "esp32_p4x_function_ev")
         self.assertEqual(len(records.samples), 2)
@@ -53,24 +51,22 @@ class ParserTests(unittest.TestCase):
 
 
 class RealLogParserTests(unittest.TestCase):
-    """Real P4 serial stream must not break the parser.
+    """A genuine P4 serial stream's shapes must not break the parser.
 
-    The real log carries no [BENCH] records yet (device emitter is a later
-    phase), so we assert only that parsing does not raise and that no
-    records are produced.
+    The synthetic stream reproduces a real cold boot's line shapes (image
+    load banners, load profiles, HeapTrace notes, register dumps, a
+    truncated tail) and carries no [BENCH] records, so we assert only that
+    parsing does not raise and that no records are produced.
     """
 
-    def test_real_p4_coldboot_log_parses_without_bench_records(self):
-        path = pathlib.Path(__file__).parent / "fixtures" / "real_p4_coldboot.log"
-        self.assertTrue(path.is_file(), f"missing real fixture: {path}")
-        text = path.read_text(encoding="utf-8", errors="replace")
+    def test_coldboot_noise_parses_without_bench_records(self):
+        text = coldboot_noise()
         records = parse_log(text)
         self.assertIsNone(records.metadata)
         self.assertEqual(records.samples, [])
 
     def test_real_log_noise_does_not_raise(self):
-        path = pathlib.Path(__file__).parent / "fixtures" / "real_p4_coldboot.log"
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = coldboot_noise()
         # Boot banners, ESP_LOG lines, a WDT panic dump and a truncated tail
         # must all be tolerated.
         for chunk in (text[:5000], text[-5000:], text):
@@ -93,15 +89,15 @@ class RealLogParserTests(unittest.TestCase):
         text = "I (30) Tag: : a\nI (10) Tag: : b\n"
         self.assertEqual(assess_log_integrity(text)["timestamp_regressions"], 1)
 
-    def test_integrity_on_real_capture(self):
-        path = pathlib.Path(__file__).parent / "fixtures" / "real_p4_coldboot.log"
-        report = assess_log_integrity(path.read_text(encoding="utf-8", errors="replace"))
+    def test_integrity_on_coldboot_noise(self):
+        report = assess_log_integrity(coldboot_noise())
         self.assertGreater(report["lines"], 100)
         self.assertEqual(report["timestamp_regressions"], 0)
         self.assertLess(
             report["concatenated_lines"] / report["lines"],
             0.01,
-            "real captures show a handful of concatenated lines out of ~1.2k",
+            "a genuine boot stream's shapes stay timestamp-ordered and"
+            " essentially unconcatenated",
         )
 
 

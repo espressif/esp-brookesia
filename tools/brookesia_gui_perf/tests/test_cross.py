@@ -4,7 +4,9 @@
 
 """Cross-runtime (LVGL vs GSP) bake-off comparison: parity + merge + delta."""
 
+import contextlib
 import importlib.resources
+import io
 import json
 import math
 import os
@@ -18,6 +20,7 @@ import unittest
 from brookesia_gui_perf.cross import (
     COMMON_SCENARIOS,
     CONTRACT_METRICS,
+    _advisory_from_text,
     cross_reports,
     load_advisory,
 )
@@ -438,6 +441,20 @@ class CrossCliTests(unittest.TestCase):
             proc = self._run_cli(["cross", "--lvgl", str(tmp / "nope.json"), "--gsp", gsp[0]])
             self.assertEqual(proc.returncode, 2, proc.stdout)
 
+    def test_cross_cli_reports_warmup_rounds_parity_mismatch(self):
+        # warmup_rounds is parity metadata like git_sha: a capture processed
+        # with a different warmup drop must fail the bake-off parity, not pass.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            lvgl = self._write_side(tmp, "lvgl", "JSON_UI")
+            gsp = self._write_side(tmp, "gsp", "GSP_BUNDLE")
+            report = json.loads(pathlib.Path(gsp[0]).read_text(encoding="utf-8"))
+            report["metadata"]["warmup_rounds"] = 5
+            pathlib.Path(gsp[0]).write_text(json.dumps(report), encoding="utf-8")
+            proc = self._run_cli(["cross", "--lvgl", *lvgl, "--gsp", *gsp])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            self.assertIn("warmup_rounds", proc.stderr)
+
     def test_cross_cli_prints_advisory_breaches(self):
         # A breach is a watch flag on stderr, never an exit condition: the CLI
         # still exits 0 with PARITY=OK while naming the crossed band.
@@ -534,7 +551,7 @@ class AdvisoryTests(unittest.TestCase):
     def test_missing_resource_degrades_to_empty(self):
         from brookesia_gui_perf import cross as cross_module
         saved = cross_module.load_advisory
-        cross_module.load_advisory = lambda: {}
+        cross_module.load_advisory = lambda board_id=None: {}
         try:
             result = cross_reports([make_side_report("JSON_UI")],
                                    [make_side_report("GSP_BUNDLE")])
@@ -551,6 +568,43 @@ class AdvisoryTests(unittest.TestCase):
                                    "advisory_above": 5.0}})
         self.assertNotIn("advisory", result["scenarios"]["push_load"]["fps"])
         self.assertEqual(result["advisory_breaches"], [])
+
+
+class AdvisoryLoadTests(unittest.TestCase):
+    """A non-gating annotation must degrade, never error (and never lie).
+
+    A corrupt shipped table and a band derived from another judge are both
+    handled at load time: the file degrades to no annotations after naming
+    itself on stderr, and foreign-judge entries are dropped because cross
+    annotates the cross-capture mean only.
+    """
+
+    def test_corrupt_json_degrades_to_empty_with_a_warning(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(_advisory_from_text("{not json", "table.json"), {})
+        self.assertIn("table.json", stderr.getvalue())
+        self.assertIn("not valid JSON", stderr.getvalue())
+
+    def test_body_without_an_advisory_mapping_degrades_to_empty(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(_advisory_from_text("[]", "table.json"), {})
+        self.assertIn("no advisory mapping", stderr.getvalue())
+
+    def test_non_mean_judge_entries_are_dropped_with_a_warning(self):
+        table = {
+            "push_load/fps": {"direction": "higher_better", "judge": "p95",
+                              "advisory_below": 10.0},
+            "push_load/submit_ms": {"direction": "lower_better", "judge": "mean",
+                                    "advisory_above": 5.0},
+        }
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            kept = _advisory_from_text(json.dumps({"advisory": table}), "table.json")
+        self.assertEqual(list(kept), ["push_load/submit_ms"])
+        self.assertIn("judges on 'p95'", stderr.getvalue())
+        self.assertIn("push_load/fps", stderr.getvalue())
 
 
 class AdvisoryBoardSelectionTests(unittest.TestCase):
@@ -574,6 +628,19 @@ class AdvisoryBoardSelectionTests(unittest.TestCase):
         self.assertEqual(load_advisory("esp32_s3_box_2"), p4)
         self.assertEqual(load_advisory(None), p4)
         self.assertEqual(load_advisory(), p4)
+
+    def test_cross_reports_derives_the_board_from_the_gsp_capture(self):
+        # The board selection lives in the library, not the CLI: a caller
+        # grading S31 captures gets the S31 bands without wiring a table. The
+        # fixture's push_load/fps breaches both tables' floors, so the cell
+        # carries the threshold it was graded against.
+        lvgl = [make_side_report("JSON_UI")]
+        gsp = [make_side_report("GSP_BUNDLE")]
+        for report in lvgl + gsp:
+            report["metadata"]["board_id"] = "esp32_s31_korvo1"
+        result = cross_reports(lvgl, gsp)
+        cell = result["scenarios"]["push_load"]["fps"]
+        self.assertEqual(cell["advisory"]["threshold"], 46.09)
 
 
 class AdvisorySchemaTests(unittest.TestCase):
@@ -620,3 +687,28 @@ class AdvisorySchemaTests(unittest.TestCase):
                 where = f"{name}: {cell}"
                 self.assertTrue(scenario and sep and metric, where)
                 self.assertIn(metric, catalog, f"{where}: metric not in the catalog")
+
+    def test_every_shipped_entry_judges_on_mean(self):
+        # cross annotates the cross-capture mean only; load_advisory drops
+        # foreign-judge entries, so the shipped tables must never carry one.
+        for name in self.FILES:
+            for cell, entry in self._load_raw(name).items():
+                self.assertEqual(entry.get("judge"), "mean", f"{name}: {cell}")
+
+    def test_every_entry_is_a_preregistered_contract_cell(self):
+        # Catalog membership alone still admits dead cells the exam never
+        # reads (app_session_cycle/*, mixed_load/tap_*, scene_ack_ms once did).
+        # Every advisory entry must name a scenario in COMMON_SCENARIOS and a
+        # metric in that scenario's CONTRACT_METRICS.
+        for name in self.FILES:
+            for cell in self._load_raw(name):
+                scenario, sep, metric = cell.partition("/")
+                where = f"{name}: {cell}"
+                self.assertTrue(sep, where)
+                self.assertIn(
+                    scenario, COMMON_SCENARIOS, f"{where}: scenario not in COMMON_SCENARIOS"
+                )
+                self.assertIn(
+                    metric, CONTRACT_METRICS.get(scenario, []),
+                    f"{where}: metric is not a contract metric of {scenario}",
+                )

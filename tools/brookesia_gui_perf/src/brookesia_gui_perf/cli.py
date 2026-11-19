@@ -9,7 +9,7 @@ import sys
 from typing import List, Optional
 
 from brookesia_gui_perf.compare import compare_reports
-from brookesia_gui_perf.cross import cross_reports, load_advisory
+from brookesia_gui_perf.cross import cross_reports
 from brookesia_gui_perf.gate import check_gate
 from brookesia_gui_perf.parser import assess_log_integrity, parse_log
 from brookesia_gui_perf.report import build_report, validate_report
@@ -25,8 +25,25 @@ from brookesia_gui_perf.spec_coverage import (
 from brookesia_gui_perf.stats import DEFAULT_WARMUP
 
 
+def _non_negative_int(text: str) -> int:
+    """--warmup must drop whole head rounds: a negative value is a typo that
+    would slice samples[warmup:] into the TAIL of the capture."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"must be >= 0, got {value}")
+    return value
+
+
 def _load_json(path: pathlib.Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        # A report or a threshold file is always a JSON object; an array or a
+        # scalar would otherwise survive loading and crash the caller's .get
+        # with an AttributeError traceback instead of a clean exit.
+        raise ValueError(
+            f"{path}: JSON payload must be an object, got {type(payload).__name__}"
+        )
+    return payload
 
 
 def _cmd_aggregate(args: argparse.Namespace) -> int:
@@ -54,16 +71,9 @@ def _cmd_aggregate(args: argparse.Namespace) -> int:
         return 1
     # Per-metric shortfalls (insufficient_metrics) are declared measurement gaps,
     # not capture failures: the top-level sample_count check inside
-    # validate_report is the hard gate. Surface them as warnings so the report
-    # JSON (which carries insufficient_metrics for the report and the
-    # cross-runtime comparison) is still produced.
-    for scenario, body in report.get("scenarios", {}).items():
-        for metric, count in (body.get("insufficient_metrics") or {}).items():
-            print(
-                f"warning: scenario {scenario} metric {metric}: only {count} samples "
-                f"(needs 30); cell left ungraded",
-                file=sys.stderr,
-            )
+    # validate_report is the hard gate. validate_report already prints one
+    # stderr warning per short cell, so no loop here — a second one used to
+    # print every insufficient cell of an S31 LVGL log twice.
     out = pathlib.Path(args.output)
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {out} ({report['sample_count']} samples)")
@@ -221,14 +231,11 @@ def _cmd_cross(args: argparse.Namespace) -> int:
     """
     lvgl_reports = [_load_json(pathlib.Path(path)) for path in args.lvgl]
     gsp_reports = [_load_json(pathlib.Path(path)) for path in args.gsp]
-    # The advisory bands are per board family, so the captures' board selects
-    # the table: parity already requires every report (both sides) to carry
-    # the same board_id — a differing one is a parity violation below — so the
-    # first GSP report names the board for the whole bake-off. The S31 Korvo1
-    # board grades against gsp_advisory_s31.json; every other board against
-    # the P4 default.
-    board_id = (gsp_reports[0].get("metadata") or {}).get("board_id") if gsp_reports else None
-    result = cross_reports(lvgl_reports, gsp_reports, advisory_table=load_advisory(board_id))
+    # The advisory bands are per board family: cross_reports derives the board
+    # from the first GSP report's metadata.board_id (parity already requires
+    # every report of both sides to carry the same board_id), so library and
+    # CLI callers grade S31 captures with the S31 bands the same way.
+    result = cross_reports(lvgl_reports, gsp_reports)
     if args.output:
         out = pathlib.Path(args.output)
         out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -258,7 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_agg = sub.add_parser("aggregate", help="serial log -> spec51 report")
     p_agg.add_argument("log")
     p_agg.add_argument("-o", "--output", required=True)
-    p_agg.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
+    p_agg.add_argument("--warmup", type=_non_negative_int, default=DEFAULT_WARMUP)
     p_agg.add_argument("--allow-unknown-worktree", action="store_true",
                        help="record that provenance is unprovable (no git) instead of failing")
     p_agg.set_defaults(func=_cmd_aggregate)

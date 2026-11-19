@@ -23,6 +23,10 @@ class CatalogTests(unittest.TestCase):
             "gsp_session_stop_ms", "stack_hwm_gsp_render_kb",
             "stack_hwm_gsp_decode_kb", "tap_flush_delta", "tap_px_delta",
             "tap_render_busy_ms",
+            # Metrics the perf_eval carrier emits (perf_eval_lvgl.cpp: the
+            # loop-cost, press->presented and touch-stack probes) that a
+            # threshold or a shipped baseline may reference.
+            "loop_ms", "presented_delay_ms", "stack_hwm_touch_kb",
         ):
             self.assertIn(name, m)
 

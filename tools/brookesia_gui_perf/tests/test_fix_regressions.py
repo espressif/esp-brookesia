@@ -102,6 +102,27 @@ class CaptureIntegrityTests(unittest.TestCase):
         self.assertEqual(validate_report(report), [])
         self.assertEqual(check_gate(report, report), [])
 
+    def test_tolerance_message_states_its_kept_record_basis(self):
+        # The tolerance is derived from the kept record count (sample_count);
+        # when torn records shrink that basis the message names it instead of
+        # a bare "tolerance 2" that could hide the shrinking.
+        report = build_report(make_records(33))  # 30 kept
+        report["malformed_records"] = 3
+        violations = validate_report(report)
+        self.assertTrue(
+            any("tolerance 2 (5% of kept 30)" in v for v in violations), violations
+        )
+
+    def test_tolerance_message_on_an_invalid_sample_count_names_the_basis_too(self):
+        report = build_report(make_records(33))
+        report["sample_count"] = None
+        report["malformed_records"] = 3
+        violations = validate_report(report)
+        self.assertTrue(any("sample_count" in v for v in violations))
+        self.assertTrue(
+            any("5% of kept 0" in v for v in violations), violations
+        )
+
     def test_torn_and_empty_capture_is_rejected_by_gate(self):
         report = build_report(make_records(33))
         report["sample_count"] = 0
@@ -172,7 +193,12 @@ class TruncatedCaptureTests(unittest.TestCase):
         report["malformed_records"] = 2
         self.assertEqual(validate_report(report), [])
         report["malformed_records"] = 3
-        self.assertTrue(any("malformed_records" in v for v in validate_report(report)))
+        violations = validate_report(report)
+        self.assertTrue(any("malformed_records" in v for v in violations))
+        # The shipped baseline keeps 32 records: the message names that basis.
+        self.assertTrue(
+            any("tolerance 2 (5% of kept 32)" in v for v in violations), violations
+        )
 
 
 class RelativeRowToleranceTests(unittest.TestCase):

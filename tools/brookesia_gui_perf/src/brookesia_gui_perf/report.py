@@ -120,6 +120,10 @@ def build_report(
     probe_worktree: bool = False,
     allow_unknown_worktree: bool = False,
 ) -> Dict[str, Any]:
+    # samples[warmup:] drops the HEAD of the capture; a negative warmup would
+    # slice the TAIL instead, silently discarding the real samples.
+    if warmup < 0:
+        raise ValueError(f"warmup must be >= 0, got {warmup}")
     if probe_worktree:
         worktree_flag, worktree_diff, worktree_known = _worktree_state()
     else:
@@ -254,12 +258,16 @@ def validate_report(report: Dict[str, Any]) -> List[str]:
     # The parser already excludes torn UART records from the sample count; one or
     # two on this board are normal. Only a capture that lost a meaningful share of
     # its records is unusable, otherwise every future device run would GATE-FAIL.
+    # The tolerance is derived from the kept record count (sample_count), and when
+    # torn records themselves shrink that basis the message says what it was, so a
+    # shrinking basis cannot hide behind a bare "tolerance 2".
     tol_basis = sample_count if count_is_valid else 0
     malformed_tolerance = max(2, math.ceil(tol_basis * 0.05))
     malformed = report.get("malformed_records") or 0
     if isinstance(malformed, (int, float)) and not isinstance(malformed, bool) and malformed > malformed_tolerance:
         violations.append(
-            f"malformed_records: {malformed} torn records exceed the {malformed_tolerance}-record tolerance"
+            f"malformed_records: {malformed} torn records exceed the "
+            f"tolerance {malformed_tolerance} (5% of kept {tol_basis})"
         )
     for scenario, body in report.get("scenarios", {}).items():
         insufficient = body.get("insufficient_metrics") or {}

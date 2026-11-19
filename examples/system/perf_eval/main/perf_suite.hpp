@@ -48,7 +48,10 @@ inline constexpr uint32_t kWarmupRounds = 3;
 // flush; N=40 covers the P95 latency judge.
 inline constexpr uint32_t kStartupCycles = 40;
 
-// scene_cycle: 60 screen switches over 6 settings laps with a 1 s settle.
+// scene_cycle: 60 screen switches with a 1 s settle. The LVGL walk carries 11
+// settings screens per lap, so kSceneCycleLaps laps cover the 60 switches;
+// the GSP corpus walks only 9 scenes per lap, so its driver runs
+// kSceneCycleLaps + 1 laps (perf_scenarios_gsp.cpp) to reach the same 60.
 inline constexpr uint32_t kSceneCycleSwitches = 60;
 inline constexpr uint32_t kSceneCycleLaps = 6;
 inline constexpr uint32_t kSceneCycleSettleMs = 1000;

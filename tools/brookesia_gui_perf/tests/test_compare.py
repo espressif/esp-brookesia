@@ -100,6 +100,23 @@ class CompareTests(unittest.TestCase):
         self.assertFalse(result["pass"])
         self.assertTrue(any(g["metric"] == "first_frame_ms" for g in result["coverage_gaps"]))
 
+    def test_optimized_only_gated_metric_breaks_coverage(self):
+        # Coverage must be symmetric: a gated metric the baseline side lacks
+        # (here: everywhere, and in a scenario the baseline side does not even
+        # emit) was silently skipped by the baseline-only loop and returned
+        # pass. Fail explicitly in both directions.
+        base = scaled_report(1.0)
+        opt = scaled_report(1.0)
+        opt["scenarios"]["opt_only_scene"] = json.loads(
+            json.dumps(opt["scenarios"]["app_a_scroll"])
+        )
+        for scenario in base["scenarios"].values():
+            scenario["metrics"].pop("first_frame_ms", None)
+        result = compare_reports(base, opt)
+        self.assertFalse(result["pass"])
+        gaps = result["coverage_gaps"]
+        self.assertTrue(any(g["metric"] == "first_frame_ms" for g in gaps), gaps)
+
     def test_empty_optimized_is_not_a_pass(self):
         base = scaled_report(1.0)
         opt = scaled_report(1.0)

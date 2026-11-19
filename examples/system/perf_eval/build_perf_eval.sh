@@ -35,6 +35,18 @@ BOARD_ALIAS="${BOARD##*/}"
 CONFIG_FILE="sdkconfig.ci.board.$BOARD_ALIAS"
 CONFIG_SPEC="$CONFIG_FILE=board.$BOARD_ALIAS"
 
+# BOARD and TARGET must agree: the GSP branch passes -DIDF_TARGET explicitly, so a
+# mismatched pair would build the fragment against the wrong board's target. The
+# alias carries the silicon (esp32_s31_korvo1 -> esp32s31, the P4 boards -> esp32p4).
+case "$BOARD_ALIAS" in
+    *s31*) BOARD_EXPECTED_TARGET="esp32s31" ;;
+    *) BOARD_EXPECTED_TARGET="esp32p4" ;;
+esac
+if [ "$BOARD_EXPECTED_TARGET" != "$TARGET" ]; then
+    echo "perf_eval: BOARD '$BOARD' implies target '$BOARD_EXPECTED_TARGET' but TARGET is '$TARGET'; re-run with TARGET=$BOARD_EXPECTED_TARGET" >&2
+    exit 1
+fi
+
 # Backend selection. The default path below stays byte-identical to the LVGL
 # legacy build; PERF_EVAL_BACKEND=gsp swaps the config spec so the two backends
 # never share sdkconfig state. The GSP file is named sdkconfig.ci.backend_gsp

@@ -15,9 +15,11 @@
 // iterations never emit samples.
 //
 // Scene and object keys come from the generated bundle header
-// (perf_eval_settings_gsp.h, SYMBOL perf_eval_settings). The push keys are
-// three text components of the settings_wifi scene, chosen from the generated
-// header once it exists (an on-device selection recorded here once the generated header exists).
+// (perf_eval_settings_gsp.h, SYMBOL perf_eval_settings). push_load and
+// push_ladder push three text components of the settings_wifi scene per tick
+// (the kPushKeys array below); mixed_load pushes ONE component per tick — the
+// ACTIVE scene's header title (kSceneTitleKeys) — so every push lands on the
+// single mounted title of the active scene.
 //
 // The scenario begin/end markers are direct stdout writes, not ESP_LOG: the
 // LVGL flow presses the log to WARN before its drivers run and the completed
@@ -169,12 +171,19 @@ void stop_bench_app(System &sys, AppId app_id)
 }
 
 // Drives the set_text pushes of one window at the given rate, accumulating
-// the enqueue wall time. Returns the pushes actually made. batch mode writes
-// the three components in one pass; single mode writes each component as its
-// own esp_gsp call (the same contrast the LVGL ladder makes).
+// the enqueue wall time. Returns the pushes actually made. Each push tick
+// writes exactly components_per_tick components read from keys[0..
+// components_per_tick - 1]: batch mode writes them in one pass, single mode
+// writes each component as its own esp_gsp call (the same contrast the LVGL
+// ladder makes). The caller owns the count: push_load/push_ladder pass the
+// full three-key kPushKeys array (the kPushBatch default), mixed_load passes
+// 1 because the active scene's title is its only mounted push component —
+// passing a larger count there would read keys past the caller's one-element
+// array.
 uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t *keys,
                          uint32_t rate_hz, bool single_mode, uint32_t &push_tag,
-                         int64_t window_us, double &submit_sum_us)
+                         int64_t window_us, double &submit_sum_us,
+                         uint32_t components_per_tick = kPushBatch)
 {
     // set_text failures are surfaced once: a persistently failing key would
     // otherwise spam the log at the push rate, so only the first failure over
@@ -200,14 +209,14 @@ uint32_t gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t 
     while (esp_timer_get_time() < window_end) {
         const int64_t t0 = esp_timer_get_time();
         if (single_mode) {
-            for (uint32_t b = 0; b < kPushBatch; ++b) {
+            for (uint32_t b = 0; b < components_per_tick; ++b) {
                 char text[24];
                 snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
                 push_text(keys[b], text);
                 ++push_tag;
             }
         } else {
-            for (uint32_t b = 0; b < kPushBatch; ++b) {
+            for (uint32_t b = 0; b < components_per_tick; ++b) {
                 char text[24];
                 snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
                 push_text(keys[b], text);
@@ -451,9 +460,12 @@ void run_gsp_open_fixed(System &sys, Emitter &em, MetricSet &ms)
 
 // ---------------------------------------------------------------------------
 // lifecycle_leak (contract: sram/psram free+leak+peak): 100 scene-level
-// open/close cycles (home -> wifi -> home), heap sampled per cycle. The
-// screen-level vs scene-level difference is a declared measurement-note item
-// in the report, not a deviation.
+// open/close cycles (home -> wifi -> home), heap sampled per cycle.
+// sram/psram_peak_kb follow the LVGL driver's definition — heap total minus
+// the leak window's minimum free (tracked at both the mounted-dwell and the
+// per-cycle post-home samples) — so the two backends' peak cells share one
+// definition. The screen-level vs scene-level difference is a declared
+// measurement-note item in the report, not a deviation.
 // ---------------------------------------------------------------------------
 void run_gsp_lifecycle_leak(System &sys, Emitter &em, MetricSet &ms)
 {
@@ -475,27 +487,54 @@ void run_gsp_lifecycle_leak(System &sys, Emitter &em, MetricSet &ms)
         static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0;
     const double psram_base =
         static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
-    double sram_peak = 0.0;
-    double psram_peak = 0.0;
+    // Minimum free across the whole leak window: the mounted wifi scene is
+    // where usage peaks, so the dwell sample is tracked too, not only the
+    // per-cycle post-home sample. SIZE_MAX seeds the first comparison; a
+    // PSRAM-less board reports free 0, which collapses its peak to 0.
+    size_t sram_min_free = SIZE_MAX;
+    size_t psram_min_free = SIZE_MAX;
     for (uint32_t i = 0; i < kLeakCycles; ++i) {
         (void)surface.show_scene(scene);
         vTaskDelay(pdMS_TO_TICKS(100));
+        // Free sizes while the scene is mounted — the window's usage peak.
+        const size_t sram_mounted = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+        const size_t psram_mounted = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (sram_mounted < sram_min_free) {
+            sram_min_free = sram_mounted;
+        }
+        if (psram_mounted < psram_min_free) {
+            psram_min_free = psram_mounted;
+        }
         (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
         vTaskDelay(pdMS_TO_TICKS(50));
-        const double sram_free =
-            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0;
-        const double psram_free =
-            static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024.0;
-        sram_peak = std::max(sram_peak, sram_base - sram_free);
-        psram_peak = std::max(psram_peak, psram_base - psram_free);
+        const size_t sram_free_raw = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+        const size_t psram_free_raw = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (sram_free_raw < sram_min_free) {
+            sram_min_free = sram_free_raw;
+        }
+        if (psram_free_raw < psram_min_free) {
+            psram_min_free = psram_free_raw;
+        }
+        const double sram_free = static_cast<double>(sram_free_raw) / 1024.0;
+        const double psram_free = static_cast<double>(psram_free_raw) / 1024.0;
         ms.reset();
         ms.add(kMetricSramFreeKb, sram_free);
         ms.add(kMetricPsramFreeKb, psram_free);
         ms.add(kMetricSramLeakKb, sram_base - sram_free);
         ms.add(kMetricPsramLeakKb, psram_base - psram_free);
-        ms.add(kMetricSramPeakKb, sram_peak);
         esp_task_wdt_reset();
-        ms.add(kMetricPsramPeakKb, psram_peak);
+        // Peak memory is the memory actually in use at the worst moment of the
+        // leak window, not the smallest free figure that moment left behind:
+        // total minus the window's min-free keeps the field name, the
+        // lower_better direction and the absolute budget meaningful — the LVGL
+        // lifecycle driver's rationale, so the same contract cell is defined
+        // the same way on both backends.
+        ms.add(kMetricSramPeakKb,
+               static_cast<double>(heap_caps_get_total_size(MALLOC_CAP_INTERNAL)) / 1024.0 -
+               static_cast<double>(sram_min_free) / 1024.0);
+        ms.add(kMetricPsramPeakKb,
+               static_cast<double>(heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) / 1024.0 -
+               static_cast<double>(psram_min_free) / 1024.0);
         em.sample(kScenarioLifecycleLeak, static_cast<int32_t>(i), ms);
         if (i % 25 == 0) {
             ESP_LOGI(TAG, "%s: cycle=%u sram_delta=%.1f kB", kScenarioLifecycleLeak, i,
@@ -646,7 +685,8 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // push plus one scene switch every 2 s for 210 s, no animations. Input
 // dispatch latency: esp_gsp_inject_touch on the ACTIVE scene's actionable
 // header control (home: header_exit; every other scene: header_back — the
-// kTapPoints table, scene-JSON verified), with the dispatch endpoint running
+// kTapPoints table, keyed per board from the generated scene corpora), with
+// the dispatch endpoint running
 // from the release inject to the framework's CALL event stamp in on_action —
 // the 80 ms press-hold dwell is harness gesture shape, not framework latency.
 // The smoke phase verifies the tap lands, and a full-miss run switches the
@@ -666,13 +706,17 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     surface.disable_swipe();
     (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_HOME);
     vTaskDelay(pdMS_TO_TICKS(500));
-    // Push target: the ACTIVE scene's header title. Every settings scene
-    // carries one (the generated header exposes all nine keys), so every push
-    // lands on a mounted, visible label and flushes. This is NOT the same
-    // stimulus as the LVGL mixed_load: the LVGL driver pushes /debug binding
-    // paths that are mounted only for ~2 s of each 8 s screen walk (that
-    // stimulus difference is what makes the LVGL fps bimodal), so the two
-    // sides' push-to-flush duty cycles differ by construction — a declared
+    // Push target: the ACTIVE scene's header title, one component per tick
+    // (both push windows below pass components_per_tick=1 — pushing the
+    // 3-key batch here would read two keys past the single title element the
+    // window actually owns). Every settings scene carries one header title
+    // (the generated header exposes all nine keys), so every push lands on
+    // the mounted, visible title of the active scene and flushes. This is
+    // NOT the same stimulus as the LVGL mixed_load: the LVGL driver pushes
+    // /debug binding paths (three per tick, one batched call) that are
+    // mounted only for ~2 s of each 8 s screen walk (that stimulus
+    // difference is what makes the LVGL fps bimodal), so the two sides'
+    // push-to-flush duty cycles differ by construction — a declared
     // measurement-note item for the report's fairness/measurement-note table.
     static const gsp_component_key_t kSceneTitleKeys[kGspSceneCount] = {
         GSP_SETTINGS_HOME_OBJ_KEY_HEADER_TITLE,
@@ -690,17 +734,25 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         handle = host->handle();
     }
     // Touch targets: every settings scene carries an actionable header button
-    // inside the full-width header bar (home: header_exit at 860,13 140x48;
-    // all others: header_back at 16,9 88x56) — verified against the scene
-    // JSONs, so the tap lands on the ACTIVE scene whatever the switch cycle
-    // selected (the tap-target fallback rule: retarget when a full run misses every tap).
+    // inside the full-width header bar, and the tap points are keyed per
+    // board from the generated scene corpora (app/brookesia_app_settings/
+    // gsp/, verified against the *_<display-width>.json of the target board):
+    // the P4 Golden Case boards (1024x600 corpus) put home's header_exit at
+    // 860,13 140x48 (center 930,37) and the other eight scenes' header_back
+    // at 16,9 88x56 (center 60,37); the S31 Korvo1 board (800x480 corpus)
+    // puts header_exit at 672,10 109x38 (center 726,29 — the P4 point is off
+    // the 800-wide panel) and header_back at 12,7 69x45, whose rect contains
+    // the shared (60,37) point (the control's own center is 46,29). So the
+    // tap lands on the ACTIVE scene whatever the switch cycle selected (the
+    // tap-target fallback rule: retarget when a full run misses every tap).
     struct SceneTapPoint {
         int16_t x;
         int16_t y;
     };
+#if CONFIG_ESP_BOARD_ESP32_S31_KORVO1
     static constexpr SceneTapPoint kTapPoints[kGspSceneCount] = {
-        {930, 37},  // home: header_exit
-        {60, 37},   // my_device: header_back
+        {726, 29},  // home: header_exit (800x480 corpus center)
+        {60, 37},   // my_device: header_back (inside its 12,7 69x45 rect)
         {60, 37},   // display
         {60, 37},   // wifi
         {60, 37},   // wifi_connect
@@ -709,15 +761,30 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         {60, 37},   // theme
         {60, 37},   // time_zone
     };
+#else
+    static constexpr SceneTapPoint kTapPoints[kGspSceneCount] = {
+        {930, 37},  // home: header_exit (1024x600 corpus center)
+        {60, 37},   // my_device: header_back (16,9 88x56 center)
+        {60, 37},   // display
+        {60, 37},   // wifi
+        {60, 37},   // wifi_connect
+        {60, 37},   // sound
+        {60, 37},   // language
+        {60, 37},   // theme
+        {60, 37},   // time_zone
+    };
+#endif
     uint32_t push_tag = kPushTagBase + 500000;
     uint32_t dispatch_misses = 0;
     uint32_t switch_misses = 0;
     uint32_t switch_idx = 0;
     double submit_sum_us = 0.0;
     uint32_t pushes = 0;
-    // Warmup: three seconds of pushes plus one tap and one switch.
+    // Warmup: three seconds of one-title pushes (home is the active scene
+    // here, so kSceneTitleKeys[0] is its single mounted component) plus one
+    // tap and one switch.
     (void)gsp_push_window(surface, &kSceneTitleKeys[0], kMixedPushHz, true,
-                          push_tag, 3000000LL, submit_sum_us);
+                          push_tag, 3000000LL, submit_sum_us, 1);
     if (bench_probe != nullptr && handle != nullptr) {
         (void)gsp_tap_dispatch(handle, kTapPoints[0].x, kTapPoints[0].y, dispatch_misses);
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -750,12 +817,13 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             }
         }
         // The active scene is the last switched-to one; its title key is the
-        // push target for this window.
+        // push target for this window — one component per tick, the scene's
+        // single mounted title, so the window passes exactly that one key.
         const gsp_component_key_t title_key =
             kSceneTitleKeys[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
         const FrameWindow w0 = frame_window();
         pushes = gsp_push_window(surface, &title_key, kMixedPushHz, true, push_tag, 1000000LL,
-                                 submit_sum_us);
+                                 submit_sum_us, 1);
         const FrameWindow w1 = frame_window();
         ms.reset();
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
@@ -794,9 +862,10 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
 
 // ---------------------------------------------------------------------------
 // feedback_delay (contract: feedback_delay_ms P95, event_dispatch_ms): 40
-// synthetic taps on the home scene's header_exit button (the kTapPoint at
-// 930,37 — an actionable, always-visible header control, scene-JSON
-// verified); the delay endpoint is the first px>0 write after the inject,
+// synthetic taps on the home scene's header_exit button (the per-board
+// kTapPoint — an actionable, always-visible header control, its geometry
+// taken from the target board's generated scene corpus); the delay endpoint
+// is the first px>0 write after the inject,
 // the dispatch endpoint runs from the release inject to the framework's CALL
 // event. Press and release per tap, same as the LVGL tap cycle.
 // Record-only extras: tap_px_delta / tap_flush_delta (wrap-counter deltas
@@ -820,10 +889,17 @@ void run_gsp_feedback_delay(System &sys, Emitter &em, MetricSet &ms)
         handle = host->handle();
     }
     // Tap target: the home scene's header_exit (actionable, always visible;
-    // scene-JSON verified). 40 taps on one static scene — the plan's decision
+    // the tap point is keyed per board from the generated scene corpora —
+    // P4 1024x600: 860,13 140x48 -> center 930,37; S31 800x480: 672,10 109x38
+    // -> center 726,29). 40 taps on one static scene — the plan's decision
     // point 2 fallback (re-target) was not needed.
+#if CONFIG_ESP_BOARD_ESP32_S31_KORVO1
+    constexpr int16_t kTapX = 726;
+    constexpr int16_t kTapY = 29;
+#else
     constexpr int16_t kTapX = 930;
     constexpr int16_t kTapY = 37;
+#endif
     uint32_t misses = 0;
     for (uint32_t w = 0; w < kWarmupRounds; ++w) {
         if (handle != nullptr) {
@@ -931,10 +1007,13 @@ void run_gsp_steady_state(System &sys, Emitter &em, MetricSet &ms)
 // ---------------------------------------------------------------------------
 // app_session_cycle (gsp_only, record-only: sram/psram_leak_kb,
 // shell_relaunch_ms, bundle_session_footprint_kb, gsp_session_stop_ms): 36
-// full app start/stop cycles. The shell relaunch is measured from the stop
-// call to the shell's first paint (its own px>0 write after the app session
-// closed); the bundle footprint is the PSRAM the session holds, taken as the
-// stopped-state free minus the running-state free right after the first paint.
+// full app start/stop cycles. The shell relaunch is measured from the wrap
+// arm right after the stop and uninstall calls (a few ms past the stop call
+// itself, so relaunch_ms reads slightly short of the stop-to-paint span —
+// semantics kept as captured) to the shell's first paint (its own px>0 write
+// after the app session closed); the bundle footprint is the PSRAM the
+// session holds, taken as the stopped-state free minus the running-state
+// free right after the first paint.
 // ---------------------------------------------------------------------------
 void run_gsp_app_session_cycle(System &sys, Emitter &em, MetricSet &ms)
 {
@@ -972,8 +1051,14 @@ void run_gsp_app_session_cycle(System &sys, Emitter &em, MetricSet &ms)
         const double stop_ms = static_cast<double>(now_ms() - stop_t0);
         (void)sys.uninstall_app(installed.value());
         bench_probe = nullptr;
-        // The shell paint closes the relaunch window; the wrap arm starts at
-        // the stop call so the first shell write after it is the endpoint.
+        // The shell paint closes the relaunch window. The wrap arm actually
+        // runs HERE — after the stop and uninstall calls, not at the stop
+        // call as an earlier comment claimed — so the stop/uninstall wall
+        // time (a few ms) elapses before the armed window opens and
+        // relaunch_ms reads slightly short of the true stop-to-shell-paint
+        // span. Measurement semantics unchanged (the captured rehearsal
+        // reports used exactly this arm point); only this comment was
+        // corrected.
         frame_latency_arm();
         const double relaunch_ms = poll_latency_ms(misses);
         if (!warmup) {

@@ -1,48 +1,6 @@
 {
-  "_doc": "S31 (esp32_s31_korvo1) advisory bands, per contract cell, non-gating. Derived from the S31 verification generation (2 GSP captures, 20261118). P4 bands do not apply to the S3 hardware (different SRAM/PSRAM budgets and render performance).",
+  "_doc": "S31 (esp32_s31_korvo1) advisory bands, per preregistered cross-contract cell (COMMON_SCENARIOS x CONTRACT_METRICS only), non-gating. Derived from the S31 verification generation (2 GSP captures, 20261118); P4 bands do not apply to the S3 hardware (different SRAM/PSRAM budgets and render performance). feedback_delay carries no band: that generation recorded only -1.0 miss sentinels for both contract metrics, so there is no real observed evidence to derive thresholds from. Non-contract metrics the captures also emit (e.g. mixed_load/tap_*, steady_state block histograms) are deliberately absent - the exam never grades them.",
   "advisory": {
-    "app_session_cycle/bundle_session_footprint_kb": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 140.46,
-      "basis": "max observed 112.3623 over 2 S31 GSP captures x 1.25"
-    },
-    "app_session_cycle/gsp_session_stop_ms": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 683.91,
-      "basis": "max observed 547.1212 over 2 S31 GSP captures x 1.25"
-    },
-    "app_session_cycle/psram_leak_kb": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 0.34,
-      "basis": "max observed 0.2672 over 2 S31 GSP captures x 1.25"
-    },
-    "app_session_cycle/shell_relaunch_ms": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 23.8,
-      "basis": "max observed 19.0326 over 2 S31 GSP captures x 1.25"
-    },
-    "app_session_cycle/sram_leak_kb": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 0.03,
-      "basis": "max observed 0.0199 over 2 S31 GSP captures x 1.25"
-    },
-    "feedback_delay/event_dispatch_ms": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": -1.25,
-      "basis": "max observed -1.0000 over 2 S31 GSP captures x 1.25"
-    },
-    "feedback_delay/feedback_delay_ms": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": -1.25,
-      "basis": "max observed -1.0000 over 2 S31 GSP captures x 1.25"
-    },
     "lifecycle_leak/psram_free_kb": {
       "direction": "higher_better",
       "judge": "mean",
@@ -85,12 +43,6 @@
       "advisory_below": 38.42,
       "basis": "min observed 51.2319 over 2 S31 GSP captures x 0.75"
     },
-    "mixed_load/sram_free_kb": {
-      "direction": "higher_better",
-      "judge": "mean",
-      "advisory_below": 120.69,
-      "basis": "min observed 160.9227 over 2 S31 GSP captures x 0.75"
-    },
     "mixed_load/submit_ms": {
       "direction": "lower_better",
       "judge": "mean",
@@ -102,24 +54,6 @@
       "judge": "mean",
       "advisory_above": 8.09,
       "basis": "max observed 6.4716 over 2 S31 GSP captures x 1.25"
-    },
-    "mixed_load/tap_flush_delta": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 1.5,
-      "basis": "max observed 1.1942 over 2 S31 GSP captures x 1.25"
-    },
-    "mixed_load/tap_px_delta": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 575116.06,
-      "basis": "max observed 460092.8447 over 2 S31 GSP captures x 1.25"
-    },
-    "mixed_load/tap_render_busy_ms": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 3.02,
-      "basis": "max observed 2.4135 over 2 S31 GSP captures x 1.25"
     },
     "open_fixed/open_ms": {
       "direction": "lower_better",
@@ -181,12 +115,6 @@
       "advisory_below": 227.25,
       "basis": "min observed 303.0000 over 2 S31 GSP captures x 0.75"
     },
-    "scene_cycle/scene_ack_ms": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 16.06,
-      "basis": "max observed 12.8401 over 2 S31 GSP captures x 1.25"
-    },
     "scene_cycle/submit_ms": {
       "direction": "lower_better",
       "judge": "mean",
@@ -217,23 +145,11 @@
       "advisory_above": 3.98,
       "basis": "max observed 3.1813 over 2 S31 GSP captures x 1.25"
     },
-    "steady_state/psram_free_block_count": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 37.54,
-      "basis": "max observed 30.0269 over 2 S31 GSP captures x 1.25"
-    },
     "steady_state/psram_free_kb": {
       "direction": "higher_better",
       "judge": "mean",
       "advisory_below": 3668.41,
       "basis": "min observed 4891.2248 over 2 S31 GSP captures x 0.75"
-    },
-    "steady_state/psram_largest_block_pct": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 75.28,
-      "basis": "max observed 60.2224 over 2 S31 GSP captures x 1.25"
     },
     "steady_state/psram_largest_kb": {
       "direction": "higher_better",
@@ -247,35 +163,17 @@
       "advisory_above": 73.76,
       "basis": "max observed 59.0022 over 2 S31 GSP captures x 1.25"
     },
-    "steady_state/sram_free_block_count": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 38.12,
-      "basis": "max observed 30.4949 over 2 S31 GSP captures x 1.25"
-    },
     "steady_state/sram_free_kb": {
       "direction": "higher_better",
       "judge": "mean",
       "advisory_below": 120.69,
       "basis": "min observed 160.9287 over 2 S31 GSP captures x 0.75"
     },
-    "steady_state/sram_largest_block_pct": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 22.72,
-      "basis": "max observed 18.1702 over 2 S31 GSP captures x 1.25"
-    },
     "steady_state/sram_largest_kb": {
       "direction": "higher_better",
       "judge": "mean",
       "advisory_below": 49.5,
       "basis": "min observed 66.0000 over 2 S31 GSP captures x 0.75"
-    },
-    "steady_state/stack_hwm_gsp_render_kb": {
-      "direction": "lower_better",
-      "judge": "mean",
-      "advisory_above": 47.56,
-      "basis": "max observed 38.0469 over 2 S31 GSP captures x 1.25"
     },
     "steady_state/stack_hwm_worker0_kb": {
       "direction": "higher_better",

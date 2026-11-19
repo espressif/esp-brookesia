@@ -260,18 +260,22 @@ def compare_reports(
                 "regressed": regressed,
                 "ok": ok,
             }
-    # Intersecting only covers what both sides emitted: a gated baseline metric that
-    # the optimized run lost would be skipped and still return pass. Fail explicitly.
+    # Coverage must be symmetric: a gated metric present on one side only is a
+    # gap whichever side dropped it, and the same holds for a gated metric that
+    # lives in a scenario only one side emitted. Iterating the baseline only
+    # (or intersecting the sides) skips the optimized-only shapes and still
+    # returns pass — the exam never shrinks silently.
     coverage_gaps: List[Dict[str, str]] = []
-    for scenario, scenario_data in base_scenarios.items():
+    for scenario in sorted(set(base_scenarios) | set(opt_scenarios)):
         if scenario in RECORD_ONLY_SCENARIOS:
             continue
-        opt_metrics = opt_scenarios.get(scenario, {}).get("metrics", {})
-        for name in scenario_data.get("metrics", {}):
+        base_metrics = set(base_scenarios.get(scenario, {}).get("metrics", {}))
+        opt_metrics = set(opt_scenarios.get(scenario, {}).get("metrics", {}))
+        for name in sorted(base_metrics | opt_metrics):
             row = thresholds.get(name)
             if row is None or row.get("record_only"):
                 continue
-            if name not in opt_metrics:
+            if name not in base_metrics or name not in opt_metrics:
                 coverage_gaps.append({"scenario": scenario, "metric": name})
                 all_ok = False
 

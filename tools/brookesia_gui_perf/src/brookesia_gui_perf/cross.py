@@ -27,12 +27,22 @@ preregistered contract metrics only:
   and only its delta_pct is withdrawn. Cell comparability never touches
   parity.ok, which stays a metadata-level verdict;
 - the mixed_load push shapes are asymmetric by construction (GSP has no batch
-  API): the LVGL side pushes in batch mode (one gui_set_binding_values call per
-  tick) while the GSP side pushes in single mode (three separate set_text calls
-  per tick), which biases submit_ms (three enqueue-call overheads vs one) and
-  the enqueue burst shape the render queue absorbs. Aligning is not possible,
-  so this is a declared measurement-note item of both bake-off reports'
-  fairness tables — never a parity or comparability condition;
+  API): the LVGL side pushes in batch mode (one gui_set_binding_values call
+  per tick carrying three updates) while the GSP side pushes in single mode
+  (one set_text call per tick on the active scene's mounted header title;
+  the GSP window size is an explicit per-scenario parameter and
+  push_load/push_ladder keep three GSP set_text calls per tick to mirror
+  their three-key batches). submit_ms therefore compares one enqueue call
+  against one enqueue call carrying different payloads, and the render queue
+  absorbs a different burst shape; aligning is not possible, so this stays a
+  declared measurement-note item of both bake-off reports' fairness tables —
+  never a parity or comparability condition;
+- the event_dispatch_ms anchor differs per backend: the LVGL driver anchors
+  press -> the LV_EVENT_PRESSED callback, the GSP driver anchors release ->
+  the framework CALL event; the two anchors measure different dispatch
+  windows, so their delta is a declared measurement-note item (the contract's
+  dispatch acceptance evidence comes from the dedicated feedback_delay
+  scenario on each side);
 - extra metrics a side still emits (e.g. the LVGL legacy bytes_per_lvgl_object)
   are ignored: they are neither compared nor reported as violations.
 """
@@ -41,6 +51,7 @@ import importlib.resources as resources
 import json
 import math
 import statistics
+import sys
 from typing import Any, Dict, List, Optional, Set
 
 from brookesia_gui_perf.report import validate_report
@@ -204,6 +215,47 @@ ADVISORY_RESOURCE_BY_BOARD: Dict[str, str] = {
 ADVISORY_DEFAULT_RESOURCE = "gsp_advisory.json"
 
 
+def _advisory_from_text(text: str, resource: str) -> Dict[str, Any]:
+    """Parse one shipped advisory table body into its per-cell mapping.
+
+    The advisory is a non-gating annotation, so corruption degrades to an
+    empty table (with a stderr warning naming the file), never to an error —
+    the same contract as a missing resource. Entries whose ``judge`` is not
+    "mean" are dropped with a warning too: cross annotates the cross-capture
+    mean only, so a band derived from another judge (a future p95 band, say)
+    would silently annotate the wrong statistic.
+    """
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
+        print(
+            f"warning: advisory table {resource} is not valid JSON ({exc}); "
+            "degrading to no annotations",
+            file=sys.stderr,
+        )
+        return {}
+    table = payload.get("advisory") if isinstance(payload, dict) else None
+    if not isinstance(table, dict):
+        print(
+            f"warning: advisory table {resource} carries no advisory mapping; "
+            "degrading to no annotations",
+            file=sys.stderr,
+        )
+        return {}
+    kept: Dict[str, Any] = {}
+    for cell, entry in table.items():
+        judge = entry.get("judge") if isinstance(entry, dict) else None
+        if judge != "mean":
+            print(
+                f"warning: advisory cell {cell} in {resource} judges on {judge!r}; "
+                "cross annotates the cross-capture mean only, so the band is dropped",
+                file=sys.stderr,
+            )
+            continue
+        kept[cell] = entry
+    return kept
+
+
 def load_advisory(board_id: Optional[str] = None) -> Dict[str, Any]:
     """The shipped GSP advisory bands for one board (per contract cell, non-gating).
 
@@ -212,16 +264,17 @@ def load_advisory(board_id: Optional[str] = None) -> Dict[str, Any]:
     table, every other board falls back to the P4 default. Advisory is
     optional by nature: a package build without the resource (or a caller
     wanting no annotations) degrades to an empty table, never to an error —
-    breaches are watch flags, not verdicts.
+    breaches are watch flags, not verdicts. A present-but-corrupt table
+    degrades the same way, after naming the file on stderr.
     """
     resource = ADVISORY_RESOURCE_BY_BOARD.get(board_id or "", ADVISORY_DEFAULT_RESOURCE)
     try:
-        data = resources.files("brookesia_gui_perf").joinpath(
+        text = resources.files("brookesia_gui_perf").joinpath(
             resource
         ).read_text(encoding="utf-8")
     except (FileNotFoundError, ModuleNotFoundError):
         return {}
-    return json.loads(data).get("advisory", {})
+    return _advisory_from_text(text, resource)
 
 
 def cross_reports(
@@ -241,6 +294,12 @@ def cross_reports(
     with the sign preserved; a zero LVGL mean yields 0.0 only when GSP is also
     zero, otherwise None (same convention as compare.improvement_pct).
 
+    The advisory bands are per board family: when the caller does not pass a
+    table, the board is derived from the first GSP report's metadata.board_id
+    (parity already requires every report of both sides to carry the same
+    board_id), so library callers grade S31 captures with the S31 bands
+    without CLI wiring.
+
     A cell whose captures carry miss sentinels or a per-capture CV above
     stats.CV_LIMIT is not comparable: it stays in the output with its
     values/means intact (they feed the report's section-5 table), with
@@ -250,7 +309,12 @@ def cross_reports(
     """
     violations: List[str] = []
     if advisory_table is None:
-        advisory_table = load_advisory()
+        board_id = None
+        if gsp_reports and isinstance(gsp_reports[0], dict):
+            metadata = gsp_reports[0].get("metadata")
+            if isinstance(metadata, dict):
+                board_id = metadata.get("board_id")
+        advisory_table = load_advisory(board_id)
     advisory_breaches: List[str] = []
     if not lvgl_reports:
         violations.append("lvgl side has no reports")

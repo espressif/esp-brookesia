@@ -71,6 +71,16 @@ constexpr int64_t kLatencyTimeoutMs = 2 * static_cast<int64_t>(LV_DEF_REFR_PERIO
 // strings (a binding push whose text never changes draws no new frame).
 constexpr uint32_t kPushTagBase = 900000;
 
+// mixed_load teardown adapter-lock retry bound. The scenario loops' 100 ms
+// tick window can lose the race against an in-flight render frame (S31
+// composite frames run ~310 ms), so the teardown retries once with the same
+// 5 s bound the legacy flow's teardown paths use (kTeardownLockTimeoutMs in
+// perf_eval_lvgl.cpp). A second timeout is logged at ERROR and the tap
+// fixture is left allocated — deleting LVGL objects without the lock would
+// race the adapter's indev/render task (esp_lv_adapter_lock must precede any
+// LVGL object access), so a bounded, loudly logged leak is the safe fallback.
+constexpr uint32_t kMixedTeardownLockTimeoutMs = 5000;
+
 int64_t now_ms()
 {
     return esp_timer_get_time() / 1000;
@@ -654,7 +664,19 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
                      static_cast<double>(w1.frames - w0.frames));
         }
     }
-    if (esp_lv_adapter_lock(kTickLockTimeoutMs) == ESP_OK) {
+    // Teardown under the adapter lock, same discipline as creation. Deleting
+    // the indev/button without the lock is not a fallback: the adapter's LVGL
+    // task runs the indev reads and rendering under this same lock, so an
+    // unlocked lv_indev_delete/lv_obj_delete would race an in-flight cycle.
+    // The 100 ms tick bound can lose that race, so retry once with the 5 s
+    // teardown bound; if even that fails, log at ERROR and leave the fixture
+    // allocated — a bounded, loudly logged leak — and continue the normal
+    // end-of-scenario path.
+    esp_err_t lock_err = esp_lv_adapter_lock(kTickLockTimeoutMs);
+    if (lock_err != ESP_OK) {
+        lock_err = esp_lv_adapter_lock(kMixedTeardownLockTimeoutMs);
+    }
+    if (lock_err == ESP_OK) {
         if (tap_indev != nullptr) {
             lv_indev_delete(tap_indev);
         }
@@ -662,6 +684,13 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             lv_obj_delete(tap_btn);
         }
         esp_lv_adapter_unlock();
+    } else if (tap_indev != nullptr || tap_btn != nullptr) {
+        ESP_LOGE(TAG, "mixed_load: adapter lock timeout at teardown; tap fixture "
+                      "(indev/button) left allocated and the synthetic indev keeps "
+                      "running into the later scenarios");
+    } else {
+        ESP_LOGE(TAG, "mixed_load: adapter lock timeout at teardown (no fixture "
+                      "was allocated)");
     }
     stop_bench_app(sys, app_id);
     printf("PerfEval: scenario %s end (dispatch_misses=%u switch_misses=%u)\n",

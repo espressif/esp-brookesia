@@ -167,6 +167,13 @@ class ReportTests(unittest.TestCase):
         report = build_report(make_records(33), warmup=3)
         self.assertEqual(report["metadata"]["warmup_rounds"], 3)
 
+    def test_negative_warmup_is_rejected(self):
+        # samples[warmup:] drops the HEAD of the capture; a negative warmup
+        # would slice the TAIL instead, silently discarding the real samples,
+        # so the library refuses it instead of mis-slicing.
+        with self.assertRaises(ValueError):
+            build_report(make_records(33), warmup=-1)
+
     def test_judgment_value(self):
         stats = {"mean": 1.0, "p95": 2.0, "p99": 3.0}
         self.assertEqual(judgment_value(stats, "p95"), 2.0)

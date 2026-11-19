@@ -201,6 +201,7 @@ target_test_examples_system_perf_eval_gsp:
   tags:
     - ${IDF_TARGET}
     - ${ENV_TAG}
+    - longtime
   variables:
     TEST_TARGET: ${IDF_TARGET}
     # This file only, and IDF_VERSION "6.2" to match the GSP build job's image:
