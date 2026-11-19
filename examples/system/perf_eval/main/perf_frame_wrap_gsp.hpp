@@ -13,7 +13,16 @@
 // only into the GSP build, together with the --wrap esp_lcd_panel_draw_bitmap
 // shim). The wrap counters run on the GSP render task; readers on the carrier
 // task take window deltas for fps / flush_rate derivations.
+//
+// Accounting rule: esp_lcd_panel_draw_bitmap takes half-open coordinates
+// (x_end/y_end exclusive), and the valid-frame counters (flush_count,
+// px_total, frame_count, the latency endpoint) count a draw only after the
+// panel call returned ESP_OK on a non-empty region — a failed or empty submit
+// commits nothing and never closes a first-frame window. flushes_attempted
+// counts every submit (record-only, diagnostics) and us_total accumulates the
+// real call's wall time for every submit.
 void perf_gsp_wrap_reset_window();
+uint64_t perf_gsp_flushes_attempted();
 uint64_t perf_gsp_flush_count();
 uint64_t perf_gsp_frame_count();
 uint64_t perf_gsp_px_total();

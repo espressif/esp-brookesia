@@ -9,11 +9,28 @@
 // the GSP render task, where a lock or an allocation would deadlock or
 // perturb the very frame it is timing — then forwards to the real call.
 //
-// Frame rule: on this pipeline every draw_bitmap write commits a full frame
-// buffer (the smoke captures showed one full-screen flush per repaint), so a
-// px>0 flush IS a completed frame and fps derivations are plain window deltas
-// of frame_count — the same flush-layer footing as the LVGL FrameProbe's
-// px>0 REFR_READY cycles.
+// Area convention: esp_lcd_panel_draw_bitmap takes HALF-OPEN coordinates
+// (x_end/y_end are exclusive — esp_lcd_panel_ops.h: "x_end is not
+// included"), so the committed area is (x_end-x_start)*(y_end-y_start) and a
+// full 800x480 frame is exactly 384000 px; a region with x_end<=x_start or
+// y_end<=y_start is empty and commits 0 px (the same clamp covers the old
+// degenerate-region underflow case: an empty span can no longer underflow
+// into a phantom ~2^32-wide area).
+//
+// Accounting rule: flush_count/px_total/frame_count and the shared latency
+// endpoint count a draw only AFTER the panel call returns ESP_OK — a frame
+// is a draw the panel actually accepted, so a failed LCD call commits no
+// pixels, counts no frame and never closes a first-frame latency window
+// (the armed window stays open for the next accepted frame). flushes_attempted
+// counts every submit before the call, record-only, so rejected/failed
+// submits stay visible in the diagnostics. us_total wraps the real call as
+// before and accumulates for every submit.
+//
+// Frame rule: on this pipeline every accepted draw_bitmap write commits a
+// full frame buffer (the smoke captures showed one full-screen flush per
+// repaint), so a px>0 accepted flush IS a completed frame and fps
+// derivations are plain window deltas of frame_count — the same flush-layer
+// footing as the LVGL FrameProbe's px>0 REFR_READY cycles.
 #include "perf_frame_wrap_gsp.hpp"
 
 #include <atomic>
@@ -28,6 +45,7 @@
 namespace {
 
 struct GspWrapProbe {
+    std::atomic<uint64_t> flushes_attempted{0};
     std::atomic<uint64_t> flush_count{0};
     std::atomic<uint64_t> px_total{0};
     std::atomic<uint64_t> us_total{0};
@@ -73,28 +91,43 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
 )
 {
     const int64_t now = esp_timer_get_time();
-    // A degenerate region (x_end < x_start or y_end < y_start) would underflow
-    // the unsigned span into a ~2^32-wide phantom area and count as a px>0
-    // frame; a flush that commits no pixels is not a frame, so clamp it
-    // before the multiply.
+    // Half-open area (see the file header): the committed rectangle is
+    // (x_end-x_start) x (y_end-y_start) — end-exclusive, so the degenerate
+    // and exactly-boundary regions (x_end<=x_start or y_end<=y_start) are the
+    // same expression and clamp to 0 px before the multiply.
     const uint32_t px =
-        (x_end < x_start || y_end < y_start)
-        ? 0
-        : static_cast<uint32_t>(x_end - x_start + 1) *
-        static_cast<uint32_t>(y_end - y_start + 1);
+        (x_end > x_start && y_end > y_start)
+        ? static_cast<uint32_t>(x_end - x_start) *
+        static_cast<uint32_t>(y_end - y_start)
+        : 0;
 
-    g_wrap.flush_count.fetch_add(1, std::memory_order_relaxed);
-    g_wrap.px_total.fetch_add(px, std::memory_order_relaxed);
-    if (px > 0) {
-        g_wrap.frame_count.fetch_add(1, std::memory_order_relaxed);
-    }
-    if (g_wrap.lat_armed.load(std::memory_order_relaxed) && px > 0) {
-        int64_t expected = 0;
-        g_wrap.lat_first_px_us.compare_exchange_strong(expected, now, std::memory_order_relaxed);
-    }
+    // Attempted submit, counted before the panel call: a rejected or failed
+    // draw never reaches the frame counters below, but it stays visible in
+    // this record-only diagnostic.
+    g_wrap.flushes_attempted.fetch_add(1, std::memory_order_relaxed);
 
     const esp_err_t ret =
         __real_esp_lcd_panel_draw_bitmap(panel, x_start, y_start, x_end, y_end, color_data);
+    // Post-accept accounting: the valid-frame counters and the latency
+    // endpoint only see a draw the panel actually took (ESP_OK) and one that
+    // committed pixels. The endpoint stamps the COMPLETION time, so a failed
+    // LCD call never closes a first-frame window and the armed window stays
+    // open for the next accepted frame (the first-CAS pairing with
+    // frame_latency_arm is unchanged: arm resets lat_first_px_us to 0 and the
+    // first accepted completion CASes its stamp in).
+    if (ret == ESP_OK && px > 0) {
+        g_wrap.flush_count.fetch_add(1, std::memory_order_relaxed);
+        g_wrap.px_total.fetch_add(px, std::memory_order_relaxed);
+        g_wrap.frame_count.fetch_add(1, std::memory_order_relaxed);
+        const int64_t done = esp_timer_get_time();
+        if (g_wrap.lat_armed.load(std::memory_order_relaxed)) {
+            int64_t expected = 0;
+            g_wrap.lat_first_px_us.compare_exchange_strong(expected, done, std::memory_order_relaxed);
+        }
+    }
+    // The us_total span keeps wrapping the real call as before and
+    // accumulates for every submit: it measures the LCD path's wall time, not
+    // frame validity.
     int64_t span = esp_timer_get_time() - now;
     if (span < 0) {
         span = 0;
@@ -113,6 +146,11 @@ void perf_gsp_wrap_reset_window()
 uint64_t perf_gsp_flush_count()
 {
     return g_wrap.flush_count.load(std::memory_order_relaxed);
+}
+
+uint64_t perf_gsp_flushes_attempted()
+{
+    return g_wrap.flushes_attempted.load(std::memory_order_relaxed);
 }
 
 uint64_t perf_gsp_frame_count()
