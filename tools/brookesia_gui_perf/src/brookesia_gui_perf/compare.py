@@ -33,11 +33,12 @@ RECORD_ONLY_SCENARIOS = {
 # LVGL-vs-GSP comparison, and cross.py is their acceptance gate -- it already
 # refuses a common scenario (or contract metric) missing from either side.
 # A shipped baseline paired with a current capture therefore legitimately
-# lacks them, and the symmetric coverage walk must not report that pairing
-# as a gate the capture dropped. The scenarios the shipped baseline actually
-# carries (feedback_delay, lifecycle_leak, steady_state, the legacy flow's
-# own scenarios) are deliberately absent here: they keep the full symmetric
-# coverage check.
+# lacks them, and the coverage walk exempts a cross-only scenario only while
+# a side lacks it ENTIRELY (the shipped-baseline case): once both sides
+# carry it, the scenario keeps the full symmetric coverage check. The
+# scenarios the shipped baseline actually carries (feedback_delay,
+# lifecycle_leak, steady_state, the legacy flow's own scenarios) are
+# deliberately absent here: they were never exempt.
 CROSS_ONLY_SCENARIOS = frozenset({
     "startup",
     "scene_cycle",
@@ -288,14 +289,18 @@ def compare_reports(
     for scenario in sorted(set(base_scenarios) | set(opt_scenarios)):
         if scenario in RECORD_ONLY_SCENARIOS:
             continue
-        if scenario in CROSS_ONLY_SCENARIOS:
+        if scenario in CROSS_ONLY_SCENARIOS and not (
+            scenario in base_scenarios and scenario in opt_scenarios
+        ):
             # These are judged by the cross-runtime comparison (cross.py),
             # which requires every common scenario on both sides; the shipped
-            # same-backend baselines predate their drivers, so a one-sided
-            # presence here is a legitimate baseline pairing, not a gate the
-            # capture dropped. Scenario-level on purpose: every scenario the
-            # shipped baseline actually carries keeps the full symmetric
-            # check this walk performs on its metrics.
+            # same-backend baselines predate their drivers, so a side that
+            # lacks the scenario ENTIRELY is a legitimate baseline pairing,
+            # not a gate the capture dropped. The exemption is exactly that
+            # case and nothing more: once BOTH sides carry the scenario (two
+            # current captures), compare.py is also its same-backend
+            # regression gate, and a gated metric dropped from one side is a
+            # coverage gap here like in any legacy scenario.
             continue
         base_metrics = set(base_scenarios.get(scenario, {}).get("metrics", {}))
         opt_metrics = set(opt_scenarios.get(scenario, {}).get("metrics", {}))

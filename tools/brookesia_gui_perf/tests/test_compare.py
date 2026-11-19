@@ -347,10 +347,26 @@ class CrossOnlyScenarioCoverageTests(unittest.TestCase):
         )
         self.assertFalse(result["pass"])
 
+    def test_both_sided_cross_only_scenario_gated_metric_gap_fails(self):
+        # The exemption covers only the whole-scenario absence of a
+        # shipped-baseline pairing. When BOTH sides carry a cross-only
+        # scenario (two current captures), a gated metric dropped from one
+        # side is a coverage gap exactly like in a legacy scenario: the
+        # intersection grading walk alone would never see it.
+        first = self._current_shape(self._shipped_baseline())
+        second = self._current_shape(self._shipped_baseline())
+        second["scenarios"]["mixed_load"]["metrics"].pop("event_dispatch_ms")
+        result = compare_reports(first, second)
+        self.assertEqual(
+            result["coverage_gaps"],
+            [{"scenario": "mixed_load", "metric": "event_dispatch_ms"}],
+        )
+        self.assertFalse(result["pass"])
+
     def test_two_current_captures_still_grade_the_cross_only_scenarios(self):
-        # The exemption covers the coverage gate only: when both sides carry
-        # the common suite (two current captures), the grading loop still
-        # judges the gated cells against their threshold rows.
+        # When both sides carry the common suite (two current captures), the
+        # grading loop still judges the gated cells against their threshold
+        # rows.
         first = self._current_shape(self._shipped_baseline())
         second = self._current_shape(self._shipped_baseline())
         result = compare_reports(first, second)
