@@ -313,8 +313,12 @@ void feedback_screen_build()
     g_comp.swatch = sw;
     g_comp.counter_label = cnt;
     g_comp.fb_screen = scr;
-    // Lands inside the button and clear of the swatch.
-    frame_probe_fb_set_point(512, 240);
+    // Lands inside the button and clear of the swatch. The button is centered
+    // with a -60 y offset on every panel, so the point derives from the
+    // display symbols instead of 1024x600 literals (the S31 build's button
+    // center is (400,180); a literal 512,240 missed it by 2 px in x, so all
+    // 40 taps missed on that board).
+    frame_probe_fb_set_point(kDisplayW / 2, kDisplayH / 2 - 60);
 }
 
 void batch_screen_build()

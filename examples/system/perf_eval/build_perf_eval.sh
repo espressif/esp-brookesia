@@ -40,7 +40,9 @@ CONFIG_SPEC="$CONFIG_FILE=board.$BOARD_ALIAS"
 # alias carries the silicon (esp32_s31_korvo1 -> esp32s31, the P4 boards -> esp32p4).
 case "$BOARD_ALIAS" in
     *s31*) BOARD_EXPECTED_TARGET="esp32s31" ;;
-    *) BOARD_EXPECTED_TARGET="esp32p4" ;;
+    *p4*) BOARD_EXPECTED_TARGET="esp32p4" ;;
+    *) echo "perf_eval: unknown board family: BOARD='$BOARD' (expected a P4 or an S31 Korvo board alias)" >&2
+       exit 1 ;;
 esac
 if [ "$BOARD_EXPECTED_TARGET" != "$TARGET" ]; then
     echo "perf_eval: BOARD '$BOARD' implies target '$BOARD_EXPECTED_TARGET' but TARGET is '$TARGET'; re-run with TARGET=$BOARD_EXPECTED_TARGET" >&2

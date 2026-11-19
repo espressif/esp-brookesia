@@ -686,8 +686,9 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         esp_lv_adapter_unlock();
     } else if (tap_indev != nullptr || tap_btn != nullptr) {
         ESP_LOGE(TAG, "mixed_load: adapter lock timeout at teardown; tap fixture "
-                      "(indev/button) left allocated and the synthetic indev keeps "
-                      "running into the later scenarios");
+                      "(indev/button) left allocated - mixed_load is the final"
+                      " driver, so the stray indev runs only until the flow's"
+                      " own final teardown");
     } else {
         ESP_LOGE(TAG, "mixed_load: adapter lock timeout at teardown (no fixture "
                       "was allocated)");

@@ -271,7 +271,10 @@ double gsp_tap_dispatch(esp_gsp_handle_t handle, int16_t x, int16_t y, uint32_t 
         vTaskDelay(pdMS_TO_TICKS(2));
     }
     const int64_t action = bench_probe->last_action_us.load(std::memory_order_relaxed);
-    if (action == 0) {
+    if (action == 0 || action <= release_t0) {
+        // A stamp at or before the release inject means a press-dispatched
+        // CALL or a stamp that raced the clear above: not a measured
+        // dispatch, and recording it would archive a negative "valid" ms.
         ++misses;
         return -1.0;
     }
@@ -493,6 +496,17 @@ void run_gsp_lifecycle_leak(System &sys, Emitter &em, MetricSet &ms)
     // PSRAM-less board reports free 0, which collapses its peak to 0.
     size_t sram_min_free = SIZE_MAX;
     size_t psram_min_free = SIZE_MAX;
+    // One sample before the first switch: show_scene is async, so
+    // unmount/mount churn around the first switch and tail allocations from
+    // the previous stage otherwise go unobserved until the +100 ms dwell.
+    const size_t sram_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const size_t psram_before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    if (sram_before < sram_min_free) {
+        sram_min_free = sram_before;
+    }
+    if (psram_before < psram_min_free) {
+        psram_min_free = psram_before;
+    }
     for (uint32_t i = 0; i < kLeakCycles; ++i) {
         (void)surface.show_scene(scene);
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -689,8 +703,10 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // the dispatch endpoint running
 // from the release inject to the framework's CALL event stamp in on_action —
 // the 80 ms press-hold dwell is harness gesture shape, not framework latency.
-// The smoke phase verifies the tap lands, and a full-miss run switches the
-// target control, the tap-target fallback rule: retarget when a full run misses every tap.
+// The smoke phase verifies the tap lands. There is no runtime fallback: the
+// tap table is static, and a full-miss run is the signal to retarget the
+// table (a manual, rebuild-included procedure) - the firmware never switches
+// the target control itself.
 // Record-only extras on the action seconds: tap_px_delta / tap_flush_delta
 // (wrap-counter deltas over the press-inject-to-CALL window) and
 // tap_render_busy_ms (the esp_gsp_render_stats busy delta over the window).
@@ -803,6 +819,11 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             // is the framework CALL event, the switch endpoint the first paint.
             // The tap window covers exactly the tap helper (press inject to
             // the CALL event poll): the switch's own paint below stays out.
+            // At switch_idx 0 the active scene is the manually mounted wifi
+            // scene, so this expression does not name wifi's row for the
+            // first taps (the index is exact from the second switch onward);
+            // every non-home row is the same {60,37} back-target on both
+            // boards, so the early taps still land.
             const SceneTapPoint &tap =
                 kTapPoints[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
             perf_gsp_tap_window_open(handle);
