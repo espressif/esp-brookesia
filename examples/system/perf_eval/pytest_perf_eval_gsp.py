@@ -116,11 +116,15 @@ GSP_SCENARIOS = [
 # "--decode-panic backtrace"; that string is host-side output, so a bare
 # "panic" substring match would flag it. The lookbehind keeps that line out,
 # and the explicit signatures below never appear in it either.
+# The backtrace pattern requires the IDF addr:addr form
+# ("Backtrace: 0x400d1234:0x3ffb1e80"). A bare "Backtrace: 0x" also matches
+# truncated or documentary text that is not a panic dump; Guru Meditation,
+# abort, assert and reboot lines still catch a panic whose backtrace is corrupt.
 PANIC_PATTERNS = [
     r'(?<!decode-)panic',  # "Guru Meditation Error: Core 0 panic'ed" / "panicked at"
     r'abort\(\) was called',
     r'assert failed:',
-    r'Backtrace: 0x',
+    r'Backtrace:\s*0x[0-9a-fA-F]+:0x',
     r'Rebooting\.\.\.',
 ]
 

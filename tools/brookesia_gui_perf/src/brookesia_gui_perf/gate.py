@@ -16,20 +16,38 @@ VALID_LOG_LEVELS = {"WARN", "ERROR", "NONE"}
 
 
 def check_validity(metadata: Dict[str, Any]) -> List[str]:
-    """Spec section 1.4 benchmark-validity rules. Empty list means valid."""
+    """Spec section 1.4 benchmark-validity rules. Empty list means valid.
+
+    A present ``benchmark_validity`` that is not a mapping, and a
+    ``log_level`` that is not a string, are validity violations. They used
+    to raise (``AttributeError`` on ``True.get``, ``TypeError`` when a list
+    is tested for set membership) and abort the whole cross batch before
+    any diagnostic JSON was written.
+    """
     violations: List[str] = []
-    bv = metadata.get("benchmark_validity") or {}
+    raw = metadata.get("benchmark_validity", {})
+    if not isinstance(raw, dict):
+        return [
+            "benchmark_validity must be a mapping, "
+            f"got {type(raw).__name__}"
+        ]
+    bv = raw
     ratio = bv.get("draw_buf_ratio")
     min_ratio = 0.05 if bv.get("opa_scene") else 0.10
-    if not isinstance(ratio, (int, float)) or ratio < min_ratio:
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or ratio < min_ratio:
         violations.append(f"benchmark_validity.draw_buf_ratio {ratio!r} < {min_ratio}")
     if bv.get("asserts_enabled") is not False:
         violations.append("benchmark_validity.asserts_enabled must be false")
     if bv.get("opt_enabled") is not True:
         violations.append("benchmark_validity.opt_enabled must be true")
-    if bv.get("log_level") not in VALID_LOG_LEVELS:
+    log_level = bv.get("log_level")
+    if not isinstance(log_level, str):
         violations.append(
-            f"benchmark_validity.log_level {bv.get('log_level')!r} not in {sorted(VALID_LOG_LEVELS)}"
+            f"benchmark_validity.log_level must be a string, got {log_level!r}"
+        )
+    elif log_level not in VALID_LOG_LEVELS:
+        violations.append(
+            f"benchmark_validity.log_level {log_level!r} not in {sorted(VALID_LOG_LEVELS)}"
         )
     if bv.get("heap_trace_overflow") is not False:
         violations.append("benchmark_validity.heap_trace_overflow must be false")

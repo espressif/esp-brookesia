@@ -121,9 +121,11 @@ inline constexpr const char *kMetricSubmitMs = "submit_ms";
 inline constexpr const char *kMetricFps = "fps";
 inline constexpr const char *kMetricFlushRate = "flush_rate";
 // push_load record-only diagnostic: the per-second flush SUBMITS behind
-// flush_rate, which counts only the submits the panel accepted - attempted
-// minus accepted is the rejected share, so a failing LCD path stays visible
-// next to the accepted rate it no longer feeds.
+// flush_rate, which counts only the submits the panel accepted. Both
+// counters close on the LCD call's return, so attempted minus accepted is
+// the share that completed inside the window as a failure (or an empty
+// region) — a successful submit that straddles the window boundary is not
+// a rejection in either window.
 inline constexpr const char *kMetricFlushesAttemptedPerS = "flushes_attempted_per_s";
 inline constexpr const char *kMetricUpdatesPerS = "updates_per_s";
 // push_load record-only diagnostic: the per-second update ATTEMPTS (per tick,

@@ -64,12 +64,53 @@ constexpr const char *kFixtureProvenance = "in_repo_super";
 constexpr int32_t sram_budget_kb = 512;
 constexpr int32_t psram_budget_kb = 32768;
 
-// v1.8 section 1.4 benchmark-validity block. The host gate rejects any report
-// whose draw_buf_ratio is below the floor or whose asserts are still enabled,
-// so these are declared here rather than inferred.
-const char *kBenchmarkValidity =
-    R"({"draw_buf_ratio":1.0,"opa_scene":false,"asserts_enabled":false,)"
-    R"("opt_enabled":true,"log_level":"WARN","heap_trace_overflow":false})";
+// v1.8 section 1.4 benchmark-validity block. draw_buf_ratio / opa_scene /
+// heap_trace_overflow describe this carrier's scene and tracing setup.
+// log_level, asserts_enabled and opt_enabled are the compiled Kconfig: a
+// GSP build with CONFIG_LOG_DEFAULT_LEVEL_INFO still executing ESP_LOGI used
+// to emit the same WARN/asserts-off/opt-on literal as a real benchmark
+// build, and cross only checks the declaration. The sdkconfig.defaults of
+// this example select the valid configuration; any other build states it.
+const char *benchmark_log_level()
+{
+#if CONFIG_LOG_DEFAULT_LEVEL_NONE
+    return "NONE";
+#elif CONFIG_LOG_DEFAULT_LEVEL_ERROR
+    return "ERROR";
+#elif CONFIG_LOG_DEFAULT_LEVEL_WARN
+    return "WARN";
+#elif CONFIG_LOG_DEFAULT_LEVEL_INFO
+    return "INFO";
+#elif CONFIG_LOG_DEFAULT_LEVEL_DEBUG
+    return "DEBUG";
+#elif CONFIG_LOG_DEFAULT_LEVEL_VERBOSE
+    return "VERBOSE";
+#else
+    return "UNKNOWN";
+#endif
+}
+
+std::string benchmark_validity_json()
+{
+#if CONFIG_COMPILER_OPTIMIZATION_PERF || CONFIG_COMPILER_OPTIMIZATION_SIZE
+    constexpr bool opt_enabled = true;
+#else
+    constexpr bool opt_enabled = false;
+#endif
+#if CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE
+    constexpr bool asserts_enabled = false;
+#else
+    constexpr bool asserts_enabled = true;
+#endif
+    std::string json = R"({"draw_buf_ratio":1.0,"opa_scene":false,"asserts_enabled":)";
+    json += asserts_enabled ? "true" : "false";
+    json += R"(,"opt_enabled":)";
+    json += opt_enabled ? "true" : "false";
+    json += R"(,"log_level":")";
+    json += benchmark_log_level();
+    json += R"(","heap_trace_overflow":false})";
+    return json;
+}
 } // namespace
 
 #if CONFIG_BROOKESIA_GUI_BACKEND_GSP
@@ -126,7 +167,7 @@ void emit_metadata_gsp()
     json += "\"fast_action_dispatch\":false,";
     json += "\"stat_basis\":\"P95 for latency, mean for ratios\",";
     json += "\"present_semantics\":\"submitted\",";
-    json += "\"benchmark_validity\":" + std::string(kBenchmarkValidity);
+    json += "\"benchmark_validity\":" + benchmark_validity_json();
     json += "}";
 
     Emitter emitter;
@@ -182,7 +223,7 @@ void emit_metadata()
             ",\"bytes\":" + std::to_string(perf_eval_res_doc_bytes) + "},";
     json += "\"stat_basis\":\"P95 for latency, mean for ratios\",";
     json += "\"present_semantics\":\"submitted\",";
-    json += "\"benchmark_validity\":" + std::string(kBenchmarkValidity);
+    json += "\"benchmark_validity\":" + benchmark_validity_json();
     json += "}";
 
     Emitter emitter;

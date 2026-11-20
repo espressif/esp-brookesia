@@ -19,8 +19,10 @@
 // px_total, frame_count, the latency endpoint) count a draw only after the
 // panel call returned ESP_OK on a non-empty region — a failed or empty submit
 // commits nothing and never closes a first-frame window. flushes_attempted
-// counts every submit (record-only, diagnostics) and us_total accumulates the
-// real call's wall time for every submit.
+// counts every submit on the same return as the accept (record-only,
+// diagnostics), so a call that straddles a sample window belongs entirely
+// to the window where it completed. us_total accumulates the real call's
+// wall time for every submit.
 void perf_gsp_wrap_reset_window();
 uint64_t perf_gsp_flushes_attempted();
 uint64_t perf_gsp_flush_count();

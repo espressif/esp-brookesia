@@ -119,3 +119,10 @@ CONFIG_BROOKESIA_SYSTEM_CORE_WORKER_STACK_SIZE=131072
 CONFIG_BROOKESIA_GUI_LVGL_ENABLE_PERF_PROBE=y
 CONFIG_BROOKESIA_SYSTEM_CORE_ENABLE_GUI_BINDING_PROBE=y
 CONFIG_BROOKESIA_HAL_ADAPTOR_STORAGE_FILE_SYSTEM_LITTLEFS_PARTITION_LABEL="perf_eval_data"
+
+# Spec section 1.4 benchmark validity. emit_metadata reports log_level,
+# asserts_enabled and opt_enabled from this Kconfig, so an INFO or
+# assertions-on build is declared as such and cross excludes it. The
+# benchmark build itself is the configuration the gate accepts.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y

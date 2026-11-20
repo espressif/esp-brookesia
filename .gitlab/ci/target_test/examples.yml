@@ -152,8 +152,9 @@ target_test_examples_system_perf_eval:
     - .rules:build:examples_system_perf_eval
   # Advisory on purpose: this is the first hardware run. Section 3.1's gates
   # (all screens mounted, object count, completion marker) are structural and
-  # board-independent, but give the serial path a few green cycles on the
-  # tagged runner before flipping this to false to make them blocking.
+  # board-independent. Flip allow_failure to false after three consecutive
+  # green runs of this job on the tagged runner. Until that bar is met, a
+  # red job stays advisory and must not block the pipeline.
   allow_failure: true
   needs:
     - job: "build_examples_system_perf_eval"
@@ -185,8 +186,9 @@ target_test_examples_system_perf_eval_gsp:
   # Advisory on purpose, same posture as the LVGL job above: this is the first
   # hardware run for the GSP carrier. The asserts are structural (backend named
   # on the carrier line, GSP_BUNDLE runtime type, scenario markers, completed
-  # record), so give the serial path a few green cycles on the tagged runner
-  # before flipping this to false to make them blocking.
+  # record). Flip allow_failure to false after three consecutive green runs
+  # of this job on the tagged runner. Until that bar is met, a red job stays
+  # advisory and must not block the pipeline.
   allow_failure: true
   needs:
     - job: "build_examples_system_perf_eval_gsp"

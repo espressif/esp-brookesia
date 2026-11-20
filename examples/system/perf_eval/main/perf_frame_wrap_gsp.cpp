@@ -22,9 +22,12 @@
 // is a draw the panel actually accepted, so a failed LCD call commits no
 // pixels, counts no frame and never closes a first-frame latency window
 // (the armed window stays open for the next accepted frame). flushes_attempted
-// counts every submit before the call, record-only, so rejected/failed
-// submits stay visible in the diagnostics. us_total wraps the real call as
-// before and accumulates for every submit.
+// counts every submit on that same return, record-only, so a call that
+// starts in one sample window and returns in the next is entirely the
+// completion window's event. attempted minus accepted is then the submits
+// that returned a failure (or an empty region) inside the window, not a
+// successful call that straddled the boundary. us_total wraps the real call
+// as before and accumulates for every submit.
 //
 // Frame rule: on this pipeline every accepted draw_bitmap write commits a
 // full frame buffer (the smoke captures showed one full-screen flush per
@@ -101,13 +104,12 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
         static_cast<uint32_t>(y_end - y_start)
         : 0;
 
-    // Attempted submit, counted before the panel call: a rejected or failed
-    // draw never reaches the frame counters below, but it stays visible in
-    // this record-only diagnostic.
-    g_wrap.flushes_attempted.fetch_add(1, std::memory_order_relaxed);
-
     const esp_err_t ret =
         __real_esp_lcd_panel_draw_bitmap(panel, x_start, y_start, x_end, y_end, color_data);
+    // Attempted and accepted are both attributed to this return. Counting
+    // the attempt before the call put a successful submit that straddled a
+    // sample boundary into two windows (one false rejection, then a negative
+    // difference). A failure still increments only this counter.
     // Post-accept accounting: the valid-frame counters and the latency
     // endpoint only see a draw the panel actually took (ESP_OK) and one that
     // committed pixels. The endpoint stamps the COMPLETION time, so a failed
@@ -115,6 +117,7 @@ extern "C" esp_err_t __wrap_esp_lcd_panel_draw_bitmap(
     // open for the next accepted frame (the first-CAS pairing with
     // frame_latency_arm is unchanged: arm resets lat_first_px_us to 0 and the
     // first accepted completion CASes its stamp in).
+    g_wrap.flushes_attempted.fetch_add(1, std::memory_order_relaxed);
     if (ret == ESP_OK && px > 0) {
         g_wrap.flush_count.fetch_add(1, std::memory_order_relaxed);
         g_wrap.px_total.fetch_add(px, std::memory_order_relaxed);

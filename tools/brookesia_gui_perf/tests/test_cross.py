@@ -216,6 +216,52 @@ class CrossReportsTests(unittest.TestCase):
         # Sibling metrics in the same scenario keep their own n_ok.
         self.assertTrue(result["scenarios"]["push_load"]["fps"]["n_ok"])
 
+    def test_unusable_judged_stat_withdraws_the_cell_but_keeps_valid_samples(self):
+        # A JSON null percentile used to be a parity violation only. The cell
+        # stayed comparable and delta_pct was computed from the other captures.
+        lvgl = [make_side_report("JSON_UI", i) for i in range(2)]
+        gsp = [make_side_report("GSP_BUNDLE", i) for i in range(2)]
+        gsp[0]["scenarios"]["startup"]["metrics"]["first_present_ms"]["p95"] = None
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        self.assertTrue(
+            any("gsp[0]" in v and "no usable p95" in v for v in result["parity"]["violations"]),
+            result["parity"]["violations"],
+        )
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0" in r and "no usable p95" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        self.assertEqual(
+            entry["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 1)],
+        )
+        self.assertEqual(len(entry["lvgl"]["values"]), 2)
+        self.assertNotIn("advisory", entry)
+
+    def test_non_finite_n_withdraws_the_cell_but_keeps_valid_samples(self):
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0), make_side_report("GSP_BUNDLE", 1)]
+        gsp[0]["scenarios"]["startup"]["metrics"]["first_present_ms"]["n"] = None
+        result = cross_reports(lvgl, gsp)
+        self.assertFalse(result["parity"]["ok"])
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertFalse(entry["comparable"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertTrue(
+            any("gsp capture 0" in r and "not a finite sample count" in r
+                for r in entry["not_comparable_reasons"]),
+            entry["not_comparable_reasons"],
+        )
+        self.assertEqual(
+            entry["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 1)],
+        )
+
     def test_cross_marks_cells_the_aggregator_left_ungraded(self):
         # The aggregator refuses to grade a short metric and records it in the
         # scenario's insufficient_metrics instead; the declared shortfall must
@@ -313,6 +359,64 @@ class CrossReportsTests(unittest.TestCase):
         # The surviving pairing still compares.
         self.assertTrue(entry["comparable"])
         self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+
+    def test_invalid_first_capture_does_not_steal_the_sdkconfig_reference(self):
+        # An invalid report 0 with hash A used to be the reference, so a valid
+        # report 1 with hash B was dropped for the mismatch and the side was
+        # empty. Swapping the files then kept the valid capture. Both orders
+        # must keep that capture and name the invalid one by its original index.
+        def run(invalid_first):
+            invalid = make_side_report("GSP_BUNDLE", 0)
+            invalid["metadata"]["benchmark_validity"]["opt_enabled"] = False
+            invalid["metadata"]["sdkconfig_hash"] = "hash-A"
+            valid = make_side_report("GSP_BUNDLE", 1)
+            valid["metadata"]["sdkconfig_hash"] = "hash-B"
+            gsp = [invalid, valid] if invalid_first else [valid, invalid]
+            return cross_reports([make_side_report("JSON_UI", 0)], gsp)
+
+        invalid_first = run(True)
+        valid_first = run(False)
+        for result, invalid_index in ((invalid_first, 0), (valid_first, 1)):
+            self.assertFalse(result["parity"]["ok"])
+            self.assertTrue(
+                any(f"gsp report {invalid_index} fails the benchmark validity check" in v
+                    and "opt_enabled" in v
+                    for v in result["parity"]["violations"]),
+                result["parity"]["violations"],
+            )
+            self.assertFalse(
+                any("sdkconfig_hash" in v for v in result["parity"]["violations"]),
+                result["parity"]["violations"],
+            )
+            self.assertIn("startup", result["scenarios"])
+        self.assertEqual(
+            invalid_first["scenarios"]["startup"]["first_present_ms"]["gsp"]["values"],
+            valid_first["scenarios"]["startup"]["first_present_ms"]["gsp"]["values"],
+        )
+        self.assertEqual(
+            invalid_first["scenarios"]["startup"]["first_present_ms"]["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 1)],
+        )
+
+    def test_non_mapping_benchmark_validity_stays_in_the_batch(self):
+        lvgl = [make_side_report("JSON_UI", 0)]
+        bad = make_side_report("GSP_BUNDLE", 0)
+        good = make_side_report("GSP_BUNDLE", 1)
+        bad["metadata"]["benchmark_validity"] = True
+        result = cross_reports(lvgl, [bad, good])
+        self.assertFalse(result["parity"]["ok"])
+        self.assertTrue(
+            any("gsp report 0 fails the benchmark validity check" in v
+                and "must be a mapping" in v
+                for v in result["parity"]["violations"]),
+            result["parity"]["violations"],
+        )
+        entry = result["scenarios"]["startup"]["first_present_ms"]
+        self.assertEqual(
+            entry["gsp"]["values"],
+            [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 1)],
+        )
+        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
 
     def test_cross_tolerates_backend_specific_sdkconfig_hashes(self):
         # The declared backend difference: LVGL and GSP are built from
@@ -811,6 +915,34 @@ class CrossCliTests(unittest.TestCase):
                 payload["scenarios"]["startup"]["first_present_ms"]["delta_pct"], 10.0, places=6
             )
             self.assertIn("PARITY=OK", proc.stdout)
+
+    def test_cross_cli_writes_diagnostics_for_a_malformed_validity_block(self):
+        # A bool benchmark_validity used to raise AttributeError inside
+        # check_validity, so the command never reached the JSON write.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            lvgl = tmp / "lvgl.json"
+            bad = tmp / "gsp_bad.json"
+            good = tmp / "gsp_good.json"
+            lvgl.write_text(json.dumps(make_side_report("JSON_UI", 0)), encoding="utf-8")
+            bad_report = make_side_report("GSP_BUNDLE", 0)
+            bad_report["metadata"]["benchmark_validity"] = True
+            bad.write_text(json.dumps(bad_report), encoding="utf-8")
+            good.write_text(json.dumps(make_side_report("GSP_BUNDLE", 1)), encoding="utf-8")
+            out = tmp / "cross.json"
+            proc = self._run_cli([
+                "cross", "--lvgl", str(lvgl), "--gsp", str(bad), str(good), "-o", str(out),
+            ])
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertIn("gsp report 0", proc.stderr)
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            self.assertFalse(payload["parity"]["ok"])
+            self.assertIn("startup", payload["scenarios"])
+            self.assertEqual(
+                payload["scenarios"]["startup"]["first_present_ms"]["gsp"]["values"],
+                [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 1)],
+            )
 
     def test_cross_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:

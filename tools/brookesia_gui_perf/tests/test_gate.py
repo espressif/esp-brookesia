@@ -59,6 +59,24 @@ class GateTests(unittest.TestCase):
         violations = check_validity(meta)
         self.assertTrue(any("draw_buf_ratio" in v for v in violations))
 
+    def test_non_mapping_benchmark_validity_does_not_raise(self):
+        meta = copy.deepcopy(self.base["metadata"])
+        meta["benchmark_validity"] = True
+        violations = check_validity(meta)
+        self.assertEqual(
+            violations,
+            ["benchmark_validity must be a mapping, got bool"],
+        )
+
+    def test_non_string_log_level_does_not_raise(self):
+        meta = copy.deepcopy(self.base["metadata"])
+        meta["benchmark_validity"]["log_level"] = ["WARN"]
+        violations = check_validity(meta)
+        self.assertEqual(
+            violations,
+            ["benchmark_validity.log_level must be a string, got ['WARN']"],
+        )
+
 
 class WorktreeGateTests(unittest.TestCase):
     """A dirty-tree baseline must not be paired with a clean-tree run.

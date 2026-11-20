@@ -46,6 +46,7 @@
 #include "perf_eval_app.hpp"
 #include "perf_eval_res.hpp"
 #include "perf_frame_latency.hpp"
+#include "perf_push_cadence.hpp"
 #include "perf_frame_probe.hpp"
 
 using esp_brookesia::system::core::AppId;
@@ -207,10 +208,9 @@ void make_push_batch(std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
 // the batch call). A first failure is logged once per run so a persistently
 // failing binding cannot spam the log at the push rate; the accepted count
 // still shows the effect in every window.
-PushWindow push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_mode,
-                       uint32_t &push_tag, int64_t window_us,
-                       std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
-                       double &submit_sum_us)
+uint32_t lvgl_push_tick(System &sys, AppId app_id, bool single_mode, uint32_t &push_tag,
+                        std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
+                        double &submit_sum_us)
 {
     static bool push_failure_logged = false;
     auto count_failure = [&]() {
@@ -219,6 +219,32 @@ PushWindow push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_
             ESP_LOGW(TAG, "push binding update failed (further failures not logged)");
         }
     };
+    make_push_batch(batch, push_tag++);
+    uint32_t accepted = 0;
+    const int64_t t0 = esp_timer_get_time();
+    if (single_mode) {
+        for (const auto &one : batch) {
+            if (sys.gui_set_binding_value(app_id, one.absolute_path, one.key,
+                                          one.value).has_value()) {
+                ++accepted;
+            } else {
+                count_failure();
+            }
+        }
+    } else if (sys.gui_set_binding_values(app_id, batch).has_value()) {
+        accepted += kPushBatch;
+    } else {
+        count_failure();
+    }
+    submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
+    return accepted;
+}
+
+PushWindow push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_mode,
+                       uint32_t &push_tag, int64_t window_us,
+                       std::vector<esp_brookesia::gui::BindingValueUpdate> &batch,
+                       double &submit_sum_us)
+{
     const int64_t period_us = 1000000LL / rate_hz;
     const int64_t window_end = esp_timer_get_time() + window_us;
     int64_t deadline = esp_timer_get_time();
@@ -226,23 +252,7 @@ PushWindow push_window(System &sys, AppId app_id, uint32_t rate_hz, bool single_
     uint32_t accepted = 0;
     submit_sum_us = 0.0;
     while (esp_timer_get_time() < window_end) {
-        make_push_batch(batch, push_tag++);
-        const int64_t t0 = esp_timer_get_time();
-        if (single_mode) {
-            for (const auto &one : batch) {
-                if (sys.gui_set_binding_value(app_id, one.absolute_path, one.key,
-                                              one.value).has_value()) {
-                    ++accepted;
-                } else {
-                    count_failure();
-                }
-            }
-        } else if (sys.gui_set_binding_values(app_id, batch).has_value()) {
-            accepted += kPushBatch;
-        } else {
-            count_failure();
-        }
-        submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
+        accepted += lvgl_push_tick(sys, app_id, single_mode, push_tag, batch, submit_sum_us);
         ++ticks;
         deadline += period_us;
         const int64_t now_us = esp_timer_get_time();
@@ -575,6 +585,16 @@ void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // would not survive the flow switches anyway. One tap and one switch land in
 // every other second, so both latency metrics collect >= 30 values over the
 // 210 s window.
+//
+// The push target stays the three /debug captions in make_push_batch, one
+// gui_set_binding_values call per tick. That call's status is whole-vector
+// (all three updates or none) and means the update was queued: enqueue does
+// not check whether /debug is mounted, so a walk onto display/sound/more
+// does not turn accepted into zero. /debug is the mounted, flushing screen
+// for about one of the four 2 s slots, and that duty cycle is the LVGL fps
+// bimodality. GSP mixed_load pushes the active scene's mounted title on
+// every tick. The two stimuli are a declared measurement note; this driver
+// does not retarget the push, because that would fork the published series.
 // ---------------------------------------------------------------------------
 namespace {
 
@@ -645,6 +665,60 @@ double mixed_tap_once(uint32_t &misses)
     return dispatch_ms;
 }
 
+// Measured-window tap. The press wait and the release settle keep the push
+// cadence, and both stop at the sample window. press_us is copied from the
+// indev callback so gesture stamps start at the real press, not at arm time.
+template <typename Pump>
+double mixed_tap_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
+{
+    g_mixed_tap.pressed_reported.store(false, std::memory_order_relaxed);
+    g_mixed_tap.released.store(false, std::memory_order_relaxed);
+    g_mixed_tap.release_req.store(false, std::memory_order_relaxed);
+    g_mixed_tap.event_us.store(0, std::memory_order_relaxed);
+    g_mixed_tap.press_us.store(0, std::memory_order_relaxed);
+    g_mixed_tap.armed.store(true, std::memory_order_release);
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    double dispatch_ms = -1.0;
+    while (esp_timer_get_time() < deadline &&
+            esp_timer_get_time() < cadence.window_end_us) {
+        const int64_t press = g_mixed_tap.press_us.load(std::memory_order_relaxed);
+        if (press != 0 && cadence.press_us == 0) {
+            cadence.press_us = press;
+        }
+        const int64_t event = g_mixed_tap.event_us.load(std::memory_order_acquire);
+        if (press != 0 && event > press) {
+            dispatch_ms = static_cast<double>(event - press) / 1000.0;
+            break;
+        }
+        cadence_wait_until(cadence, esp_timer_get_time() + 2000, pump);
+    }
+    g_mixed_tap.armed.store(false, std::memory_order_relaxed);
+    g_mixed_tap.release_req.store(true, std::memory_order_release);
+    cadence_wait_until(cadence, esp_timer_get_time() + 50 * 1000, pump);
+    if (dispatch_ms < 0.0) {
+        ++misses;
+    }
+    return dispatch_ms;
+}
+
+template <typename Pump>
+double poll_latency_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
+{
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    while (esp_timer_get_time() < deadline &&
+            esp_timer_get_time() < cadence.window_end_us) {
+        const double ms = frame_latency_collect_ms();
+        if (ms >= 0.0) {
+            cadence.first_frame_us = esp_timer_get_time();
+            return ms;
+        }
+        cadence_wait_until(cadence, esp_timer_get_time() + 2000, pump);
+    }
+    frame_latency_cancel();
+    ++misses;
+    return -1.0;
+}
+
 } // namespace
 
 void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
@@ -695,16 +769,36 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     }
     (void)sys.gui_trigger_screen_flow(app_id, "settings_content", "settings.open.display");
     vTaskDelay(pdMS_TO_TICKS(300));
+    const int64_t origin_us = esp_timer_get_time();
+    const int64_t push_period_us = 1000000LL / kMixedPushHz;
 
     for (uint32_t second = 0; second < kMixedSeconds; ++second) {
+        const int64_t window_start = origin_us + static_cast<int64_t>(second) * 1000000LL;
+        const int64_t window_end = window_start + 1000000LL;
+        while (esp_timer_get_time() + 1000 < window_start) {
+            vTaskDelay(pdMS_TO_TICKS((window_start - esp_timer_get_time()) / 1000));
+        }
+        while (esp_timer_get_time() < window_start) {
+            vTaskDelay(1);
+        }
+        PushCadence cadence {};
+        cadence_open(cadence, window_start, window_end, push_period_us);
+        uint32_t ticks = 0;
+        submit_sum_us = 0.0;
+        auto push_once = [&]() {
+            (void)lvgl_push_tick(sys, app_id, false, push_tag, batch, submit_sum_us);
+            ++ticks;
+        };
         double dispatch_ms = -1.0;
         double switch_ms = -1.0;
         const bool action_second = (second % kMixedSwitchEveryS == 0);
+        const FrameWindow w0 = frame_window();
         if (action_second) {
-            // Tap then switch at the top of the second; both latencies close
-            // on their own flush/event before the push window runs.
+            // Tap then switch inside this same second. The push cadence runs
+            // through the press wait, the release settle and the first-frame
+            // wait, so the fps window includes the contention interval.
             if (tap_btn != nullptr && tap_indev != nullptr) {
-                dispatch_ms = mixed_tap_once(dispatch_misses);
+                dispatch_ms = mixed_tap_paced(dispatch_misses, cadence, push_once);
             }
             frame_latency_arm();
             const int64_t t0 = now_ms();
@@ -713,18 +807,19 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
                             switch_screens[(second / kMixedSwitchEveryS) % 4]);
             const double submit = static_cast<double>(now_ms() - t0);
             (void)submit;
-            switch_ms = poll_latency_ms(switch_misses);
+            switch_ms = poll_latency_paced(switch_misses, cadence, push_once);
             if (!switched.has_value()) {
                 switch_ms = -1.0;
             }
         }
-        const FrameWindow w0 = frame_window();
-        const PushWindow window = push_window(sys, app_id, kMixedPushHz, false, push_tag, 1000000LL,
-                                              batch, submit_sum_us);
+        cadence_wait_until(cadence, window_end, push_once);
         const FrameWindow w1 = frame_window();
+        if (action_second) {
+            log_mixed_action(second, esp_timer_get_time() - window_start, cadence);
+        }
         ms.reset();
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
-        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
+        ms.add(kMetricSubmitMs, ticks > 0 ? submit_sum_us / ticks / 1000.0 : -1.0);
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
             ms.add(kMetricSwitchMs, switch_ms);

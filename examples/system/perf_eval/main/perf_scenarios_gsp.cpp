@@ -53,6 +53,7 @@
 #include "perf_eval_app.hpp"
 #include "perf_frame_latency.hpp"
 #include "perf_frame_wrap_gsp.hpp"
+#include "perf_push_cadence.hpp"
 #include "perf_gsp_surface.hpp"
 
 using esp_brookesia::system::core::AppId;
@@ -196,29 +197,59 @@ void stop_bench_app(System &sys, AppId app_id)
 // kPushBatch default), mixed_load passes 1 because the active scene's title
 // is its only mounted push component — passing a larger count there would
 // read keys past the caller's one-element array.
+// One push tick. Returns how many component updates the surface accepted.
+// set_text failures are surfaced once: a persistently failing key would
+// otherwise spam the log at the push rate (the accepted/attempted split
+// still shows the effect in every window).
+uint32_t gsp_push_tick(PerfEvalGspSurface &surface, const gsp_component_key_t *keys,
+                       bool single_mode, uint32_t &push_tag, uint32_t components_per_tick,
+                       double &submit_sum_us)
+{
+    static bool set_text_failure_logged = false;
+    auto push_text = [&](gsp_component_key_t key, const char *text) -> bool {
+        auto pushed = surface.set_text(key, text);
+        if (pushed.has_value())
+        {
+            return true;
+        }
+        if (!set_text_failure_logged)
+        {
+            set_text_failure_logged = true;
+            ESP_LOGW(TAG, "push set_text failed on key %lu: %s (further failures not logged)",
+                     static_cast<unsigned long>(key), pushed.error().c_str());
+        }
+        return false;
+    };
+    uint32_t accepted = 0;
+    const int64_t t0 = esp_timer_get_time();
+    if (single_mode) {
+        for (uint32_t b = 0; b < components_per_tick; ++b) {
+            char text[24];
+            snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
+            if (push_text(keys[b], text)) {
+                ++accepted;
+            }
+            ++push_tag;
+        }
+    } else {
+        for (uint32_t b = 0; b < components_per_tick; ++b) {
+            char text[24];
+            snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
+            if (push_text(keys[b], text)) {
+                ++accepted;
+            }
+        }
+        ++push_tag;
+    }
+    submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
+    return accepted;
+}
+
 GspPushWindow gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_key_t *keys,
                               uint32_t rate_hz, bool single_mode, uint32_t &push_tag,
                               int64_t window_us, double &submit_sum_us,
                               uint32_t components_per_tick = kPushBatch)
 {
-    // set_text failures are surfaced once: a persistently failing key would
-    // otherwise spam the log at the push rate, so only the first failure over
-    // the whole run is logged (the accepted/attempted split still shows the
-    // effect in every window).
-    static bool set_text_failure_logged = false;
-    uint32_t accepted = 0;
-    auto push_text = [&](gsp_component_key_t key, const char *text) {
-        auto pushed = surface.set_text(key, text);
-        if (pushed.has_value()) {
-            ++accepted;
-            return;
-        }
-        if (!set_text_failure_logged) {
-            set_text_failure_logged = true;
-            ESP_LOGW(TAG, "push set_text failed on key %lu: %s (further failures not logged)",
-                     static_cast<unsigned long>(key), pushed.error().c_str());
-        }
-    };
     const int64_t period_us = 1000000LL / rate_hz;
     const int64_t window_end = esp_timer_get_time() + window_us;
     int64_t deadline = esp_timer_get_time();
@@ -227,25 +258,11 @@ GspPushWindow gsp_push_window(PerfEvalGspSurface &surface, const gsp_component_k
     // blocking set_text) can trip it.
     int64_t next_wdt_reset = esp_timer_get_time() + 1000000LL;
     uint32_t ticks = 0;
+    uint32_t accepted = 0;
     submit_sum_us = 0.0;
     while (esp_timer_get_time() < window_end) {
-        const int64_t t0 = esp_timer_get_time();
-        if (single_mode) {
-            for (uint32_t b = 0; b < components_per_tick; ++b) {
-                char text[24];
-                snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
-                push_text(keys[b], text);
-                ++push_tag;
-            }
-        } else {
-            for (uint32_t b = 0; b < components_per_tick; ++b) {
-                char text[24];
-                snprintf(text, sizeof(text), "w%lu:%u", (unsigned long)push_tag, (unsigned)b);
-                push_text(keys[b], text);
-            }
-            ++push_tag;
-        }
-        submit_sum_us += static_cast<double>(esp_timer_get_time() - t0);
+        accepted += gsp_push_tick(surface, keys, single_mode, push_tag,
+                                  components_per_tick, submit_sum_us);
         ++ticks;
         deadline += period_us;
         const int64_t now_us = esp_timer_get_time();
@@ -301,6 +318,63 @@ double gsp_tap_dispatch(esp_gsp_handle_t handle, int16_t x, int16_t y, uint32_t 
         return -1.0;
     }
     return static_cast<double>(action - release_t0) / 1000.0;
+}
+
+// mixed_load's tap. The 80 ms hold and the CALL wait keep issuing pushes, and
+// neither wait runs past the sample window. The release inject still happens
+// if the window ended during the hold, so a press is not left down.
+template <typename Pump>
+double gsp_tap_dispatch_paced(esp_gsp_handle_t handle, int16_t x, int16_t y,
+                              uint32_t &misses, PushCadence &cadence, Pump &&pump)
+{
+    if (bench_probe == nullptr || handle == nullptr) {
+        return -1.0;
+    }
+    bench_probe->last_action_us.store(0, std::memory_order_relaxed);
+    if (esp_gsp_inject_touch(handle, x, y, true) != ESP_GSP_OK) {
+        ++misses;
+        return -1.0;
+    }
+    const int64_t press_us = esp_timer_get_time();
+    cadence.press_us = press_us;
+    cadence_wait_until(cadence, press_us + 80 * 1000, pump);
+    const int64_t release_t0 = esp_timer_get_time();
+    if (esp_gsp_inject_touch(handle, x, y, false) != ESP_GSP_OK) {
+        ++misses;
+        return -1.0;
+    }
+    const int64_t deadline = release_t0 + kLatencyTimeoutMs * 1000;
+    while (esp_timer_get_time() < deadline &&
+            esp_timer_get_time() < cadence.window_end_us &&
+            bench_probe->last_action_us.load(std::memory_order_acquire) == 0) {
+        cadence_wait_until(cadence, esp_timer_get_time() + 2000, pump);
+    }
+    const int64_t action = bench_probe->last_action_us.load(std::memory_order_relaxed);
+    if (action == 0 || action <= release_t0) {
+        ++misses;
+        return -1.0;
+    }
+    return static_cast<double>(action - release_t0) / 1000.0;
+}
+
+// First-frame wait that keeps the push cadence and stops at the sample
+// window. A frame that lands after the window is a miss for this second.
+template <typename Pump>
+double poll_latency_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
+{
+    const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
+    while (esp_timer_get_time() < deadline &&
+            esp_timer_get_time() < cadence.window_end_us) {
+        const double ms = frame_latency_collect_ms();
+        if (ms >= 0.0) {
+            cadence.first_frame_us = esp_timer_get_time();
+            return ms;
+        }
+        cadence_wait_until(cadence, esp_timer_get_time() + 2000, pump);
+    }
+    frame_latency_cancel();
+    ++misses;
+    return -1.0;
 }
 
 } // namespace
@@ -744,8 +818,13 @@ void run_gsp_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 
 // ---------------------------------------------------------------------------
 // mixed_load (contract: fps, submit_ms, event_dispatch_ms, switch_ms): 50 Hz
-// push plus one scene switch every 2 s for 210 s, no animations. Input
-// dispatch latency: esp_gsp_inject_touch on the ACTIVE scene's actionable
+// push plus one scene switch every 2 s for 210 s, no animations. Each sample
+// is one fixed second of the monotonic clock. The tap (including its 80 ms
+// hold) and the screen switch happen inside that second, and the 20 ms push
+// cadence keeps running through both, so the measured fps and the gesture
+// share the contention interval. The action log line records the window's
+// wall time and the push offsets between the press and the first frame.
+// Input dispatch latency: esp_gsp_inject_touch on the ACTIVE scene's actionable
 // header control (home: header_exit; every other scene: header_back — the
 // kTapPoints table, keyed per board from the generated scene corpora), with
 // the dispatch endpoint running
@@ -855,48 +934,79 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     }
     (void)surface.show_scene(GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI);
     vTaskDelay(pdMS_TO_TICKS(300));
+    // Pushes before the first measured switch target the wifi scene the
+    // warmup just mounted. Each switch below moves the index onto the scene
+    // just requested, including during the first-frame wait.
+    uint32_t active_index = 0;
+    for (uint32_t i = 0; i < kGspSceneCount; ++i) {
+        if (kGspScenes[i] == GSP_PERF_EVAL_SETTINGS_SCENE_SETTINGS_WIFI) {
+            active_index = i;
+            break;
+        }
+    }
+    const int64_t origin_us = esp_timer_get_time();
+    const int64_t push_period_us = 1000000LL / kMixedPushHz;
 
     for (uint32_t second = 0; second < kMixedSeconds; ++second) {
+        const int64_t window_start = origin_us + static_cast<int64_t>(second) * 1000000LL;
+        const int64_t window_end = window_start + 1000000LL;
+        while (esp_timer_get_time() + 1000 < window_start) {
+            vTaskDelay(pdMS_TO_TICKS((window_start - esp_timer_get_time()) / 1000));
+        }
+        while (esp_timer_get_time() < window_start) {
+            vTaskDelay(1);
+        }
+        PushCadence cadence {};
+        cadence_open(cadence, window_start, window_end, push_period_us);
+        uint32_t ticks = 0;
+        submit_sum_us = 0.0;
+        // One component per tick: the scene that is active at the moment of
+        // the push. The key is read live so a switch mid-window retargets
+        // the rest of the second, and the 20 ms cadence does not stop while
+        // the tap's 80 ms hold or the first-frame wait is in progress.
+        auto push_once = [&]() {
+            const gsp_component_key_t title_key = kSceneTitleKeys[active_index];
+            (void)gsp_push_tick(surface, &title_key, true, push_tag, 1, submit_sum_us);
+            ++ticks;
+        };
         double dispatch_ms = -1.0;
         double switch_ms = -1.0;
         GspTapWindow tap_window {};
         const bool action_second = (second % kMixedSwitchEveryS == 0);
+        const FrameWindow w0 = frame_window();
         if (action_second) {
-            // Tap then switch at the top of the second; the dispatch endpoint
+            // Tap then switch inside this same second. The dispatch endpoint
             // is the framework CALL event, the switch endpoint the first paint.
-            // The tap window covers exactly the tap helper (press inject to
-            // the CALL event poll): the switch's own paint below stays out.
             // At switch_idx 0 the active scene is the manually mounted wifi
-            // scene, so this expression does not name wifi's row for the
-            // first taps (the index is exact from the second switch onward);
-            // every non-home row is the same {60,37} back-target on both
-            // boards, so the early taps still land.
+            // scene, so the tap index does not name wifi's row for the first
+            // taps (the index is exact from the second switch onward); every
+            // non-home row is the same {60,37} back-target on both boards, so
+            // the early taps still land.
             const SceneTapPoint &tap =
                 kTapPoints[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
             perf_gsp_tap_window_open(handle);
-            dispatch_ms = gsp_tap_dispatch(handle, tap.x, tap.y, dispatch_misses);
+            dispatch_ms = gsp_tap_dispatch_paced(handle, tap.x, tap.y, dispatch_misses,
+                                                 cadence, push_once);
             tap_window = perf_gsp_tap_window_close(handle);
             frame_latency_arm();
             const uint16_t scene = kGspScenes[switch_idx % kGspSceneCount];
+            active_index = switch_idx % kGspSceneCount;
             auto switched = surface.show_scene(scene);
             ++switch_idx;
-            switch_ms = poll_latency_ms(switch_misses);
+            switch_ms = poll_latency_paced(switch_misses, cadence, push_once);
             if (!switched.has_value()) {
                 switch_ms = -1.0;
             }
         }
-        // The active scene is the last switched-to one; its title key is the
-        // push target for this window — one component per tick, the scene's
-        // single mounted title, so the window passes exactly that one key.
-        const gsp_component_key_t title_key =
-            kSceneTitleKeys[(switch_idx + kGspSceneCount - 1) % kGspSceneCount];
-        const FrameWindow w0 = frame_window();
-        const GspPushWindow window = gsp_push_window(surface, &title_key, kMixedPushHz, true,
-                                     push_tag, 1000000LL, submit_sum_us, 1);
+        cadence_wait_until(cadence, window_end, push_once);
         const FrameWindow w1 = frame_window();
+        const int64_t window_us = esp_timer_get_time() - window_start;
+        if (action_second) {
+            log_mixed_action(second, window_us, cadence);
+        }
         ms.reset();
         ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
-        ms.add(kMetricSubmitMs, window.ticks > 0 ? submit_sum_us / window.ticks / 1000.0 : -1.0);
+        ms.add(kMetricSubmitMs, ticks > 0 ? submit_sum_us / ticks / 1000.0 : -1.0);
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
             ms.add(kMetricSwitchMs, switch_ms);

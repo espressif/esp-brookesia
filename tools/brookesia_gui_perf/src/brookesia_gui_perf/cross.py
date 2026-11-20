@@ -17,11 +17,15 @@ preregistered contract metrics only:
   the comparison never grades a backend against itself;
 - every eligible capture must also pass the spec section 1.4 benchmark
   validity rules, the same `gate.check_validity` the paired gate runs per
-  report: an invalid capture (opt_enabled=false set identically on BOTH sides
-  is equal metadata, not valid metadata — no equality check can reject it) is
-  a parity violation naming the side, the capture and the validity reasons,
-  and it contributes nothing further, so a shared invalid config can never
-  grade a delta;
+  report, and that filter runs BEFORE the same-side sdkconfig_hash reference
+  is chosen: an invalid first capture must not become the hash the valid
+  captures are rejected against. An invalid capture (opt_enabled=false set
+  identically on BOTH sides is equal metadata, not valid metadata — no
+  equality check can reject it) is a parity violation naming the side, the
+  capture and the validity reasons, and it contributes nothing further, so
+  a shared invalid config can never grade a delta. A malformed validity
+  block (not a mapping, or a non-string log_level) is the same kind of
+  violation — it does not raise out of the batch;
 - parity metadata (board, commit, warmup, ...) must be identical across ALL
   reports, while backend-specific fields (the LVGL/GSP metadata groups)
   legitimately differ and are deliberately not compared; sdkconfig_hash is
@@ -42,25 +46,32 @@ preregistered contract metrics only:
   otherwise be aggregated as a real sample; the signed memory deltas never
   record one, so their legitimate -1.0 readings stay data), whose
   intra-distribution CV exceeds
-  stats.CV_LIMIT, or whose judged stats rest on fewer than MIN_SAMPLES samples
+  stats.CV_LIMIT, whose judged stats rest on fewer than MIN_SAMPLES samples
   (a short-sample stats block, or a cell the aggregator refused to aggregate
-  and declared in the scenario's insufficient_metrics) makes the cell not
-  comparable — the cell stays in the output with its values/means and an
-  explicit reason list (never silently dropped), and only its delta_pct is
-  withdrawn, advisory annotation included. The short-sample case additionally
+  and declared in the scenario's insufficient_metrics), whose sample count
+  is not a finite number, or whose judged statistic is not a usable number
+  makes the cell not comparable — the cell stays in the output with the
+  captures that did record a usable judged value and an explicit reason
+  list (never silently dropped), and only its delta_pct is withdrawn,
+  advisory annotation included. The short-sample case additionally
   keeps its run-wide parity violation (n_ok); cell comparability itself never
   touches parity.ok, which stays a metadata-level verdict;
 - the mixed_load push shapes are asymmetric by construction (GSP has no batch
   API): the LVGL side pushes in batch mode (one gui_set_binding_values call
-  per tick carrying three updates) while the GSP side pushes in single mode
-  (one set_text call per tick on the active scene's mounted header title;
-  the GSP window size is an explicit per-scenario parameter and
+  per tick carrying three /debug caption updates) while the GSP side pushes
+  in single mode (one set_text call per tick on the active scene's mounted
+  header title; the GSP window size is an explicit per-scenario parameter and
   push_load/push_ladder keep three GSP set_text calls per tick to mirror
-  their three-key batches). submit_ms therefore compares one enqueue call
-  against one enqueue call carrying different payloads, and the render queue
-  absorbs a different burst shape; aligning is not possible, so this stays a
-  declared measurement-note item of both bake-off reports' fairness tables —
-  never a parity or comparability condition;
+  their three-key batches). The LVGL batch status is whole-vector: one
+  successful call credits all three updates and a failed call credits none.
+  Success means the update was queued, not that /debug is the mounted
+  screen — the 8 s walk mounts /debug for about one quarter of the windows,
+  and that mount duty cycle is what makes the LVGL fps bimodal. submit_ms
+  therefore compares one enqueue call against one enqueue call carrying
+  different payloads, and the render queue absorbs a different burst shape;
+  retargeting the LVGL push onto the active screen would fork the published
+  series, so this stays a declared measurement-note item of both bake-off
+  reports' fairness tables — never a parity or comparability condition;
 - the event_dispatch_ms anchor differs per backend: the LVGL driver anchors
   press -> the LV_EVENT_PRESSED callback, the GSP driver anchors release ->
   the framework CALL event; the two anchors measure different dispatch
@@ -68,9 +79,13 @@ preregistered contract metrics only:
   dispatch acceptance evidence comes from the dedicated feedback_delay
   scenario on each side);
 - extra metrics a side still emits (e.g. the LVGL legacy
-  bytes_per_lvgl_object, and oom_events, withdrawn from the contract and
-  emitted record-only as a constant 0.0 with no backing counter) are
-  ignored: they are neither compared nor reported as violations.
+  bytes_per_lvgl_object, oom_events withdrawn from the contract and
+  emitted record-only as a constant 0.0 with no backing counter, and the
+  record-only diagnostics flushes_attempted_per_s / updates_attempted_per_s)
+  are ignored: they are neither compared nor reported as violations. The
+  GSP wrap counts flushes_attempted on the LCD call's return, beside the
+  accept; that counter never enters a contract cell or a threshold, so the
+  accounting change cannot move a gate.
 """
 
 import importlib.resources as resources
@@ -359,8 +374,10 @@ def _consistent_sdkconfig(side: str, kept: List[Any],
     sdkconfig_hash differs ACROSS the sides by construction (LVGL and GSP are
     built from different sdkconfig defaults), so it is not a cross-side parity
     key — but two captures of ONE backend averaged into the same cell must
-    come from the same build. The side's first eligible capture is the
-    reference; a later capture whose hash differs is a parity violation
+    come from the same build. The side's first benchmark-valid capture is
+    the reference (callers drop invalid captures first, so a failed report
+    cannot become the hash the valid ones are rejected against); a later
+    capture whose hash differs is a parity violation
     naming the side and both ORIGINAL input positions, and it contributes
     nothing further to the side (the wrong-side rejection tier): not to the
     parity metadata, not to the scenario coverage, not to the judged
@@ -436,25 +453,30 @@ def cross_reports(
 
     Each side takes only its own runtime's captures, built from one firmware
     config, in a benchmark-grade configuration: a report whose runtime_type
-    does not match the side it was passed to, whose sdkconfig_hash differs
-    from its side's first capture, or whose metadata fails the spec section
-    1.4 validity rules (`gate.check_validity`) is a parity violation naming
-    the side and the report's ORIGINAL index, and it contributes nothing to
-    that side afterwards — not to the parity metadata, not to the scenario
-    coverage, not to the judged statistics. Every diagnostic that names a
-    capture (a coverage, short-sample, sentinel or CV reason) keeps the
+    does not match the side it was passed to, whose metadata fails the spec
+    section 1.4 validity rules (`gate.check_validity`), or whose
+    sdkconfig_hash differs from its side's first *valid* capture is a parity
+    violation naming the side and the report's ORIGINAL index, and it
+    contributes nothing to that side afterwards — not to the parity
+    metadata, not to the scenario coverage, not to the judged statistics.
+    Validity is applied before the hash reference is chosen, so an invalid
+    first capture cannot discard a later valid capture that was built from
+    a different sdkconfig. Every diagnostic that names a capture (a
+    coverage, short-sample, sentinel, unusable-stat or CV reason) keeps the
     report's ORIGINAL argument index: filtering a rejected report renumbers
     the kept list from zero, and a renumbered diagnostic would blame the
     wrong input file.
 
     A cell whose captures carry miss sentinels on a metric that records them
     (MISS_SENTINEL_METRICS), a per-capture CV above
-    stats.CV_LIMIT, or judged stats resting on fewer than MIN_SAMPLES
+    stats.CV_LIMIT, judged stats resting on fewer than MIN_SAMPLES
     samples (a short-sample stats block, or a cell the aggregator left
-    ungraded and declared in the scenario's insufficient_metrics) is not
-    comparable: it stays in the output with its values/means intact (they
-    feed the report's section-5 table), with ``not_comparable_reasons``
-    naming side/capture/count, and with ``delta_pct`` withdrawn to None —
+    ungraded and declared in the scenario's insufficient_metrics), a sample
+    count that is not a finite number, or a judged statistic that is not a
+    usable number is not comparable: it stays in the output with the usable
+    captures' values/means intact (they feed the report's section-5 table),
+    with ``not_comparable_reasons`` naming side/capture/count, and with
+    ``delta_pct`` withdrawn to None —
     advisory bands included. Comparability is cell-level only —
     ``parity.ok`` never changes *because* a cell is not comparable.
     """
@@ -493,9 +515,12 @@ def cross_reports(
         # A rejected capture is a parity violation naming its ORIGINAL input
         # index and contributes nothing further to the side — not to the
         # parity metadata, not to the scenario coverage, not to the judged
-        # statistics.
-        kept = _consistent_sdkconfig(side, kept, violations)
+        # statistics. Validity runs first: the hash reference is the first
+        # benchmark-valid capture, so an invalid report 0 with hash A cannot
+        # drop a valid report 1 with hash B (and the swapped order must keep
+        # the same valid capture).
         kept = _valid_benchmarks(side, kept, violations)
+        kept = _consistent_sdkconfig(side, kept, violations)
         eligible[side] = kept
     lvgl_eligible = eligible["lvgl"]
     gsp_eligible = eligible["gsp"]
@@ -647,6 +672,14 @@ def cross_reports(
                                 f"scenario {scenario} metric {metric} on {side}[{index}]: "
                                 f"stats n {count!r} is not a finite sample count"
                             )
+                            # Same cell contract as a short sample: the reason
+                            # reaches this metric, the unusable capture does
+                            # not enter the mean, and the other captures'
+                            # judged values stay for diagnosis.
+                            not_comparable.append(
+                                f"{side} capture {index}: stats n {count!r} "
+                                "is not a finite sample count"
+                            )
                             continue
                         if count < MIN_SAMPLES:
                             n_ok = False
@@ -666,10 +699,19 @@ def cross_reports(
                         judged = stats.get(judge)
                         if not _usable_number(judged):
                             # Not an aggregate block (e.g. a passthrough
-                            # {"value": ...} row): this capture cannot be judged.
+                            # {"value": ...} row, or a JSON null percentile):
+                            # this capture cannot be judged. The parity
+                            # violation alone used to leave the cell
+                            # comparable, with delta_pct computed from the
+                            # other captures. The reason belongs on the cell
+                            # too; the usable captures stay in the summary.
                             violations.append(
                                 f"scenario {scenario} metric {metric} on {side}[{index}]: "
                                 f"no usable {judge} stat (got {judged!r})"
+                            )
+                            not_comparable.append(
+                                f"{side} capture {index}: no usable {judge} stat "
+                                f"(got {judged!r})"
                             )
                             continue
                         values.append(float(judged))
