@@ -186,6 +186,17 @@ def build_report(
                 insufficient[key] = len(values)
                 continue
             metrics[key] = aggregate(values)
+            if key == "oom_events":
+                # Same rule as spec_coverage.oom_events_collected. All-zero
+                # samples have no counter, so they stay a placeholder. A
+                # non-zero sample is an observation and is tagged with the
+                # counter source. A real zero from a future counter is the
+                # explicit collection field, which this pass does not invent.
+                metrics[key]["collection"] = (
+                    "failed_alloc_counter"
+                    if any(value != 0.0 for value in values)
+                    else "placeholder"
+                )
         scenarios[scenario] = {"metrics": metrics}
         if insufficient:
             scenarios[scenario]["insufficient_metrics"] = insufficient

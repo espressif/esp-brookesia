@@ -14,6 +14,8 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "brookesia/system_core/macro_configs.h"
+#include "perf_sample_priority.hpp"
 
 // LVGL-only metadata sources: the GSP build drops brookesia_gui_lvgl, so these
 // headers must not even be included there. The first configure pass runs
@@ -66,11 +68,11 @@ constexpr int32_t psram_budget_kb = 32768;
 
 // v1.8 section 1.4 benchmark-validity block. draw_buf_ratio / opa_scene /
 // heap_trace_overflow describe this carrier's scene and tracing setup.
-// log_level, asserts_enabled and opt_enabled are the compiled Kconfig: a
-// GSP build with CONFIG_LOG_DEFAULT_LEVEL_INFO still executing ESP_LOGI used
-// to emit the same WARN/asserts-off/opt-on literal as a real benchmark
-// build, and cross only checks the declaration. The sdkconfig.defaults of
-// this example select the valid configuration; any other build states it.
+// log_level, asserts and optimization come from the Kconfig actually built,
+// including the default INFO firmware. sdkconfig.defaults.bench_validity is
+// the explicit WARN benchmark fragment; it is not implied by a default build.
+// source=kconfig marks a measured block. The archived P4X baseline has no
+// source and keeps the declaration it was stored with.
 const char *benchmark_log_level()
 {
 #if CONFIG_LOG_DEFAULT_LEVEL_NONE
@@ -108,7 +110,7 @@ std::string benchmark_validity_json()
     json += opt_enabled ? "true" : "false";
     json += R"(,"log_level":")";
     json += benchmark_log_level();
-    json += R"(","heap_trace_overflow":false})";
+    json += R"(","heap_trace_overflow":false,"source":"kconfig"})";
     return json;
 }
 } // namespace
@@ -168,6 +170,11 @@ void emit_metadata_gsp()
     json += "\"stat_basis\":\"P95 for latency, mean for ratios\",";
     json += "\"present_semantics\":\"submitted\",";
     json += "\"benchmark_validity\":" + benchmark_validity_json();
+    // Emitted before any scenario runs, so a dropped sample cannot shrink
+    // the set compare.py requires of this capture.
+    json += ",\"scenario_contract\":[\"app_session_cycle\",\"feedback_delay\","
+            "\"lifecycle_leak\",\"mixed_load\",\"open_fixed\",\"push_ladder\","
+            "\"push_load\",\"scene_cycle\",\"startup\",\"steady_state\"]";
     json += "}";
 
     Emitter emitter;
@@ -224,6 +231,22 @@ void emit_metadata()
     json += "\"stat_basis\":\"P95 for latency, mean for ratios\",";
     json += "\"present_semantics\":\"submitted\",";
     json += "\"benchmark_validity\":" + benchmark_validity_json();
+    // Emitted before any scenario runs, so a dropped sample cannot shrink
+    // the set compare.py requires of this capture.
+    // batch_invalidate is compiled out on S31 (perf_eval_lvgl.cpp). The
+    // contract has to follow that condition, or two complete S31 captures
+    // fail coverage for a scenario neither side runs.
+    json += ",\"scenario_contract\":[";
+#if !CONFIG_ESP_BOARD_ESP32_S31_KORVO1
+    json += "\"batch_invalidate\",";
+#endif
+    json += "\"binding_push\","
+            "\"binding_stress\",\"composite_stress\",\"concurrency\","
+            "\"feedback_delay\",\"lifecycle_leak\",\"mixed_load\","
+            "\"mount_fixed_screen\",\"open_fixed\",\"push_ladder\",\"push_load\","
+            "\"refresh_probe_full\",\"refresh_probe_local\",\"refresh_probe_static\","
+            "\"render_stress\",\"scene_cycle\",\"screen_cycle\",\"startup\","
+            "\"steady_state\"]";
     json += "}";
 
     Emitter emitter;
@@ -237,7 +260,30 @@ extern "C" void app_main(void)
 #if CONFIG_BROOKESIA_GUI_BACKEND_GSP
     xTaskCreate(perf_eval_gsp_main, "perf_eval_main", 16384, nullptr, 4, nullptr);
 #elif CONFIG_BROOKESIA_GUI_BACKEND_LVGL
-    xTaskCreate(perf_eval_lvgl_main, "perf_eval_main", 16384, nullptr, 4, nullptr);
+    // Screen mount runs on the system worker and does not yield. At that
+    // priority or below, this task stays off-CPU for the whole mount, so two
+    // pushes inside one touch-to-first-frame interval land one mount apart
+    // and the bench stops logging if a mount never returns. One step above
+    // the worker lets the 20 ms cadence wake, enqueue, and sleep while the
+    // mount continues. That step has to stay below configMAX_PRIORITIES:
+    // xTaskCreate asserts on a higher value and, with assertions off, clamps
+    // it back onto the worker (FreeRTOS-Kernel tasks.c).
+    const unsigned worker_priority = static_cast<unsigned>(BROOKESIA_SYSTEM_CORE_WORKER_PRIORITY);
+    const unsigned max_priorities = static_cast<unsigned>(configMAX_PRIORITIES);
+    unsigned perf_priority = 0;
+    if (!brookesia::perf_eval::sample_priority_above(worker_priority, max_priorities, &perf_priority)) {
+        const unsigned highest_legal = (max_priorities == 0U) ? 0U : max_priorities - 1U;
+        ESP_LOGE("PerfEval",
+                 "refusing to start: LVGL sample task must run above system worker "
+                 "priority %u, but FreeRTOS configMAX_PRIORITIES is %u (highest legal "
+                 "%u). xTaskCreate asserts on a higher priority and, with assertions "
+                 "off, clamps it to %u, so the task cannot preempt the worker. Lower "
+                 "BROOKESIA_SYSTEM_CORE_WORKER_PRIORITY",
+                 worker_priority, max_priorities, highest_legal, highest_legal);
+        return;
+    }
+    xTaskCreate(perf_eval_lvgl_main, "perf_eval_main", 16384, nullptr,
+                static_cast<UBaseType_t>(perf_priority), nullptr);
 #else
     // First configure pass, before sdkconfig exists: neither backend is known,
     // mirroring gsp_app's pending stub. Configure-only; the real build

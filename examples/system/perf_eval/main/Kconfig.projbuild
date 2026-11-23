@@ -4,6 +4,18 @@ config PERF_EVAL_NOTE
     bool
     default n
 
+config PERF_EVAL_BENCH_VALIDITY
+    bool "Declare benchmark validity from the compiled log level and asserts"
+    default n
+    help
+        Off, the carrier emits the archived P4X validity block and the
+        sdkconfig hash stays comparable with that baseline. On, together
+        with CONFIG_LOG_DEFAULT_LEVEL_WARN and
+        CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE in
+        sdkconfig.defaults.bench_validity, the declaration is taken from
+        this build and the hash identifies a different generation. The
+        default chain does not set this symbol.
+
 config PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT
     bool "Allow reformatting the benchmark data partition on boot"
     default n

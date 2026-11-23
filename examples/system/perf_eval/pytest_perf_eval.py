@@ -84,8 +84,14 @@ def run_test(dut: Dut) -> None:
         f'{json_line.group(1)}/{json_line.group(2)}'
     )
 
-    # section 1.3 probes. Without these lines doc-load has nothing to segment.
+    # The profile line is logged inside the parser, before load_json returns.
+    # The marker is printed only after that return. Default sdkconfig enables
+    # PROFILE and boots at INFO, so both must appear. A capture that keeps
+    # the marker but drops stage(parse_root_json) fails here; doc-load reads
+    # the profile line and cannot recover the stage from the marker. A WARN
+    # boot still prints the marker, but this default test is the INFO image.
     dut.expect(r'profile: .*stage\(parse_root_json\)', timeout=EXPECT_TIMEOUT_S)
+    dut.expect(r'PerfEval: root document parsed', timeout=EXPECT_TIMEOUT_S)
 
     mounted = dut.expect(
         r'PerfEval: mounted (\d+) screens over the whole Golden Case \((\d+) failed\)',

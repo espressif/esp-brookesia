@@ -98,7 +98,18 @@ _FIELDS: Dict[str, Dict[str, Any]] = {
         "status": PENDING,
         "reason": "HeapTrace alloc/free churn counter not emitted",
     },
-    "oom_events": {"metrics": ["oom_events"]},
+    # A zero is collected only with an explicit counter source. The carriers
+    # have no failed-alloc counter (IDF watermarks only), so they omit the
+    # sample. An all-zero block with no source is the historical placeholder
+    # (including the shipped P4X baseline) and stays not collected. A non-zero
+    # reading is an observation even without the newer tag.
+    "oom_events": {
+        "metrics": ["oom_events"],
+        "status": PENDING,
+        "reason": "no failed-allocation counter: a missing sample or an all-zero "
+                  "oom_events block without collection=failed_alloc_counter is a "
+                  "placeholder, not an observation",
+    },
     # --- runtime inner heap ---------------------------------------------
     "runtime_heap_kb": {
         "status": NOT_APPLICABLE,
@@ -187,11 +198,64 @@ def _report_metric_names(report: Dict[str, Any]) -> set:
     return names
 
 
+def _oom_nonzero(stats: Dict[str, Any]) -> bool:
+    for key in ("mean", "value"):
+        value = stats.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value != 0:
+            return True
+    values = stats.get("values")
+    if isinstance(values, list):
+        for value in values:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if value != 0:
+                return True
+    return False
+
+
+def oom_events_collected(report: Dict[str, Any]) -> bool:
+    """True only for a real observation.
+
+    ``collection == failed_alloc_counter`` is the explicit source, including a
+    real zero. An untagged non-zero mean or value is an observation from a
+    capture that predates the tag. A placeholder tag, a missing metric, or an
+    all-zero block with no source is not collected.
+    """
+    for body in (report.get("scenarios") or {}).values():
+        if not isinstance(body, dict):
+            continue
+        stats = (body.get("metrics") or {}).get("oom_events")
+        if not isinstance(stats, dict):
+            continue
+        collection = stats.get("collection")
+        if collection == "failed_alloc_counter":
+            return True
+        if collection == "placeholder":
+            continue
+        if _oom_nonzero(stats):
+            return True
+    return False
+
+
 def assess_coverage(report: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
     """Resolve every canonical §5.1 field to an explicit status."""
     present = _report_metric_names(report)
     coverage: Dict[str, Dict[str, str]] = {}
     for field, rule in _FIELDS.items():
+        if field == "oom_events":
+            # Presence is not collection: aggregate writes the same
+            # ``collection`` tag this branch reads, so a placeholder zero and
+            # a counted zero do not collapse into one status.
+            if oom_events_collected(report):
+                coverage[field] = {"status": COLLECTED, "metric": "oom_events"}
+            else:
+                coverage[field] = {
+                    "status": rule.get("status", PENDING),
+                    "reason": rule.get("reason", "not collected"),
+                }
+            continue
         hit = next((m for m in rule.get("metrics", []) if m in present), None)
         if hit is not None:
             coverage[field] = {"status": COLLECTED, "metric": hit}

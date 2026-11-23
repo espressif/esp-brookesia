@@ -323,11 +323,16 @@ class CrossOnlyScenarioCoverageTests(unittest.TestCase):
         # common-suite drivers the current carrier runs after them.
         report = json.loads(json.dumps(baseline))
         report["scenarios"].update(current_carrier_scenarios())
+        # The current carrier declares the scenarios it runs. The shipped
+        # baseline has no scenario_contract and stays on the legacy set.
+        report.setdefault("metadata", {})["scenario_contract"] = sorted(report["scenarios"])
         return report
 
     def test_shipped_baseline_pairs_with_a_current_shape_capture(self):
+        from brookesia_gui_perf.compare import LEGACY_BASELINE_SCENARIOS
         from brookesia_gui_perf.gate import check_gate
         baseline = self._shipped_baseline()
+        self.assertEqual(set(baseline["scenarios"]), set(LEGACY_BASELINE_SCENARIOS))
         current = self._current_shape(baseline)
         # The metadata gate must accept the pair (only git_sha may differ,
         # and here even that is identical): the false coverage gap was the
@@ -336,6 +341,178 @@ class CrossOnlyScenarioCoverageTests(unittest.TestCase):
         result = compare_reports(baseline, current)
         self.assertEqual(result["coverage_gaps"], [], result["coverage_gaps"])
         self.assertTrue(result["pass"])
+
+    def test_archived_baseline_pairs_with_a_measured_info_capture(self):
+        # The default firmware now reports its real INFO config. That block
+        # is not the archived declaration, and the regression pair still runs.
+        # Two measured captures keep the real block in the comparison.
+        from brookesia_gui_perf.gate import check_gate
+        baseline = self._shipped_baseline()
+        current = self._current_shape(baseline)
+        current["metadata"]["benchmark_validity"] = {
+            "draw_buf_ratio": 1.0,
+            "opa_scene": False,
+            "asserts_enabled": True,
+            "opt_enabled": True,
+            "log_level": "INFO",
+            "heap_trace_overflow": False,
+            "source": "kconfig",
+        }
+        self.assertEqual(check_gate(baseline, current), [])
+        current["metadata"]["sdkconfig_hash"] = "sha256:other"
+        self.assertTrue(any("sdkconfig_hash" in item for item in check_gate(baseline, current)))
+        warn = self._current_shape(baseline)
+        warn["metadata"]["benchmark_validity"] = {
+            "draw_buf_ratio": 1.0,
+            "opa_scene": False,
+            "asserts_enabled": False,
+            "opt_enabled": True,
+            "log_level": "WARN",
+            "heap_trace_overflow": False,
+            "source": "kconfig",
+        }
+        self.assertTrue(any(
+            "benchmark_validity" in item for item in check_gate(current, warn)
+        ))
+
+    def test_archived_pairing_is_the_shipped_file_only(self):
+        # An ordinary pair that merely copies the archived declaration does
+        # not skip admission. A current report that omits the judged fields
+        # does not pair with the shipped file either.
+        from brookesia_gui_perf.gate import (
+            ARCHIVED_BENCHMARK_VALIDITY,
+            SHIPPED_P4X_REPORT_SHA256,
+            _report_identity,
+            check_gate,
+        )
+        baseline = self._shipped_baseline()
+        self.assertEqual(_report_identity(baseline), SHIPPED_P4X_REPORT_SHA256)
+        self.assertEqual(baseline["metadata"]["benchmark_validity"], ARCHIVED_BENCHMARK_VALIDITY)
+
+        # Same board and the same sdkconfig as the shipped file, but a
+        # different capture. The declaration alone does not make it the file.
+        ordinary = json.loads(json.dumps(baseline))
+        ordinary["metadata"]["git_sha"] = "ordinary"
+        self.assertEqual(ordinary["metadata"]["board_id"], baseline["metadata"]["board_id"])
+        self.assertEqual(
+            ordinary["metadata"]["sdkconfig_hash"], baseline["metadata"]["sdkconfig_hash"]
+        )
+        self.assertEqual(
+            ordinary["metadata"]["benchmark_validity"], baseline["metadata"]["benchmark_validity"]
+        )
+        info = self._current_shape(baseline)
+        info["metadata"]["benchmark_validity"] = {
+            "draw_buf_ratio": 1.0,
+            "opa_scene": False,
+            "asserts_enabled": True,
+            "opt_enabled": True,
+            "log_level": "INFO",
+            "heap_trace_overflow": False,
+            "source": "kconfig",
+        }
+        denied = check_gate(ordinary, info)
+        self.assertTrue(any("benchmark_validity" in item for item in denied), denied)
+
+        archived = self._current_shape(baseline)
+        archived["metadata"]["board_id"] = "esp32_s31_korvo1"
+        archived["metadata"]["sdkconfig_hash"] = "sha256:s31"
+        archived["metadata"]["benchmark_validity"] = dict(ARCHIVED_BENCHMARK_VALIDITY)
+        incomplete = self._current_shape(baseline)
+        incomplete["metadata"]["board_id"] = "esp32_s31_korvo1"
+        incomplete["metadata"]["sdkconfig_hash"] = "sha256:s31"
+        incomplete["metadata"]["benchmark_validity"] = {"source": "kconfig"}
+        denied = check_gate(archived, incomplete)
+        self.assertTrue(any("benchmark_validity" in item for item in denied), denied)
+
+        current = self._current_shape(baseline)
+        current["metadata"]["benchmark_validity"] = {"source": "kconfig"}
+        denied = check_gate(baseline, current)
+        self.assertTrue(any("benchmark_validity" in item for item in denied), denied)
+
+        bad_ratio = self._current_shape(baseline)
+        bad_ratio["metadata"]["benchmark_validity"] = {
+            "draw_buf_ratio": 0.0,
+            "opa_scene": False,
+            "asserts_enabled": True,
+            "opt_enabled": True,
+            "log_level": "INFO",
+            "heap_trace_overflow": False,
+            "source": "kconfig",
+        }
+        denied = check_gate(baseline, bad_ratio)
+        self.assertTrue(any("draw_buf_ratio" in item for item in denied), denied)
+
+        mistyped = self._current_shape(baseline)
+        mistyped["metadata"]["benchmark_validity"] = {
+            "draw_buf_ratio": 1.0,
+            "opa_scene": False,
+            "asserts_enabled": "false",
+            "opt_enabled": True,
+            "log_level": ["INFO"],
+            "heap_trace_overflow": False,
+            "source": "kconfig",
+        }
+        denied = check_gate(baseline, mistyped)
+        self.assertTrue(
+            any("log_level" in item or "asserts_enabled" in item for item in denied),
+            denied,
+        )
+        half = self._current_shape(baseline)
+        half["metadata"]["benchmark_validity"] = {
+            "draw_buf_ratio": 1.0,
+            "opa_scene": False,
+            "asserts_enabled": False,
+            "opt_enabled": True,
+            "log_level": "INFO",
+            "heap_trace_overflow": False,
+            "source": "kconfig",
+        }
+        denied = check_gate(baseline, half)
+        self.assertTrue(any("benchmark_validity" in item for item in denied), denied)
+
+    def test_reaggregated_report_pairs_with_the_shipped_baseline(self):
+        # The shipped file still says oom_events was collected. A capture
+        # that omits the sample and is aggregated with the current rule
+        # stores pending. Pairing re-resolves that one field; sdkconfig_hash
+        # remains an exact match.
+        from brookesia_gui_perf.gate import check_gate
+        from brookesia_gui_perf.spec_coverage import PENDING, assess_coverage
+        baseline = self._shipped_baseline()
+        current = json.loads(json.dumps(baseline))
+        for body in current["scenarios"].values():
+            body.get("metrics", {}).pop("oom_events", None)
+        current["metadata"]["acceptance"] = assess_coverage(current)
+        self.assertEqual(baseline["metadata"]["acceptance"]["oom_events"]["status"], "collected")
+        self.assertEqual(current["metadata"]["acceptance"]["oom_events"]["status"], PENDING)
+        self.assertEqual(check_gate(baseline, current), [])
+        current["metadata"]["sdkconfig_hash"] = "sha256:other"
+        self.assertTrue(any("sdkconfig_hash" in item for item in check_gate(baseline, current)))
+
+    def test_s31_omits_batch_invalidate_and_a_p4_loss_still_fails(self):
+        # S31 does not compile batch_invalidate, so its contract omits it.
+        # Two complete S31 captures have neither the declaration nor the
+        # body. A P4 capture declares it, and dropping the body is a gap.
+        baseline = self._shipped_baseline()
+        first = self._current_shape(baseline)
+        second = self._current_shape(baseline)
+        for report in (first, second):
+            report["metadata"]["scenario_contract"] = [
+                name for name in report["metadata"]["scenario_contract"]
+                if name != "batch_invalidate"
+            ]
+            report["scenarios"].pop("batch_invalidate", None)
+        result = compare_reports(first, second)
+        self.assertEqual(result["coverage_gaps"], [], result["coverage_gaps"])
+        self.assertTrue(result["pass"])
+        p4_kept = self._current_shape(baseline)
+        p4_dropped = self._current_shape(baseline)
+        del p4_dropped["scenarios"]["batch_invalidate"]
+        result = compare_reports(p4_kept, p4_dropped)
+        self.assertTrue(
+            any(gap["scenario"] == "batch_invalidate" for gap in result["coverage_gaps"]),
+            result["coverage_gaps"],
+        )
+        self.assertFalse(result["pass"])
 
     def test_legacy_scenario_gated_metric_gap_still_fails(self):
         # The exemption is scenario-level and cross-only: a gated cell dropped
@@ -365,6 +542,23 @@ class CrossOnlyScenarioCoverageTests(unittest.TestCase):
             [{"scenario": "mixed_load", "metric": "event_dispatch_ms"}],
         )
         self.assertFalse(result["pass"])
+
+    def test_declared_cross_only_scenario_missing_entirely_fails(self):
+        # The contract, not the other side's body, decides. Two current
+        # captures both declare mixed_load; dropping the whole scenario from
+        # either side is a coverage gap. One dropped gated cell is covered
+        # by the test above.
+        for drop in ("first", "second"):
+            first = self._current_shape(self._shipped_baseline())
+            second = self._current_shape(self._shipped_baseline())
+            target = first if drop == "first" else second
+            del target["scenarios"]["mixed_load"]
+            result = compare_reports(first, second)
+            self.assertTrue(
+                any(gap["scenario"] == "mixed_load" for gap in result["coverage_gaps"]),
+                result["coverage_gaps"],
+            )
+            self.assertFalse(result["pass"])
 
     def test_two_current_captures_still_grade_the_cross_only_scenarios(self):
         # When both sides carry the common suite (two current captures), the

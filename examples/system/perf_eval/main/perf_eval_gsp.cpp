@@ -8,6 +8,7 @@
 // on the device. The scenario drivers arrive with the GSP drivers task; this TU
 // only carries the bootstrap they reuse. The order mirrors
 // examples/system/gsp_app/main/main_gsp.cpp, the proven native GSP bootstrap.
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -115,7 +116,10 @@ void log_task_inventory()
 void perf_eval_gsp_main(void *arg)
 {
     (void)arg;
-    ESP_LOGI(TAG, "perf_eval(gsp): board=%s idf=%s", kBoardId, esp_get_idf_version());
+    // Direct stdout: CONFIG_LOG_DEFAULT_LEVEL_WARN drops ESP_LOGI, and the
+    // pytest waits on this line before any scenario runs.
+    printf("PerfEval: perf_eval(gsp): board=%s idf=%s\n", kBoardId, esp_get_idf_version());
+    fflush(stdout);
     // Watchdog-subscribe the carrier task: a wedge under sustained set_text
     // load (observed intermittently in long GSP runs, always silent) then
     // self-diagnoses — the TWDT dump names the blocking frame after 10 s
@@ -271,7 +275,8 @@ void perf_eval_gsp_main(void *arg)
         vTaskDelete(nullptr);
         return;
     }
-    ESP_LOGI(TAG, "SystemCore started; GSP shell is the framework-mandated session");
+    printf("PerfEval: SystemCore started; GSP shell is the framework-mandated session\n");
+    fflush(stdout);
 
     // The wrap counters only carry frames from this carrier's session on; the
     // boot burst belongs to the shell's own first paint, so the window resets

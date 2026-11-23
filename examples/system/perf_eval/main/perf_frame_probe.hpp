@@ -22,6 +22,11 @@ bool frame_probe_add_window_metrics(brookesia::perf_eval::bench::MetricSet &metr
 // counts FLUSH_FINISH events; frame_count is the px>0 refresh-cycle counter.
 uint64_t frame_probe_frame_count();
 uint64_t frame_probe_flush_count();
+// Frames whose completion time falls in [start_us, end_us). A late sampler
+// does not pull in frames that completed after end_us. False means a completion
+// inside the window was still unpublished when the confirm budget ran out;
+// *frames is left unchanged and the caller omits the FPS sample.
+bool frame_probe_frames_between(int64_t start_us, int64_t end_us, uint64_t *frames);
 
 // The LvglDisplaySource frame/flush/dropped counters keep their existing
 // passthrough: flows read them via LvglDisplaySource directly, so no
@@ -55,3 +60,7 @@ void frame_probe_fb_stamp_event_cb();
 void frame_probe_fb_arm_tap();
 void frame_probe_fb_release_tap();
 void frame_probe_note_presented();
+
+// Foreground page under the active root. Settings flows keep that root and
+// swap the page child (hide the old one, move the target to the front).
+uintptr_t frame_probe_mounted_page(lv_obj_t *root);

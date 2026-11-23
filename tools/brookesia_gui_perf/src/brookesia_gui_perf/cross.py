@@ -79,13 +79,13 @@ preregistered contract metrics only:
   dispatch acceptance evidence comes from the dedicated feedback_delay
   scenario on each side);
 - extra metrics a side still emits (e.g. the LVGL legacy
-  bytes_per_lvgl_object, oom_events withdrawn from the contract and
-  emitted record-only as a constant 0.0 with no backing counter, and the
-  record-only diagnostics flushes_attempted_per_s / updates_attempted_per_s)
+  bytes_per_lvgl_object; oom_events is omitted because there is no
+  failed-alloc counter, and the record-only diagnostics
+  flushes_attempted_per_s / updates_attempted_per_s)
   are ignored: they are neither compared nor reported as violations. The
-  GSP wrap counts flushes_attempted on the LCD call's return, beside the
-  accept; that counter never enters a contract cell or a threshold, so the
-  accounting change cannot move a gate.
+  GSP wrap publishes flushes_attempted and the accept in one completion
+  snapshot, on the LCD call's return. That counter never enters a contract
+  cell or a threshold, so the accounting change cannot move a gate.
 """
 
 import importlib.resources as resources
@@ -115,12 +115,9 @@ CONTRACT_METRICS: Dict[str, List[str]] = {  # preregistered comparison cells (de
     "push_ladder": ["fps", "submit_ms", "saturated_updates_per_s"],
     "mixed_load": ["fps", "submit_ms", "event_dispatch_ms", "switch_ms"],
     "feedback_delay": ["feedback_delay_ms", "event_dispatch_ms"],
-    # steady_state: oom_events is WITHDRAWN from the contract (MR-134 #12):
-    # both carriers emit it as a constant 0.0 with no backing counter - IDF
-    # exposes no readable failed-allocation count (multi_heap_info_t carries
-    # watermarks only; the failed-alloc hook is a single-slot callback,
-    # unusable as a portable count) - so the emitted extra stays in the
-    # report record-only and cross ignores it like any other extra.
+    # steady_state: oom_events stays withdrawn. The carriers omit the sample
+    # (IDF has no portable failed-alloc count). A placeholder zero is not a
+    # collected observation; see spec_coverage.oom_events_collected.
     "steady_state": ["sram_free_kb", "psram_free_kb", "sram_largest_kb", "psram_largest_kb",
                      "sram_frag_rate_pct", "psram_frag_rate_pct",
                      "stack_hwm_worker0_kb"],
@@ -158,7 +155,15 @@ def _parity_value(metadata: Dict[str, Any], key: str) -> Any:
 def _usable_number(value: Any) -> bool:
     # bool is an int subclass: a stats block never carries booleans here, so a
     # True/False n or judged value must not silently read as 1/0.
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    # math.isfinite converts an int through float and raises OverflowError
+    # when the integer does not fit. That value is not a usable statistic;
+    # it must not abort the whole report.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _side_summary(values: List[float]) -> Dict[str, Any]:
@@ -724,29 +729,57 @@ def cross_reports(
                         )
                 lvgl_side = sides["lvgl"]
                 gsp_side = sides["gsp"]
-                # push_ladder's saturated throughput carries the ladder's own
-                # validity flag: the drivers emit saturated_valid beside every
-                # saturated_updates_per_s sample (1.0 when some rung held,
-                # 0.0 when the ladder fully retracted — the published value is
-                # then the withdrawn ladder's fallback diagnostic at the entry
-                # rate, not a rate the fps gate ever held). A capture whose
-                # saturated_valid judged 0 makes the cell not comparable,
-                # naming the side and the capture; the values stay in the cell
-                # for the report's section-5 table. Captures without the flag
-                # (older carriers) are unaffected.
+                # push_ladder's saturated throughput is comparable only when
+                # every capture that contributed a judged value proves a rung
+                # held 40 FPS. The drivers emit saturated_valid beside every
+                # sample (1.0 when some rung held, 0.0 when the ladder fully
+                # retracted — the published value is then the withdrawn
+                # ladder's fallback diagnostic at the entry rate). A missing
+                # flag, an unusable mean, or a mean that is not positive is
+                # the same cell outcome: the diagnostic values stay, the
+                # percentage is withdrawn, and the reason names that capture.
+                # Older reports simply have no flag, so they no longer borrow
+                # a percentage from the fallback rate.
                 if scenario == "push_ladder" and metric == "saturated_updates_per_s":
                     for side, reports in (("lvgl", lvgl_eligible), ("gsp", gsp_eligible)):
                         for index, report in reports:
-                            flag = _metric_bodies(
-                                _scenario_bodies(report).get(scenario) or {}
-                            ).get("saturated_valid")
-                            if isinstance(flag, dict):
-                                judged_flag = flag.get("mean")
-                                if _usable_number(judged_flag) and judged_flag <= 0.0:
-                                    not_comparable.append(
-                                        f"{side} capture {index}: ladder fully retracted"
-                                        " (saturated_valid=0)"
-                                    )
+                            body = _scenario_bodies(report).get(scenario) or {}
+                            bodies = _metric_bodies(body)
+                            stats = bodies.get(metric)
+                            if not isinstance(stats, dict) or not _usable_number(stats.get(judge)):
+                                continue
+                            flag = bodies.get("saturated_valid")
+                            if flag is None:
+                                not_comparable.append(
+                                    f"{side} capture {index}: saturated_valid absent"
+                                )
+                                continue
+                            if not isinstance(flag, dict):
+                                not_comparable.append(
+                                    f"{side} capture {index}: saturated_valid unusable "
+                                    f"(got {flag!r})"
+                                )
+                                continue
+                            judged_flag = flag.get("mean")
+                            # Firmware emits 0.0 or 1.0. Only an explicit numeric
+                            # 1 proves a rung held. Every other value, including
+                            # an integer that does not fit in a float, keeps the
+                            # diagnostic throughput and names this capture.
+                            if judged_flag == 1 and _usable_number(judged_flag):
+                                pass
+                            elif _usable_number(judged_flag) and judged_flag <= 0:
+                                not_comparable.append(
+                                    f"{side} capture {index}: ladder fully retracted"
+                                    " (saturated_valid=0)"
+                                )
+                            else:
+                                shown = judged_flag
+                                if isinstance(shown, int) and not isinstance(shown, bool) and shown.bit_length() > 64:
+                                    shown = f"<int {shown.bit_length()} bits>"
+                                not_comparable.append(
+                                    f"{side} capture {index}: saturated_valid unusable "
+                                    f"(got {shown!r})"
+                                )
                 # Cell comparability (plan section 5): declared per cell, never
                 # silently dropped, and never routed into parity violations —
                 # parity stays a metadata-level verdict.

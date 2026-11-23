@@ -204,9 +204,18 @@ case "$action" in
                 esp32s31) TARGET_DEFAULTS="sdkconfig.defaults.esp32s31" ;;
                 *) TARGET_DEFAULTS="sdkconfig.defaults.esp32p4" ;;
             esac
+            # The bench-validity fragment is not on the regression entry. It
+            # sets WARN and assertions-disable, which changes the sdkconfig
+            # hash away from the archived P4X baseline. CI does not pass this
+            # flag, and build_apps does not merge a file outside
+            # sdkconfig.defaults / sdkconfig.ci.*.
+            BENCH_VALIDITY_DEFAULTS=""
+            if [ "${PERF_EVAL_BENCH_VALIDITY:-0}" = "1" ]; then
+                BENCH_VALIDITY_DEFAULTS=";$HERE/sdkconfig.defaults.bench_validity"
+            fi
             python "$IDF_PATH/tools/idf.py" -C "$HERE" -B "$BUILD_DIR" \
                 -DIDF_TARGET="$TARGET" \
-                -DSDKCONFIG_DEFAULTS="$HERE/components/gen_bmgr_codes/board_manager.defaults;$HERE/sdkconfig.defaults;$HERE/$TARGET_DEFAULTS;$HERE/$CONFIG_FILE" \
+                -DSDKCONFIG_DEFAULTS="$HERE/components/gen_bmgr_codes/board_manager.defaults;$HERE/sdkconfig.defaults;$HERE/$TARGET_DEFAULTS${BENCH_VALIDITY_DEFAULTS};$HERE/$CONFIG_FILE" \
                 build "$@"
             # build_apps' copy_sdkconfig step: the flash consistency check and
             # monitor read the build-directory sdkconfig, while confgen wrote

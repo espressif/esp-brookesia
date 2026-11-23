@@ -596,6 +596,23 @@ void run_lvgl_push_ladder(System &sys, Emitter &em, MetricSet &ms)
 // every tick. The two stimuli are a declared measurement note; this driver
 // does not retarget the push, because that would fork the published series.
 // ---------------------------------------------------------------------------
+void bind_flow_source(uint32_t generation)
+{
+    // The flow hides this page and moves the target page in front of the
+    // same root. Read the page under the adapter lock, then drop the lock
+    // before the flow so the GUI task can mount the target.
+    uintptr_t source = 0;
+    if (esp_lv_adapter_lock(kTickLockTimeoutMs) == ESP_OK) {
+        source = frame_probe_mounted_page(lv_screen_active());
+        esp_lv_adapter_unlock();
+    }
+    if (source == 0) {
+        ESP_LOGE(TAG, "mixed_load: mounted page was not captured; switch_ms stays open");
+        return;
+    }
+    frame_latency_bind_source(generation, source);
+}
+
 namespace {
 
 struct MixedTapContext {
@@ -707,7 +724,10 @@ double poll_latency_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
     const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
     while (esp_timer_get_time() < deadline &&
             esp_timer_get_time() < cadence.window_end_us) {
-        const double ms = frame_latency_collect_ms();
+        // The loop condition already observed now < window_end. A first frame
+        // can still complete after that deadline before this read, so the
+        // probe's completion time decides the window, not the earlier check.
+        const double ms = frame_latency_collect_ms_before(cadence.window_end_us);
         if (ms >= 0.0) {
             cadence.first_frame_us = esp_timer_get_time();
             return ms;
@@ -717,6 +737,65 @@ double poll_latency_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
     frame_latency_cancel();
     ++misses;
     return -1.0;
+}
+
+// gui_trigger_screen_flow waits on the GUI input task. Posting it here keeps
+// that wait off the carrier, which continues to enqueue binding pushes until
+// the sample window ends.
+struct FlowJob {
+    System *sys;
+    AppId app_id;
+    char action[48];
+    uint32_t generation;
+    std::atomic<uint32_t> state;
+    bool ok;
+    TaskHandle_t task;
+};
+
+void flow_job_worker(void *arg)
+{
+    auto *job = static_cast<FlowJob *>(arg);
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const uint32_t state = job->state.load(std::memory_order_acquire);
+        if (state == 4) {
+            job->state.store(5, std::memory_order_release);
+            vTaskDelete(nullptr);
+        }
+        if (state != 1 || job->sys == nullptr) {
+            continue;
+        }
+        // Bind before the flow. The first flush whose mounted page is no
+        // longer this one belongs to the page the flow mounts.
+        bind_flow_source(job->generation);
+        job->ok = job->sys->gui_trigger_screen_flow(
+                      job->app_id, "settings_content", job->action).has_value();
+        job->state.store(2, std::memory_order_release);
+    }
+}
+
+void flow_job_wait(FlowJob &job)
+{
+    if (job.task == nullptr) {
+        return;
+    }
+    while (job.state.load(std::memory_order_acquire) == 1) {
+        vTaskDelay(1);
+    }
+}
+
+void flow_job_stop(FlowJob &job)
+{
+    if (job.task == nullptr) {
+        return;
+    }
+    flow_job_wait(job);
+    job.state.store(4, std::memory_order_release);
+    xTaskNotifyGive(job.task);
+    while (job.state.load(std::memory_order_acquire) != 5) {
+        vTaskDelay(1);
+    }
+    job.task = nullptr;
 }
 
 } // namespace
@@ -771,6 +850,16 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     vTaskDelay(pdMS_TO_TICKS(300));
     const int64_t origin_us = esp_timer_get_time();
     const int64_t push_period_us = 1000000LL / kMixedPushHz;
+    FlowJob flow_job {};
+    flow_job.sys = &sys;
+    flow_job.app_id = app_id;
+    flow_job.action[0] = '\0';
+    flow_job.state.store(0, std::memory_order_relaxed);
+    if (xTaskCreate(flow_job_worker, "perf_flow", 16384, &flow_job, 4,
+                    &flow_job.task) != pdPASS) {
+        flow_job.task = nullptr;
+        ESP_LOGE(TAG, "mixed_load: screen-flow task was not created; switches run inline");
+    }
 
     for (uint32_t second = 0; second < kMixedSeconds; ++second) {
         const int64_t window_start = origin_us + static_cast<int64_t>(second) * 1000000LL;
@@ -792,7 +881,13 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         double dispatch_ms = -1.0;
         double switch_ms = -1.0;
         const bool action_second = (second % kMixedSwitchEveryS == 0);
-        const FrameWindow w0 = frame_window();
+        // A request that finished after its own deadline is still that
+        // request. Drop the worker back to idle without folding the late
+        // result into this second, and without waiting.
+        if (flow_job.task != nullptr &&
+                flow_job.state.load(std::memory_order_acquire) == 2) {
+            flow_job.state.store(0, std::memory_order_release);
+        }
         if (action_second) {
             // Tap then switch inside this same second. The push cadence runs
             // through the press wait, the release settle and the first-frame
@@ -800,25 +895,89 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             if (tap_btn != nullptr && tap_indev != nullptr) {
                 dispatch_ms = mixed_tap_paced(dispatch_misses, cadence, push_once);
             }
-            frame_latency_arm();
-            const int64_t t0 = now_ms();
-            auto switched = sys.gui_trigger_screen_flow(app_id, "settings_content",
-                            std::string("settings.open.") +
-                            switch_screens[(second / kMixedSwitchEveryS) % 4]);
-            const double submit = static_cast<double>(now_ms() - t0);
-            (void)submit;
-            switch_ms = poll_latency_paced(switch_misses, cadence, push_once);
-            if (!switched.has_value()) {
+            // No worker, or the previous request still owns it. The sample
+            // task does not run the flow: that call blocks past the deadline
+            // and the next window loses its push beats. This second is a miss.
+            const bool worker_busy = flow_job.task != nullptr &&
+                                     flow_job.state.load(std::memory_order_acquire) == 1;
+            const bool post_switch = flow_job.task != nullptr && !worker_busy;
+            if (!post_switch) {
+                ++switch_misses;
+            }
+            static uint32_t switch_generation = 0;
+            const char *screen = switch_screens[(second / kMixedSwitchEveryS) % 4];
+            bool switched_ok = false;
+            if (post_switch) {
+                // Start the clock on this task. The worker binds the generation
+                // to the page mounted immediately before the flow. The root screen
+                // stays put, so a flush of that page cannot close switch_ms.
+                // Pushes continue through the wait.
+                if (++switch_generation == 0) {
+                    switch_generation = 1;
+                }
+                frame_latency_begin_request(switch_generation);
+                // The worker blocks in gui_trigger_screen_flow. This loop
+                // keeps the 20 ms pushes until that request finishes or the
+                // sample window ends.
+                flow_job.generation = switch_generation;
+                std::snprintf(flow_job.action, sizeof(flow_job.action),
+                              "settings.open.%s", screen);
+                flow_job.ok = false;
+                flow_job.state.store(1, std::memory_order_release);
+                cadence.switch_begin_us = esp_timer_get_time();
+                xTaskNotifyGive(flow_job.task);
+                cadence_overlap_request(cadence, [&] {
+                    return flow_job.state.load(std::memory_order_acquire) == 2;
+                }, push_once);
+                if (flow_job.state.load(std::memory_order_acquire) == 2) {
+                    cadence.switch_end_us = esp_timer_get_time();
+                }
+                if (esp_timer_get_time() < cadence.window_end_us) {
+                    switch_ms = poll_latency_paced(switch_misses, cadence, push_once);
+                } else {
+                    // Pair the probe's completion time with this window. A
+                    // first frame that landed after the deadline is a miss,
+                    // even if this read happens to see it.
+                    switch_ms = frame_latency_collect_ms_before(cadence.window_end_us);
+                    if (switch_ms < 0.0) {
+                        frame_latency_cancel();
+                        ++switch_misses;
+                    } else {
+                        cadence.first_frame_us = esp_timer_get_time();
+                    }
+                }
+            }
+            // Harvest a finished request. State 1 is still that request:
+            // waiting here would read this second's end frame count after
+            // the deadline and open the next second late. The task itself
+            // is reaped after the sample loop.
+            uint32_t job_state = 0;
+            if (flow_job.task != nullptr) {
+                job_state = flow_job.state.load(std::memory_order_acquire);
+            }
+            const bool request_open = job_state == 1;
+            if (take_finished_request(job_state)) {
+                switched_ok = flow_job.ok;
+                flow_job.state.store(0, std::memory_order_release);
+            }
+            if (!switched_ok && !request_open) {
                 switch_ms = -1.0;
             }
         }
         cadence_wait_until(cadence, window_end, push_once);
-        const FrameWindow w1 = frame_window();
+        // Closing does not wait. A completion already in the ring is counted
+        // by its timestamp. The sample is omitted when the writer still holds
+        // the lock, a stamp is claimed but not inserted, or the ring has
+        // lost part of this window. The next window's pushes stay on their clock.
+        uint64_t closed_frames = 0;
+        const bool fps_ok = frame_probe_frames_between(window_start, window_end, &closed_frames);
         if (action_second) {
             log_mixed_action(second, esp_timer_get_time() - window_start, cadence);
         }
         ms.reset();
-        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        if (fps_ok) {
+            ms.add(kMetricFps, static_cast<double>(closed_frames));
+        }
         ms.add(kMetricSubmitMs, ticks > 0 ? submit_sum_us / ticks / 1000.0 : -1.0);
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
@@ -827,11 +986,16 @@ void run_lvgl_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         ms.add(kMetricSramFreeKb,
                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
         em.sample(kScenarioMixedLoad, static_cast<int32_t>(second), ms);
-        if (second % 30 == 0) {
-            ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
-                     static_cast<double>(w1.frames - w0.frames));
+        if (second % 30 == 0 || !fps_ok) {
+            if (fps_ok) {
+                ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
+                         static_cast<double>(closed_frames));
+            } else {
+                ESP_LOGW(TAG, "%s: s=%u fps invalid (close not confirmed)", kScenarioMixedLoad, second);
+            }
         }
     }
+    flow_job_stop(flow_job);
     // Teardown under the adapter lock, same discipline as creation. Deleting
     // the indev/button without the lock is not a fallback: the adapter's LVGL
     // task runs the indev reads and rendering under this same lock, so an

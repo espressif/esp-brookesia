@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 
+#include "perf_frame_close.hpp"
 #include "perf_frame_latency.hpp"
 
 namespace {
@@ -24,8 +25,11 @@ static const char *TAG = "PerfEval";
 // DisplaySource counts (REFR_READY / FLUSH_FINISH), but keeps per-frame
 // timestamps and per-frame flush pixels instead of counters only. Writers run
 // in the LVGL service task inside display event callbacks; the 1 Hz sampling
-// task consumes completed slots through acquire on the write cursor, so no
-// lock ever touches the frame path. REFR_START/READY bracket every refresh
+// task consumes completed slots through acquire on the write cursor. The slot
+// ring stays lock-free. The close log inserts the completion time under its
+// own mutex in the same critical section as the clock, before the slot
+// stores. Closing a window does not wait on this task.
+// REFR_START/READY bracket every refresh
 // cycle attempt (lv_refr.c sends both around refr_invalid_areas), and
 // FLUSH_START/FINISH bracket each partial-buffer write with the area as the
 // event param, which is where the area-ratio numerator comes from.
@@ -50,6 +54,10 @@ struct FrameProbe {
     std::atomic<uint64_t> px_total{0};
     std::atomic<uint32_t> write_idx{0};
     std::atomic<uint64_t> ready_count{0};
+    // Completion times for mixed_load's FPS window. ready_count is the live
+    // total; closed answers how many of those completions fell in a window
+    // even when the sampler reads after the deadline.
+    brookesia::perf_eval::FrameClose closed;
     // Flush-event counter for the common suite's flush_rate metric: one
     // FLUSH_FINISH per partial-buffer write, diffed over sampling windows
     // exactly like ready_count is for fps. Pure addition.
@@ -86,9 +94,14 @@ struct FrameProbe {
     // task, closed by the first px>0 FLUSH_FINISH that lands after the arm.
     // first_px_us of 0 means "not seen yet"; a successful collect flips armed
     // off. Pure addition to the probe: no existing field changes semantics.
-    std::atomic<int64_t> lat_request_us{0};
-    std::atomic<int64_t> lat_first_px_us{0};
-    std::atomic<bool> lat_armed{false};
+    // FLUSH_START copies one binding, including the request slot.
+    // FLUSH_FINISH CASes that slot and no later request's slot.
+    brookesia::perf_eval::FrameLatencyEndpoint latency;
+    std::atomic<uint32_t> flush_seen_generation{0};
+    std::atomic<uint32_t> flush_sampled_generation{0};
+    std::atomic<uint32_t> flush_request_id{0};
+    std::atomic<uint8_t> flush_slot{0};
+    std::atomic<bool> flush_sample_ok{false};
     FrameSlot ring[kFrameRingSize];
     uint32_t read_idx = 0;
     int32_t disp_w = 0;
@@ -97,7 +110,40 @@ struct FrameProbe {
 
 FrameProbe g_frames;
 
+void probe_sample_binding(uintptr_t drawn, bool drawn_valid)
+{
+    brookesia::perf_eval::FrameLatencyBinding binding;
+    if (!g_frames.latency.load(&binding)) {
+        g_frames.flush_sample_ok.store(false, std::memory_order_relaxed);
+        return;
+    }
+    g_frames.flush_sampled_generation.store(binding.generation, std::memory_order_relaxed);
+    g_frames.flush_request_id.store(binding.request_id, std::memory_order_relaxed);
+    g_frames.flush_slot.store(binding.slot, std::memory_order_relaxed);
+    g_frames.flush_seen_generation.store(
+        brookesia::perf_eval::frame_latency_carry_binding(binding, drawn_valid, drawn),
+        std::memory_order_relaxed);
+    g_frames.flush_sample_ok.store(true, std::memory_order_relaxed);
+}
+
 } // namespace
+
+uintptr_t frame_probe_mounted_page(lv_obj_t *root)
+{
+    if (root == nullptr) {
+        return 0;
+    }
+    const int32_t count = static_cast<int32_t>(lv_obj_get_child_count(root));
+    return brookesia::perf_eval::frame_latency_mounted_page(
+               count,
+    [root](int32_t index) {
+        return reinterpret_cast<uintptr_t>(lv_obj_get_child(root, index));
+    },
+    [root](int32_t index) {
+        lv_obj_t *child = lv_obj_get_child(root, index);
+        return child == nullptr || lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN);
+    });
+}
 
 void frame_probe_install(lv_display_t *disp)
 {
@@ -112,11 +158,21 @@ void frame_probe_install(lv_display_t *disp)
     }, LV_EVENT_REFR_START, nullptr);
     lv_display_add_event_cb(disp, [](lv_event_t *event) {
         (void)event;
-        const int64_t now = esp_timer_get_time();
         // px-first: every FLUSH_FINISH of this cycle has already landed, and the
         // exchange clears the accumulators for the next cycle.
         const uint32_t px = g_frames.window_px.exchange(0, std::memory_order_relaxed);
         const uint32_t flush_us = g_frames.window_us.exchange(0, std::memory_order_relaxed);
+        // lv_refr.c sends REFR_START/READY on every refresh-timer pass, including
+        // ones with nothing invalidated (inv_p == 0 jumps straight to
+        // refr_finish); those idle passes render nothing and must stay out of
+        // the frame-time distribution, the FPS numerator, and the area mean.
+        if (px == 0 && flush_us == 0) {
+            return;
+        }
+        // Completion time and the ring insert are one critical section. The
+        // slot stores below are not part of it, so closing the window does
+        // not wait for them.
+        const int64_t now = g_frames.closed.begin([] { return esp_timer_get_time(); });
         // Feedback attribution consumes only a cycle that actually drew: an idle
         // timer pass between the press and its frame must not swallow the flag.
         if (px > 0 && g_frames.feedback_pending.load(std::memory_order_acquire)) {
@@ -124,13 +180,6 @@ void frame_probe_install(lv_display_t *disp)
             g_frames.feedback_submitted_us.store(
                 now - g_frames.feedback_press_us.load(std::memory_order_relaxed),
                 std::memory_order_relaxed);
-        }
-        // lv_refr.c sends REFR_START/READY on every refresh-timer pass, including
-        // ones with nothing invalidated (inv_p == 0 jumps straight to
-        // refr_finish); those idle passes render nothing and must stay out of
-        // the frame-time distribution, the FPS numerator, and the area mean.
-        if (px == 0 && flush_us == 0) {
-            return;
         }
         const uint32_t idx = g_frames.write_idx.load(std::memory_order_relaxed);
         FrameSlot &slot = g_frames.ring[idx % kFrameRingSize];
@@ -145,6 +194,8 @@ void frame_probe_install(lv_display_t *disp)
     lv_display_add_event_cb(disp, [](lv_event_t *event) {
         (void)event;
         g_frames.flush_start_us.store(esp_timer_get_time(), std::memory_order_relaxed);
+        const uintptr_t page = frame_probe_mounted_page(lv_screen_active());
+        probe_sample_binding(page, page != 0);
         g_frames.flush_open.store(true, std::memory_order_relaxed);
     }, LV_EVENT_FLUSH_START, nullptr);
     lv_display_add_event_cb(disp, [](lv_event_t *event) {
@@ -154,11 +205,16 @@ void frame_probe_install(lv_display_t *disp)
                             ? static_cast<uint32_t>(lv_area_get_width(area)) *
                             static_cast<uint32_t>(lv_area_get_height(area))
                             : 0;
-        // Shared latency endpoint: the first px>0 flush that completes after an
-        // arm closes the measurement; the CAS keeps only the first one.
-        if (g_frames.lat_armed.load(std::memory_order_relaxed) && px > 0) {
-            int64_t expected = 0;
-            g_frames.lat_first_px_us.compare_exchange_strong(expected, now, std::memory_order_relaxed);
+        // The slot and request id were copied at FLUSH_START. The CAS writes
+        // that slot even if a newer request was published during the transfer.
+        if (px > 0 && g_frames.flush_sample_ok.load(std::memory_order_relaxed)) {
+            brookesia::perf_eval::FrameLatencyBinding sampled;
+            sampled.generation = g_frames.flush_sampled_generation.load(std::memory_order_relaxed);
+            sampled.request_id = g_frames.flush_request_id.load(std::memory_order_relaxed);
+            sampled.slot = g_frames.flush_slot.load(std::memory_order_relaxed);
+            const uint32_t seen_generation =
+                g_frames.flush_seen_generation.load(std::memory_order_relaxed);
+            g_frames.latency.commit_first_frame(sampled, seen_generation, now);
         }
         g_frames.flush_count.fetch_add(1, std::memory_order_relaxed);
         g_frames.window_px.fetch_add(px, std::memory_order_relaxed);
@@ -414,28 +470,42 @@ void frame_probe_note_presented()
 // perf_frame_wrap_gsp.cpp; only one of the two TUs is linked per build.
 void brookesia::perf_eval::frame_latency_arm()
 {
-    g_frames.lat_request_us.store(esp_timer_get_time(), std::memory_order_relaxed);
-    g_frames.lat_first_px_us.store(0, std::memory_order_relaxed);
-    g_frames.lat_armed.store(true, std::memory_order_release);
+    frame_latency_arm_generation(0);
+}
+
+void brookesia::perf_eval::frame_latency_begin_request(uint32_t generation)
+{
+    g_frames.latency.begin_request(generation, esp_timer_get_time());
+}
+
+void brookesia::perf_eval::frame_latency_bind_target(uint32_t generation, uintptr_t scene)
+{
+    g_frames.latency.bind(generation, scene, kBindTarget);
+}
+
+void brookesia::perf_eval::frame_latency_bind_source(uint32_t generation, uintptr_t scene)
+{
+    g_frames.latency.bind(generation, scene, kBindSource);
+}
+
+void brookesia::perf_eval::frame_latency_arm_generation(uint32_t generation)
+{
+    g_frames.latency.arm_generation(generation, esp_timer_get_time());
 }
 
 double brookesia::perf_eval::frame_latency_collect_ms()
 {
-    if (!g_frames.lat_armed.load(std::memory_order_acquire)) {
-        return -1.0;
-    }
-    const int64_t first_px = g_frames.lat_first_px_us.load(std::memory_order_relaxed);
-    if (first_px == 0) {
-        return -1.0;
-    }
-    g_frames.lat_armed.store(false, std::memory_order_relaxed);
-    const int64_t request = g_frames.lat_request_us.load(std::memory_order_relaxed);
-    return static_cast<double>(first_px - request) / 1000.0;
+    return g_frames.latency.collect_ms();
+}
+
+double brookesia::perf_eval::frame_latency_collect_ms_before(int64_t deadline_us)
+{
+    return g_frames.latency.collect_ms_before(deadline_us);
 }
 
 void brookesia::perf_eval::frame_latency_cancel()
 {
-    g_frames.lat_armed.store(false, std::memory_order_relaxed);
+    g_frames.latency.cancel();
 }
 
 // ---------------------------------------------------------------------------
@@ -446,6 +516,16 @@ void brookesia::perf_eval::frame_latency_cancel()
 uint64_t frame_probe_frame_count()
 {
     return g_frames.ready_count.load(std::memory_order_relaxed);
+}
+
+bool frame_probe_frames_between(int64_t start_us, int64_t end_us, uint64_t *frames)
+{
+    const auto window = g_frames.closed.confirm(start_us, end_us);
+    if (!window.confirmed || frames == nullptr) {
+        return window.confirmed;
+    }
+    *frames = window.frames;
+    return true;
 }
 
 uint64_t frame_probe_flush_count()

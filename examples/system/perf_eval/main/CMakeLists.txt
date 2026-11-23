@@ -178,7 +178,6 @@ foreach(res_file ${PERF_EVAL_RES_FILES})
         LINK_DEPENDS "${res_staged}")
 endforeach()
 message(STATUS "perf_eval: staged ${CMAKE_CURRENT_BINARY_DIR}/res_stage")
-endif()
 
 # Packed asset bundles: one per document root. The runtime opens
 # <resource root>/assets.bundle once and serves every JSON asset from it, which
@@ -186,11 +185,18 @@ endif()
 # seek. The packer lives in tools/gui_asset_bundle and is invoked with the same
 # Python that drives the build.
 #
-# This runs at configure time because target_add_binary_data needs the file when
-# the component is registered, mirroring how res/ itself is staged above.
-# Only the bundle-enabled build pays for the embedded bundles (about 600 KB):
-# the manifest rows are compiled out under the same symbol, so an unset switch
-# leaves both the flash image and the firmware unchanged.
+# This stays inside the LVGL branch above. gui_interface is linked by both
+# backends, so ENABLE_ASSET_BUNDLE can be on in a GSP build, but that build
+# never compiles perf_eval_res.c and never initialises PERF_EVAL_RES_DIR.
+# Packing from here would search /*/root.json and hand an empty directory to
+# file(RELATIVE_PATH). GSP skips the LVGL corpus; an LVGL build with the
+# switch on still embeds the bundles.
+#
+# Configure time, because target_add_binary_data needs the file when the
+# component is registered, mirroring how res/ itself is staged above.
+# Only the bundle-enabled LVGL build pays for the embedded bundles (about
+# 600 KB): the manifest rows are compiled out under the same symbol, so an
+# unset switch leaves both the flash image and the firmware unchanged.
 if(CONFIG_BROOKESIA_GUI_INTERFACE_ENABLE_ASSET_BUNDLE)
 if(NOT PYTHON)
     set(PYTHON python3)
@@ -222,6 +228,7 @@ foreach(doc_root ${PERF_EVAL_DOC_ROOTS})
     message(STATUS "perf_eval: ${bundle_output}")
     target_add_binary_data(${COMPONENT_LIB} "${bundle_staged}" BINARY)
 endforeach()
+endif()
 endif()
 
 # v1.8 section 5.1: sdkconfig_hash must identify the build configuration so a

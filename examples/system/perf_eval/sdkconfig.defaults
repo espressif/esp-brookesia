@@ -120,9 +120,20 @@ CONFIG_BROOKESIA_GUI_LVGL_ENABLE_PERF_PROBE=y
 CONFIG_BROOKESIA_SYSTEM_CORE_ENABLE_GUI_BINDING_PROBE=y
 CONFIG_BROOKESIA_HAL_ADAPTOR_STORAGE_FILE_SYSTEM_LITTLEFS_PARTITION_LABEL="perf_eval_data"
 
-# Spec section 1.4 benchmark validity. emit_metadata reports log_level,
-# asserts_enabled and opt_enabled from this Kconfig, so an INFO or
-# assertions-on build is declared as such and cross excludes it. The
-# benchmark build itself is the configuration the gate accepts.
-CONFIG_LOG_DEFAULT_LEVEL_WARN=y
-CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y
+# Spec section 1.4. These two lines stay OUT of this file. The archived P4X
+# baseline hash sha256:10dd4d04... was taken from a build that did not enable
+# them, and gate.py requires that hash exactly. Putting them back here makes
+# a new capture from this entry fail the metadata gate. The benchmark-validity
+# generation lives in sdkconfig.defaults.bench_validity and is appended only
+# when PERF_EVAL_BENCH_VALIDITY=1. The regression entry keeps the archived
+# declaration (see benchmark_validity_json).
+
+# gui_interface defaults Dynamic screen retention on when SPIRAM is present,
+# and P4X enables SPIRAM. A clean configure would then emit
+# CONFIG_BROOKESIA_GUI_INTERFACE_KEEP_DYNAMIC_SCREENS=y and _MAX=16, which
+# both enter the effective sdkconfig digest and keep unmounted screens
+# resident while sampling. The archived P4X capture has neither line. =n is
+# omitted from that digest, so pinning it here restores the regression entry
+# without editing the baseline. The bound symbol depends on the bool and is
+# left unset.
+CONFIG_BROOKESIA_GUI_INTERFACE_KEEP_DYNAMIC_SCREENS=n

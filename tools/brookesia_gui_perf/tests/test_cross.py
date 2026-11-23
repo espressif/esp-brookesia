@@ -125,6 +125,37 @@ class CrossReportsTests(unittest.TestCase):
             lvgl[0]["metadata"]["sdkconfig_hash"], gsp[0]["metadata"]["sdkconfig_hash"]
         )
 
+    def test_info_capture_is_excluded_and_warn_bench_is_admitted(self):
+        def measured(runtime_type, log_level, asserts_enabled):
+            report = make_side_report(runtime_type)
+            report["metadata"]["benchmark_validity"] = {
+                "draw_buf_ratio": 1.0,
+                "opa_scene": False,
+                "asserts_enabled": asserts_enabled,
+                "opt_enabled": True,
+                "log_level": log_level,
+                "heap_trace_overflow": False,
+                "source": "kconfig",
+            }
+            return report
+
+        info = cross_reports(
+            [measured("JSON_UI", "INFO", True)],
+            [measured("GSP_BUNDLE", "INFO", True)],
+        )
+        self.assertFalse(info["parity"]["ok"])
+        self.assertTrue(any(
+            "benchmark validity" in item for item in info["parity"]["violations"]
+        ))
+        warn = cross_reports(
+            [measured("JSON_UI", "WARN", False)],
+            [measured("GSP_BUNDLE", "WARN", False)],
+        )
+        self.assertFalse(any(
+            "benchmark validity" in item for item in warn["parity"]["violations"]
+        ))
+        self.assertTrue(warn["parity"]["ok"])
+
     def test_cross_rejects_git_sha_mismatch(self):
         lvgl = [make_side_report("JSON_UI", 0)]
         gsp = [make_side_report("GSP_BUNDLE", 0, git_sha="deadbeef")]
@@ -871,15 +902,56 @@ class CrossComparabilityTests(unittest.TestCase):
         self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
         self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
 
-    def test_capture_without_the_validity_flag_is_unchanged(self):
-        # Older carriers predate saturated_valid: a capture without the flag
-        # must not gain a reason the device never declared.
+    def test_capture_without_the_validity_flag_is_not_comparable(self):
+        # A capture that predates saturated_valid still publishes a diagnostic
+        # throughput. That number is not evidence a rung held 40 FPS, so the
+        # cell keeps the value and withdraws the percentage, naming the capture.
         lvgl = [make_side_report("JSON_UI", 0)]
         gsp = [make_side_report("GSP_BUNDLE", 0)]
         result = cross_reports(lvgl, gsp)
         entry = result["scenarios"]["push_ladder"]["saturated_updates_per_s"]
-        self.assertTrue(entry["comparable"], entry["not_comparable_reasons"])
-        self.assertAlmostEqual(entry["delta_pct"], 10.0, places=6)
+        self.assertFalse(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertEqual(len(entry["lvgl"]["values"]), 1)
+        self.assertEqual(len(entry["gsp"]["values"]), 1)
+        reasons = " ".join(entry["not_comparable_reasons"])
+        self.assertIn("lvgl capture 0: saturated_valid absent", reasons)
+        self.assertIn("gsp capture 0: saturated_valid absent", reasons)
+        self.assertTrue(result["scenarios"]["push_ladder"]["fps"]["comparable"])
+
+    def test_unusable_validity_flag_names_the_capture(self):
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        lvgl[0]["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = {"mean": None, "n": 30}
+        gsp[0]["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = [1.0]
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["push_ladder"]["saturated_updates_per_s"]
+        self.assertFalse(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertEqual(len(entry["lvgl"]["values"]), 1)
+        reasons = " ".join(entry["not_comparable_reasons"])
+        self.assertIn("lvgl capture 0: saturated_valid unusable", reasons)
+        self.assertIn("gsp capture 0: saturated_valid unusable", reasons)
+
+    def test_oversized_validity_integer_still_reports(self):
+        # A JSON integer that does not fit in a float used to raise
+        # OverflowError inside the finiteness check and drop the whole report.
+        lvgl = [make_side_report("JSON_UI", 0)]
+        gsp = [make_side_report("GSP_BUNDLE", 0)]
+        lvgl[0]["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = {
+            "mean": 10 ** 400, "n": 30,
+        }
+        gsp[0]["scenarios"]["push_ladder"]["metrics"]["saturated_valid"] = stats_block(1.0, 1.0)
+        result = cross_reports(lvgl, gsp)
+        entry = result["scenarios"]["push_ladder"]["saturated_updates_per_s"]
+        self.assertFalse(entry["comparable"], entry["not_comparable_reasons"])
+        self.assertIsNone(entry["delta_pct"])
+        self.assertEqual(len(entry["lvgl"]["values"]), 1)
+        self.assertIn(
+            "lvgl capture 0: saturated_valid unusable",
+            " ".join(entry["not_comparable_reasons"]),
+        )
+        self.assertTrue(result["scenarios"]["push_ladder"]["fps"]["comparable"])
 
 
 class CrossCliTests(unittest.TestCase):
@@ -943,6 +1015,31 @@ class CrossCliTests(unittest.TestCase):
                 payload["scenarios"]["startup"]["first_present_ms"]["gsp"]["values"],
                 [(100.0 + P95_OFFSET) * side_scale("GSP_BUNDLE", 1)],
             )
+
+    def test_cross_cli_writes_diagnostics_for_an_oversized_integer_ratio(self):
+        # A JSON number with no decimal point stays an int. float() of 1
+        # followed by 309 zeros raises OverflowError, which used to exit
+        # before -o was written. 1e309 is covered as float inf in the gate.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            lvgl = tmp / "lvgl.json"
+            bad = tmp / "gsp_bad.json"
+            good = tmp / "gsp_good.json"
+            lvgl.write_text(json.dumps(make_side_report("JSON_UI", 0)), encoding="utf-8")
+            bad_report = make_side_report("GSP_BUNDLE", 0)
+            bad_report["metadata"]["benchmark_validity"]["draw_buf_ratio"] = 10 ** 309
+            bad.write_text(json.dumps(bad_report), encoding="utf-8")
+            good.write_text(json.dumps(make_side_report("GSP_BUNDLE", 1)), encoding="utf-8")
+            out = tmp / "cross.json"
+            proc = self._run_cli([
+                "cross", "--lvgl", str(lvgl), "--gsp", str(bad), str(good), "-o", str(out),
+            ])
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertIn("not a finite value", proc.stderr)
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            self.assertFalse(payload["parity"]["ok"])
+            self.assertIn("startup", payload["scenarios"])
 
     def test_cross_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:

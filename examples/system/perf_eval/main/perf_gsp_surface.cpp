@@ -7,12 +7,29 @@
 
 #include "brookesia/gui_gsp/app_host.hpp"
 
+#include "perf_frame_wrap_gsp.hpp"
+
 namespace brookesia::perf_eval {
+
+namespace {
+
+esp_gsp_handle_t session_handle()
+{
+    const esp_brookesia::gui::gsp::SessionBorrowTicket ticket =
+        esp_brookesia::gui::gsp::session_borrow_ticket();
+    if (ticket.handle != nullptr && ticket.identity != 0u) {
+        uint32_t ignored = 0;
+        perf_gsp_note_session(static_cast<esp_gsp_handle_t>(ticket.handle), ticket.identity, &ignored);
+    }
+    auto *host = esp_brookesia::gui::gsp::AppHost::current();
+    return (host != nullptr) ? host->handle() : nullptr;
+}
+
+} // namespace
 
 std::expected<void, std::string> PerfEvalGspSurface::require_handle()
 {
-    auto *host = esp_brookesia::gui::gsp::AppHost::current();
-    if (host == nullptr || host->handle() == nullptr) {
+    if (session_handle() == nullptr) {
         return std::unexpected("GSP session is not running");
     }
     return {};
@@ -20,8 +37,7 @@ std::expected<void, std::string> PerfEvalGspSurface::require_handle()
 
 std::expected<void, std::string> PerfEvalGspSurface::show_scene(uint16_t scene)
 {
-    auto *host = esp_brookesia::gui::gsp::AppHost::current();
-    esp_gsp_handle_t handle = (host != nullptr) ? host->handle() : nullptr;
+    esp_gsp_handle_t handle = session_handle();
     if (handle == nullptr) {
         return std::unexpected("GSP session is not running");
     }
@@ -33,8 +49,7 @@ std::expected<void, std::string> PerfEvalGspSurface::show_scene(uint16_t scene)
 
 std::expected<void, std::string> PerfEvalGspSurface::set_text(gsp_component_key_t key, const char *text)
 {
-    auto *host = esp_brookesia::gui::gsp::AppHost::current();
-    esp_gsp_handle_t handle = (host != nullptr) ? host->handle() : nullptr;
+    esp_gsp_handle_t handle = session_handle();
     if (handle == nullptr) {
         return std::unexpected("GSP session is not running");
     }
@@ -46,8 +61,7 @@ std::expected<void, std::string> PerfEvalGspSurface::set_text(gsp_component_key_
 
 std::expected<void, std::string> PerfEvalGspSurface::set_value(gsp_component_key_t key, int32_t value)
 {
-    auto *host = esp_brookesia::gui::gsp::AppHost::current();
-    esp_gsp_handle_t handle = (host != nullptr) ? host->handle() : nullptr;
+    esp_gsp_handle_t handle = session_handle();
     if (handle == nullptr) {
         return std::unexpected("GSP session is not running");
     }
@@ -59,8 +73,7 @@ std::expected<void, std::string> PerfEvalGspSurface::set_value(gsp_component_key
 
 void PerfEvalGspSurface::disable_swipe()
 {
-    auto *host = esp_brookesia::gui::gsp::AppHost::current();
-    esp_gsp_handle_t handle = (host != nullptr) ? host->handle() : nullptr;
+    esp_gsp_handle_t handle = session_handle();
     if (handle != nullptr) {
         (void)esp_gsp_set_swipe_enabled(handle, false);
     }

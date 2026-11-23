@@ -745,10 +745,14 @@ void perf_eval_lvgl_main(void *arg)
             json_written++;
         }
     }
-    ESP_LOGI(TAG, "materialised %u/%u embedded files under %s (%u skipped)",
-             (unsigned)written, (unsigned)perf_eval_res_manifest_count,
-             kResDir.c_str(), (unsigned)skipped);
-    ESP_LOGI(TAG, "materialised json %u/%u", (unsigned)json_written, (unsigned)json_total);
+    // Direct stdout: a WARN boot drops ESP_LOGI, and pytest waits on these
+    // lines before the runtime log level is pressed down.
+    printf("PerfEval: materialised %u/%u embedded files under %s (%u skipped)\n",
+           (unsigned)written, (unsigned)perf_eval_res_manifest_count,
+           kResDir.c_str(), (unsigned)skipped);
+    fflush(stdout);
+    printf("PerfEval: materialised json %u/%u\n", (unsigned)json_written, (unsigned)json_total);
+    fflush(stdout);
 
     const PerfEvalResEntry *doc_root = perf_eval_res_find((std::string(kAppDir) + "/root.json").c_str());
     if (doc_root == nullptr) {
@@ -782,6 +786,14 @@ void perf_eval_lvgl_main(void *arg)
         vTaskDelete(nullptr);
         return;
     }
+    // Printed only after load_json returns, so the line means the root
+    // document parse finished. The parser's own profile line stays behind
+    // BROOKESIA_GUI_INTERFACE_ENABLE_PROFILE_LOG. The default test image
+    // leaves that switch on at INFO and waits for stage(parse_root_json)
+    // as well as this marker. A product firmware at WARN with profiling
+    // off must not emit the parser line.
+    printf("PerfEval: root document parsed\n");
+    fflush(stdout);
     ESP_LOGI(TAG, "root.json loaded; section 1.3 PROFILE lines expected below");
 
     // Loading parses the tree but does not create LVGL objects, so the section 3.1
@@ -934,8 +946,9 @@ void perf_eval_lvgl_main(void *arg)
         (void)system->system_gui_unload(open_doc);
     }
 
-    ESP_LOGI(TAG, "mounted %u screens over the whole Golden Case (%u failed); runtime LVGL objects=%u (section 3.1 gate >=600)",
-             (unsigned)mounted, (unsigned)mount_failed, (unsigned)total_objects);
+    printf("PerfEval: mounted %u screens over the whole Golden Case (%u failed); runtime LVGL objects=%u (section 3.1 gate >=600)\n",
+           (unsigned)mounted, (unsigned)mount_failed, (unsigned)total_objects);
+    fflush(stdout);
 
     // Ordered ahead of the steady-state soak so a routine capture still reaches the
     // leak verdict. Running it after 300 s of steady-state put the more distinctive
@@ -2034,8 +2047,8 @@ void perf_eval_lvgl_main(void *arg)
      * flush, the next full-screen synchronous refresh waits on a
      * flush-done count that never drains, and the carrier hangs with no
      * completed record. The LVGL carrier is not watchdog-subscribed, so
-     * the wedge is silent. Skipped here and declared in the S31 report;
-     * the surrounding scenarios and steady_state run unchanged. */
+     * the wedge is silent. The S31 metadata contract omits the scenario
+     * as well; the surrounding scenarios and steady_state run unchanged. */
     if (mounted > 0) {
         ESP_LOGI(TAG, "batch_invalidate: entering, 40 samples");
         if (esp_lv_adapter_lock(kTickLockTimeoutMs) != ESP_OK) {
@@ -2174,13 +2187,9 @@ void perf_eval_lvgl_main(void *arg)
                 metrics.add("bytes_per_lvgl_object", resident_bytes / static_cast<double>(object_count));
             }
         }
-        // oom_events is record-only and NOT COLLECTED: IDF exposes no
-        // readable failed-allocation count (multi_heap_info_t carries
-        // watermarks only; the failed-alloc hook is a single-slot callback,
-        // unusable as a portable count), so the constant 0.0 keeps the field
-        // present in the report while the cross comparison has withdrawn the
-        // cell (steady_state's CONTRACT_METRICS no longer list it).
-        metrics.add("oom_events", 0.0);
+        // oom_events is omitted. IDF exposes no readable failed-allocation
+        // count, and a constant 0.0 is indistinguishable from a real zero.
+        // Coverage treats a missing sample as not collected.
         emitter.sample("steady_state", i, metrics);
         vTaskDelay(pdMS_TO_TICKS(1000));
     }

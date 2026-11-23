@@ -133,8 +133,10 @@ struct GspPushWindow {
 
 FrameWindow frame_window()
 {
-    return {perf_gsp_frame_count(), perf_gsp_flush_count(),
-            perf_gsp_flushes_attempted()};
+    // One completion snapshot. Subtracting attempted and accepted from two
+    // getter calls could still land between the two numbers of one return.
+    const auto sample = perf_gsp_flush_sample();
+    return {sample.frames, sample.accepted, sample.attempted};
 }
 
 // The running bench app's GSP probe (event stamps written by on_action).
@@ -365,7 +367,10 @@ double poll_latency_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
     const int64_t deadline = esp_timer_get_time() + kLatencyTimeoutMs * 1000;
     while (esp_timer_get_time() < deadline &&
             esp_timer_get_time() < cadence.window_end_us) {
-        const double ms = frame_latency_collect_ms();
+        // The loop condition already observed now < window_end. A first frame
+        // can still complete after that deadline before this read, so the
+        // probe's completion time decides the window, not the earlier check.
+        const double ms = frame_latency_collect_ms_before(cadence.window_end_us);
         if (ms >= 0.0) {
             cadence.first_frame_us = esp_timer_get_time();
             return ms;
@@ -375,6 +380,66 @@ double poll_latency_paced(uint32_t &misses, PushCadence &cadence, Pump &&pump)
     frame_latency_cancel();
     ++misses;
     return -1.0;
+}
+
+// show_scene blocks in esp_gsp_goto_scene. Running it on this task lets the
+// carrier keep the 20 ms push cadence, and the call stays a normal GSP
+// setter (safe from any task) rather than a direct render from the carrier.
+struct SceneJob {
+    PerfEvalGspSurface *surface;
+    uint16_t scene;
+    uint32_t generation;
+    std::atomic<uint32_t> state;
+    bool ok;
+    TaskHandle_t task;
+};
+
+void scene_job_worker(void *arg)
+{
+    auto *job = static_cast<SceneJob *>(arg);
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const uint32_t state = job->state.load(std::memory_order_acquire);
+        if (state == 4) {
+            job->state.store(5, std::memory_order_release);
+            vTaskDelete(nullptr);
+        }
+        if (state != 1 || job->surface == nullptr) {
+            continue;
+        }
+        // Bind this request to the target scene immediately before the
+        // switch. A flush of the old scene, including one that starts after
+        // the carrier's request, keeps the previous generation.
+        frame_latency_bind_target(job->generation, job->scene);
+        job->ok = job->surface->show_scene(job->scene).has_value();
+        job->state.store(2, std::memory_order_release);
+    }
+}
+
+void scene_job_wait(SceneJob &job)
+{
+    if (job.task == nullptr) {
+        return;
+    }
+    while (job.state.load(std::memory_order_acquire) == 1) {
+        esp_task_wdt_reset();
+        vTaskDelay(1);
+    }
+}
+
+void scene_job_stop(SceneJob &job)
+{
+    if (job.task == nullptr) {
+        return;
+    }
+    scene_job_wait(job);
+    job.state.store(4, std::memory_order_release);
+    xTaskNotifyGive(job.task);
+    while (job.state.load(std::memory_order_acquire) != 5) {
+        esp_task_wdt_reset();
+        vTaskDelay(1);
+    }
+    job.task = nullptr;
 }
 
 } // namespace
@@ -946,6 +1011,14 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
     }
     const int64_t origin_us = esp_timer_get_time();
     const int64_t push_period_us = 1000000LL / kMixedPushHz;
+    SceneJob scene_job {};
+    scene_job.surface = &surface;
+    scene_job.state.store(0, std::memory_order_relaxed);
+    if (xTaskCreate(scene_job_worker, "perf_scene", 8192, &scene_job, 4,
+                    &scene_job.task) != pdPASS) {
+        scene_job.task = nullptr;
+        ESP_LOGE(TAG, "mixed_load: scene task was not created; switches run inline");
+    }
 
     for (uint32_t second = 0; second < kMixedSeconds; ++second) {
         const int64_t window_start = origin_us + static_cast<int64_t>(second) * 1000000LL;
@@ -973,7 +1046,13 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
         double switch_ms = -1.0;
         GspTapWindow tap_window {};
         const bool action_second = (second % kMixedSwitchEveryS == 0);
-        const FrameWindow w0 = frame_window();
+        // A request that finished after its own deadline is still that
+        // request. Drop the worker back to idle without folding the late
+        // result into this second, and without waiting.
+        if (scene_job.task != nullptr &&
+                scene_job.state.load(std::memory_order_acquire) == 2) {
+            scene_job.state.store(0, std::memory_order_release);
+        }
         if (action_second) {
             // Tap then switch inside this same second. The dispatch endpoint
             // is the framework CALL event, the switch endpoint the first paint.
@@ -988,24 +1067,87 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
             dispatch_ms = gsp_tap_dispatch_paced(handle, tap.x, tap.y, dispatch_misses,
                                                  cadence, push_once);
             tap_window = perf_gsp_tap_window_close(handle);
-            frame_latency_arm();
+            // No worker, or the previous request still owns it. The sample
+            // task does not run show_scene: that call blocks past the deadline
+            // and the next window loses its push beats. This second is a miss.
+            const bool worker_busy = scene_job.task != nullptr &&
+                                     scene_job.state.load(std::memory_order_acquire) == 1;
+            const bool post_switch = scene_job.task != nullptr && !worker_busy;
+            if (!post_switch) {
+                ++switch_misses;
+            }
+            static uint32_t switch_generation = 0;
             const uint16_t scene = kGspScenes[switch_idx % kGspSceneCount];
-            active_index = switch_idx % kGspSceneCount;
-            auto switched = surface.show_scene(scene);
-            ++switch_idx;
-            switch_ms = poll_latency_paced(switch_misses, cadence, push_once);
-            if (!switched.has_value()) {
+            bool switched_ok = false;
+            if (post_switch) {
+                // Start the clock on this task. The worker binds the generation
+                // to the target scene immediately before show_scene, so a flush
+                // of the old scene cannot close switch_ms. Pushes continue
+                // through the wait.
+                if (++switch_generation == 0) {
+                    switch_generation = 1;
+                }
+                frame_latency_begin_request(switch_generation);
+                active_index = switch_idx % kGspSceneCount;
+                // Post the scene and keep pushing until the request finishes
+                // or this second ends. The worker, not this loop, blocks in
+                // show_scene.
+                scene_job.generation = switch_generation;
+                scene_job.scene = scene;
+                scene_job.ok = false;
+                scene_job.state.store(1, std::memory_order_release);
+                xTaskNotifyGive(scene_job.task);
+                cadence_overlap_request(cadence, [&] {
+                    return scene_job.state.load(std::memory_order_acquire) == 2;
+                }, push_once);
+                ++switch_idx;
+                if (esp_timer_get_time() < cadence.window_end_us) {
+                    switch_ms = poll_latency_paced(switch_misses, cadence, push_once);
+                } else {
+                    // Pair the probe's completion time with this window. A
+                    // first frame that landed after the deadline is a miss,
+                    // even if this read happens to see it.
+                    switch_ms = frame_latency_collect_ms_before(cadence.window_end_us);
+                    if (switch_ms < 0.0) {
+                        frame_latency_cancel();
+                        ++switch_misses;
+                    } else {
+                        cadence.first_frame_us = esp_timer_get_time();
+                    }
+                }
+            }
+            // Harvest a finished request. State 1 is still that request:
+            // waiting here would read this second's end frame count after
+            // the deadline and open the next second late. The task itself
+            // is reaped after the sample loop.
+            uint32_t job_state = 0;
+            if (scene_job.task != nullptr) {
+                job_state = scene_job.state.load(std::memory_order_acquire);
+            }
+            const bool request_open = job_state == 1;
+            if (take_finished_request(job_state)) {
+                switched_ok = scene_job.ok;
+                scene_job.state.store(0, std::memory_order_release);
+            }
+            if (!switched_ok && !request_open) {
                 switch_ms = -1.0;
             }
         }
         cadence_wait_until(cadence, window_end, push_once);
-        const FrameWindow w1 = frame_window();
+        // Closing does not wait. A completion already in the ring is counted
+        // by its timestamp. The sample is omitted when the writer still holds
+        // the lock, a stamp is claimed but not inserted, or the ring has
+        // lost part of this window. The next window's pushes stay on their clock.
+        uint64_t closed_frames = 0;
+        const bool fps_ok = perf_gsp_frames_between(window_start, window_end, &closed_frames);
         const int64_t window_us = esp_timer_get_time() - window_start;
         if (action_second) {
             log_mixed_action(second, window_us, cadence);
         }
         ms.reset();
-        ms.add(kMetricFps, static_cast<double>(w1.frames - w0.frames));
+        if (fps_ok) {
+            ms.add(kMetricFps, static_cast<double>(closed_frames));
+        }
         ms.add(kMetricSubmitMs, ticks > 0 ? submit_sum_us / ticks / 1000.0 : -1.0);
         if (action_second) {
             ms.add(kMetricEventDispatchMs, dispatch_ms);
@@ -1028,11 +1170,16 @@ void run_gsp_mixed_load(System &sys, Emitter &em, MetricSet &ms)
                static_cast<double>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024.0);
         em.sample(kScenarioMixedLoad, static_cast<int32_t>(second), ms);
         esp_task_wdt_reset();
-        if (second % 30 == 0) {
-            ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
-                     static_cast<double>(w1.frames - w0.frames));
+        if (second % 30 == 0 || !fps_ok) {
+            if (fps_ok) {
+                ESP_LOGI(TAG, "%s: s=%u fps=%.1f", kScenarioMixedLoad, second,
+                         static_cast<double>(closed_frames));
+            } else {
+                ESP_LOGW(TAG, "%s: s=%u fps invalid (close not confirmed)", kScenarioMixedLoad, second);
+            }
         }
     }
+    scene_job_stop(scene_job);
     stop_bench_app(sys, app_id);
     printf("PerfEval: scenario %s end (dispatch_misses=%u switch_misses=%u)\n",
            kScenarioMixedLoad, (unsigned)dispatch_misses, (unsigned)switch_misses);
@@ -1175,13 +1322,9 @@ void run_gsp_steady_state(System &sys, Emitter &em, MetricSet &ms)
             ms.add(kMetricStackHwmWorker0Kb,
                    static_cast<double>(uxTaskGetStackHighWaterMark(worker0_task)) / 1024.0);
         }
-        // oom_events is record-only and NOT COLLECTED: IDF exposes no
-        // readable failed-allocation count (multi_heap_info_t carries
-        // watermarks only; the failed-alloc hook is a single-slot callback,
-        // unusable as a portable count), so the constant 0.0 keeps the field
-        // present in the report while the cross comparison has withdrawn the
-        // cell (steady_state's CONTRACT_METRICS no longer list it).
-        ms.add(kMetricOomEvents, 0.0);
+        // oom_events is omitted. IDF exposes no readable failed-allocation
+        // count, and a constant 0.0 is indistinguishable from a real zero.
+        // Coverage treats a missing sample as not collected.
         em.sample(kScenarioSteadyState, static_cast<int32_t>(i), ms);
         esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1000));

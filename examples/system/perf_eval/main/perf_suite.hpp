@@ -122,10 +122,9 @@ inline constexpr const char *kMetricFps = "fps";
 inline constexpr const char *kMetricFlushRate = "flush_rate";
 // push_load record-only diagnostic: the per-second flush SUBMITS behind
 // flush_rate, which counts only the submits the panel accepted. Both
-// counters close on the LCD call's return, so attempted minus accepted is
-// the share that completed inside the window as a failure (or an empty
-// region) — a successful submit that straddles the window boundary is not
-// a rejection in either window.
+// numbers come from one completion snapshot, and that snapshot's rejected
+// count is the share that completed inside the window as a failure (or an
+// empty region). A successful submit is zero rejections in every window.
 inline constexpr const char *kMetricFlushesAttemptedPerS = "flushes_attempted_per_s";
 inline constexpr const char *kMetricUpdatesPerS = "updates_per_s";
 // push_load record-only diagnostic: the per-second update ATTEMPTS (per tick,
@@ -151,7 +150,6 @@ inline constexpr const char *kMetricSramLargestKb = "sram_largest_kb";
 inline constexpr const char *kMetricPsramLargestKb = "psram_largest_kb";
 inline constexpr const char *kMetricSramFragRatePct = "sram_frag_rate_pct";
 inline constexpr const char *kMetricPsramFragRatePct = "psram_frag_rate_pct";
-inline constexpr const char *kMetricOomEvents = "oom_events";
 inline constexpr const char *kMetricStackHwmWorker0Kb = "stack_hwm_worker0_kb";
 // gsp_only record-only names.
 inline constexpr const char *kMetricSceneAckMs = "scene_ack_ms";

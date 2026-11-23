@@ -28,17 +28,13 @@ RECORD_ONLY_SCENARIOS = {
     "refresh_probe_full",
 }
 # The bake-off common-suite scenarios (cross.py COMMON_SCENARIOS) that the
-# shipped same-backend baselines predate: the current carriers run
-# startup/scene_cycle/open_fixed/push_load/push_ladder/mixed_load for the
-# LVGL-vs-GSP comparison, and cross.py is their acceptance gate -- it already
-# refuses a common scenario (or contract metric) missing from either side.
-# A shipped baseline paired with a current capture therefore legitimately
-# lacks them, and the coverage walk exempts a cross-only scenario only while
-# a side lacks it ENTIRELY (the shipped-baseline case): once both sides
-# carry it, the scenario keeps the full symmetric coverage check. The
-# scenarios the shipped baseline actually carries (feedback_delay,
-# lifecycle_leak, steady_state, the legacy flow's own scenarios) are
-# deliberately absent here: they were never exempt.
+# shipped same-backend baselines predate. Whether a missing body is a coverage
+# gap comes from the pairing entry, not from the absence itself.
+# metadata.scenario_contract is the explicit set that side must emit. A report
+# without that field declares nothing: coverage stays on the bodies, and a
+# cross-only scenario missing from one side is the pre-contract pairing (the
+# shipped baseline). LEGACY_BASELINE_SCENARIOS is that baseline's body, kept
+# so a test can check the archived file still matches it.
 CROSS_ONLY_SCENARIOS = frozenset({
     "startup",
     "scene_cycle",
@@ -47,6 +43,41 @@ CROSS_ONLY_SCENARIOS = frozenset({
     "push_ladder",
     "mixed_load",
 })
+LEGACY_BASELINE_SCENARIOS = frozenset({
+    "batch_invalidate",
+    "binding_push",
+    "binding_stress",
+    "composite_stress",
+    "concurrency",
+    "feedback_delay",
+    "lifecycle_leak",
+    "mount_fixed_screen",
+    "refresh_probe_full",
+    "refresh_probe_local",
+    "refresh_probe_static",
+    "render_stress",
+    "screen_cycle",
+    "steady_state",
+})
+
+
+def scenario_contract(report: Dict[str, Any]) -> set:
+    """Scenarios this report declared it would emit.
+
+    A non-empty string list in ``metadata.scenario_contract`` is that set.
+    Anything else declares nothing. The required set is never inferred from
+    which scenarios happen to be missing: a pre-contract report (the shipped
+    baseline, and every fixture that predates the field) is covered from its
+    body, and a cross-only scenario it does not declare is not a gap.
+    """
+    raw = (report.get("metadata") or {}).get("scenario_contract")
+    if (
+        isinstance(raw, list)
+        and raw
+        and all(isinstance(item, str) and item for item in raw)
+    ):
+        return set(raw)
+    return set()
 
 
 def load_thresholds() -> Dict[str, Any]:
@@ -281,29 +312,31 @@ def compare_reports(
                 "ok": ok,
             }
     # Coverage must be symmetric: a gated metric present on one side only is a
-    # gap whichever side dropped it, and the same holds for a gated metric that
-    # lives in a scenario only one side emitted. Iterating the baseline only
-    # (or intersecting the sides) skips the optimized-only shapes and still
-    # returns pass — the gate never shrinks silently.
+    # gap whichever side dropped it. A whole scenario is required when that
+    # side's contract lists it. A cross-only scenario that the contract does
+    # not require (a report with no scenario_contract declares nothing) is
+    # not a gap merely because the other side added it. Once a side declares
+    # the scenario, a missing body is a gap
+    # even if the other side is an old baseline that never had it.
     coverage_gaps: List[Dict[str, str]] = []
-    for scenario in sorted(set(base_scenarios) | set(opt_scenarios)):
+    base_contract = scenario_contract(baseline)
+    opt_contract = scenario_contract(optimized)
+    for scenario in sorted(
+        set(base_scenarios) | set(opt_scenarios) | base_contract | opt_contract
+    ):
         if scenario in RECORD_ONLY_SCENARIOS:
             continue
-        if scenario in CROSS_ONLY_SCENARIOS and not (
-            scenario in base_scenarios and scenario in opt_scenarios
-        ):
-            # These are judged by the cross-runtime comparison (cross.py),
-            # which requires every common scenario on both sides; the shipped
-            # same-backend baselines predate their drivers, so a side that
-            # lacks the scenario ENTIRELY is a legitimate baseline pairing,
-            # not a gate the capture dropped. The exemption is exactly that
-            # case and nothing more: once BOTH sides carry the scenario (two
-            # current captures), compare.py is also its same-backend
-            # regression gate, and a gated metric dropped from one side is a
-            # coverage gap here like in any legacy scenario.
-            continue
+        in_base = scenario in base_scenarios
+        in_opt = scenario in opt_scenarios
+        base_required = scenario in base_contract
+        opt_required = scenario in opt_contract
+        if scenario in CROSS_ONLY_SCENARIOS and not (in_base and in_opt):
+            if not ((base_required and not in_base) or (opt_required and not in_opt)):
+                continue
         base_metrics = set(base_scenarios.get(scenario, {}).get("metrics", {}))
         opt_metrics = set(opt_scenarios.get(scenario, {}).get("metrics", {}))
+        declared_missing = (base_required and not in_base) or (opt_required and not in_opt)
+        gated_names: List[str] = []
         for name in sorted(base_metrics | opt_metrics):
             base_row = thresholds.get(name)
             if base_row is None:
@@ -316,9 +349,13 @@ def compare_reports(
             row = scenario_row(base_row, scenario)
             if row.get("record_only") or row.get("record"):
                 continue
+            gated_names.append(name)
             if name not in base_metrics or name not in opt_metrics:
                 coverage_gaps.append({"scenario": scenario, "metric": name})
                 all_ok = False
+        if declared_missing and not gated_names:
+            coverage_gaps.append({"scenario": scenario, "metric": "*"})
+            all_ok = False
 
     # A threshold keyed by a metric name that appears in neither report can never fire,
     # so a typo silently disables the rule (avg_fps vs fps did exactly that).

@@ -1,0 +1,8 @@
+# Opt-in benchmark-validity fragment. Not part of the default or CI chain:
+# build_apps merges sdkconfig.defaults and sdkconfig.ci.* only, and
+# build_perf_eval.sh appends this file only when PERF_EVAL_BENCH_VALIDITY=1.
+# Enabling it changes the sdkconfig hash, so captures from this fragment do
+# not pair with the archived P4X baseline.
+CONFIG_PERF_EVAL_BENCH_VALIDITY=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y
