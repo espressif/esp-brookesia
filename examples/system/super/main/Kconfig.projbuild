@@ -68,4 +68,14 @@ config BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_STORE_FREEZE_TEST
         refresh path leaves the app stuck (input starved / cannot go back).
         Requires the real-touch helpers; keep this out of the delivery config.
 
+config BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST
+    bool "Enable Smart Home native dashboard device test"
+    default n
+    help
+        Start the smart_home native app, verify the dashboard chrome and a
+        room-specific card render, tap the Bedroom nav button through the real
+        touch pipeline to switch rooms, then stop the app and verify the
+        launcher home is restored. Requires the smart_home app component
+        (BROOKESIA_APP_SMART_HOME_ENABLE=y). Keep this out of the delivery config.
+
 endmenu
