@@ -646,6 +646,22 @@ bool home_screen_has_label(const char *text)
     return found;
 }
 
+/* Poll for a label until it appears or the deadline expires. The first grid
+ * build can settle a little later on a larger panel, so a single fixed-delay
+ * snapshot is not a reliable render check. */
+bool home_wait_for_label(const char *text, int timeout_ms)
+{
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (home_screen_has_label(text)) {
+            return true;
+        }
+        boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+    }
+    return home_screen_has_label(text);
+}
+
 /* Open the Smart Home native dashboard through start_app, verify the dashboard
  * chrome and a room-specific card render, drive a room switch through the real
  * touch pipeline (tap the Bedroom nav button), confirm the grid rebuilds for the
@@ -672,8 +688,8 @@ void run_smart_home_test(system::super::System &system)
 
     const bool brand_label = home_screen_has_label("SMART HOME");
     const bool room_title = home_screen_has_label("Living Room");
-    const bool living_card = home_screen_has_label("Living Room Light");
-    const bool climate_card = home_screen_has_label("Climate");
+    const bool living_card = home_wait_for_label("Living Room Light", 4000);
+    const bool climate_card = home_wait_for_label("Climate", 4000);
 
     /* Switch rooms through the real touch pipeline. The Bedroom nav button is a
      * lv_button labelled "Bedroom"; after the tap the grid rebuilds with the
