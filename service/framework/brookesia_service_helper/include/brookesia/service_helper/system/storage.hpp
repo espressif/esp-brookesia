@@ -16,6 +16,11 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
+#if defined(__EMSCRIPTEN__)
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#endif
 #include "boost/format.hpp"
 #include "boost/json.hpp"
 #include "brookesia/hal_interface/interfaces/storage/file_system.hpp"
@@ -680,6 +685,31 @@ public:
         const std::string &path, uint32_t timeout_ms = 0
     )
     {
+#if defined(__EMSCRIPTEN__)
+        (void)timeout_ms;
+        std::error_code error_code;
+        const bool exists = std::filesystem::exists(path, error_code);
+        if (error_code) {
+            return std::unexpected("Failed to stat file: " + path + ", error: " + error_code.message());
+        }
+        FileInfo info;
+        if (!exists) {
+            return info;
+        }
+        info.exists = true;
+        if (std::filesystem::is_regular_file(path, error_code)) {
+            info.type = FileType::File;
+            info.size = std::filesystem::file_size(path, error_code);
+            if (error_code) {
+                return std::unexpected("Failed to read file size: " + path + ", error: " + error_code.message());
+            }
+        } else if (std::filesystem::is_directory(path, error_code)) {
+            info.type = FileType::Directory;
+        } else {
+            info.type = FileType::Other;
+        }
+        return info;
+#else
         auto result = call_function_sync<boost::json::object>(FunctionId::FSStat, path, Timeout(timeout_ms));
         if (!result) {
             return std::unexpected(result.error());
@@ -693,6 +723,7 @@ public:
                    );
         }
         return info;
+#endif
     }
 
     static std::expected<std::vector<FileEntry>, std::string> fs_list(
@@ -729,7 +760,23 @@ public:
         const std::string &path, uint32_t timeout_ms = 0
     )
     {
+#if defined(__EMSCRIPTEN__)
+        (void)timeout_ms;
+        std::ifstream input(path, std::ios::binary);
+        if (!input) {
+            return std::unexpected("Failed to open file: " + path);
+        }
+        std::string text{
+            std::istreambuf_iterator<char>(input),
+            std::istreambuf_iterator<char>()
+        };
+        if (input.bad()) {
+            return std::unexpected("Failed to read file: " + path);
+        }
+        return text;
+#else
         return call_function_sync<std::string>(FunctionId::FSReadText, path, Timeout(timeout_ms));
+#endif
     }
 
     /**
@@ -743,6 +790,18 @@ public:
         const std::vector<std::string> &paths, uint32_t timeout_ms = 0
     )
     {
+#if defined(__EMSCRIPTEN__)
+        std::vector<std::string> contents;
+        contents.reserve(paths.size());
+        for (const auto &path : paths) {
+            auto one = fs_read_text(path, timeout_ms);
+            if (!one) {
+                return std::unexpected(one.error());
+            }
+            contents.push_back(std::move(*one));
+        }
+        return contents;
+#else
         std::vector<std::string> contents;
         contents.reserve(paths.size());
         if (paths.empty()) {
@@ -813,17 +872,37 @@ public:
             contents.push_back(std::move(*text));
         }
         return contents;
+#endif
     }
 
     static std::expected<size_t, std::string> fs_read(
         const std::string &path, const RawBuffer &buffer, uint32_t timeout_ms = 0
     )
     {
+#if defined(__EMSCRIPTEN__)
+        (void)timeout_ms;
+        if (buffer.data_ptr == nullptr || buffer.data_size == 0) {
+            return std::unexpected("Invalid read buffer for file: " + path);
+        }
+        std::ifstream input(path, std::ios::binary);
+        if (!input) {
+            return std::unexpected("Failed to open file: " + path);
+        }
+        input.read(
+            reinterpret_cast<char *>(const_cast<uint8_t *>(buffer.data_ptr)),
+            static_cast<std::streamsize>(buffer.data_size)
+        );
+        if (input.bad()) {
+            return std::unexpected("Failed to read file: " + path);
+        }
+        return static_cast<size_t>(input.gcount());
+#else
         auto result = call_function_sync<double>(FunctionId::FSRead, path, buffer, Timeout(timeout_ms));
         if (!result) {
             return std::unexpected(result.error());
         }
         return static_cast<size_t>(result.value());
+#endif
     }
 
     static std::expected<void, std::string> fs_write_text(
