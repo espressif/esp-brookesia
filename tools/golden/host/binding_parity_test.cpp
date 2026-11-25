@@ -1,0 +1,342 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Host parity test for dynamic property bindings that the runtime backend
+ * (gui_lvgl, shared with wasm) and the AOT path (jsonui_aot) must apply
+ * identically:
+ *
+ *   - commonProps.clickArea -> lv_obj_set_ext_click_area
+ *
+ * Each property is exercised two ways:
+ *   1. AOT:     direct jsonui_bind_* calls + jsonui_subject_set_int
+ *   2. runtime: mount a document with the binding and drive it through
+ *               Runtime::set_binding_value
+ *
+ * The observable effect (here the widget click area reported by
+ * lv_obj_get_click_area) must match on both sides.
+ */
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+
+#include "lvgl.h"
+
+#include "brookesia/gui_interface/runtime.hpp"
+#include "brookesia/gui_lvgl.hpp"
+#include "brookesia/jsonui_aot/jsonui_aot.h"
+
+namespace {
+
+constexpr int32_t kWidth = 320;
+constexpr int32_t kHeight = 480;
+lv_color_t g_frame[kWidth * kHeight];
+int g_failures = 0;
+
+void check(bool condition, const char *message)
+{
+    if (condition) {
+        std::printf("[PASS] %s\n", message);
+    } else {
+        std::printf("[FAIL] %s\n", message);
+        g_failures++;
+    }
+}
+
+void flush_cb(lv_display_t *display, const lv_area_t *, uint8_t *)
+{
+    lv_display_flush_ready(display);
+}
+
+void ensure_display()
+{
+    lv_init();
+    lv_display_t *display = lv_display_create(kWidth, kHeight);
+    lv_display_set_buffers(display, g_frame, nullptr, sizeof(g_frame), LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(display, flush_cb);
+    lv_display_set_default(display);
+}
+
+/* Expansion of the click area beyond the widget coords on one side. */
+int32_t click_pad(lv_obj_t *obj)
+{
+    lv_obj_update_layout(obj);
+    lv_area_t coords;
+    lv_area_t click;
+    lv_obj_get_coords(obj, &coords);
+    lv_obj_get_click_area(obj, &click);
+    return coords.x1 - click.x1;
+}
+
+void pump(esp_brookesia::gui::Runtime &runtime, int rounds = 6)
+{
+    for (int index = 0; index < rounds; ++index) {
+        runtime.process_backend();
+        lv_timer_handler();
+    }
+}
+
+/* Mirror LVGL's pointer path: set the value, then emit VALUE_CHANGED. */
+void simulate_drag(lv_obj_t *slider, int32_t value)
+{
+    lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    lv_obj_send_event(slider, LV_EVENT_VALUE_CHANGED, nullptr);
+}
+
+lv_obj_t *find_button(lv_obj_t *obj)
+{
+    if (obj == nullptr) {
+        return nullptr;
+    }
+    if (lv_obj_check_type(obj, &lv_button_class)) {
+        return obj;
+    }
+    const uint32_t count = lv_obj_get_child_count(obj);
+    for (uint32_t index = 0; index < count; ++index) {
+        lv_obj_t *found = find_button(lv_obj_get_child(obj, index));
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+void aot_click_area()
+{
+    lv_obj_t *screen = lv_display_get_screen_active(lv_display_get_default());
+    lv_obj_t *button = lv_button_create(screen);
+    lv_obj_set_pos(button, 60, 60);
+    lv_obj_set_size(button, 100, 50);
+    lv_obj_update_layout(button);
+
+    jsonui_bind_click_area(button, "aot_pad");
+    check(click_pad(button) == 0, "AOT clickArea: seeded subject leaves the click pad at 0");
+
+    jsonui_subject_set_int("aot_pad", 20);
+    check(click_pad(button) == 20, "AOT clickArea: subject 20 expands the click pad to 20");
+
+    jsonui_subject_set_int("aot_pad", 35);
+    check(click_pad(button) == 35, "AOT clickArea: subject 35 expands the click pad to 35");
+
+    jsonui_subject_set_int("aot_pad", -5);
+    check(click_pad(button) == 35, "AOT clickArea: negative value is ignored (pad stays 35)");
+
+    lv_obj_delete(button);
+    jsonui_subject_reset();
+}
+
+const char *kClickAreaDocument = R"JSON({
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "click",
+      "style": { "bgColor": "#0f172a" },
+      "children": [
+        {
+          "type": "button",
+          "id": "pad",
+          "bindings": { "commonProps.clickArea": "pad_area" },
+          "placement": { "mode": "relative", "align": "center", "width": "100dp", "height": "50dp" }
+        }
+      ]
+    }
+  ]
+})JSON";
+
+void runtime_click_area()
+{
+    const std::filesystem::path document_path =
+        std::filesystem::temp_directory_path() / "jsonui_binding_parity_click.json";
+    {
+        std::ofstream output(document_path, std::ios::trunc);
+        output << kClickAreaDocument;
+    }
+
+    esp_brookesia::gui::Environment environment{};
+    environment.width_px = kWidth;
+    environment.height_px = kHeight;
+    environment.density = 1.0F;
+    environment.font_scale = 1.0F;
+    environment.language = "en";
+    environment.theme_id = "default";
+
+    auto backend = std::make_unique<esp_brookesia::gui::lvgl::Backend>();
+    esp_brookesia::gui::Runtime runtime(std::move(backend));
+    auto document = runtime.load_file(document_path.string(), environment);
+    check(document.has_value(), "runtime clickArea document loads");
+    if (!document.has_value()) {
+        std::filesystem::remove(document_path);
+        return;
+    }
+    esp_brookesia::gui::MountTarget target;
+    target.layer = esp_brookesia::gui::GuiLayer::Default;
+    target.mount_mode = esp_brookesia::gui::MountStackMode::Replace;
+    auto mounted = runtime.mount_screen(*document, "/click", target);
+    check(mounted.has_value(), "runtime clickArea screen mounts");
+    if (!mounted.has_value()) {
+        std::filesystem::remove(document_path);
+        return;
+    }
+    pump(runtime);
+
+    lv_obj_t *button = find_button(lv_display_get_screen_active(lv_display_get_default()));
+    check(button != nullptr, "runtime button is created");
+    if (button != nullptr) {
+        check(click_pad(button) == 0, "runtime clickArea: initial click pad is 0");
+        runtime.set_binding_value(*document, "/click/pad", "pad_area", "20");
+        pump(runtime);
+        check(click_pad(button) == 20, "runtime clickArea: binding 20 expands the click pad to 20");
+        runtime.set_binding_value(*document, "/click/pad", "pad_area", "35");
+        pump(runtime);
+        check(click_pad(button) == 35, "runtime clickArea: binding 35 expands the click pad to 35");
+    }
+    std::filesystem::remove(document_path);
+}
+
+void aot_step()
+{
+    lv_obj_t *screen = lv_display_get_screen_active(lv_display_get_default());
+    lv_obj_t *slider = lv_slider_create(screen);
+    lv_slider_set_range(slider, 0, 100);
+    lv_slider_set_value(slider, 20, LV_ANIM_OFF);
+
+    jsonui_bind_step(slider, "aot_step");
+    simulate_drag(slider, 37);
+    check(lv_slider_get_value(slider) == 37, "AOT step: seeded step=1 keeps the raw value");
+
+    jsonui_subject_set_int("aot_step", 10);
+    simulate_drag(slider, 37);
+    check(lv_slider_get_value(slider) == 40, "AOT step: subject 10 snaps 37 to 40");
+
+    jsonui_subject_set_int("aot_step", 25);
+    simulate_drag(slider, 60);
+    check(lv_slider_get_value(slider) == 50, "AOT step: subject 25 snaps 60 to 50");
+
+    jsonui_subject_set_int("aot_step", 1);
+    simulate_drag(slider, 37);
+    check(lv_slider_get_value(slider) == 37, "AOT step: subject 1 disables snapping again");
+
+    lv_obj_delete(slider);
+
+    lv_obj_t *asymmetric = lv_slider_create(screen);
+    lv_slider_set_range(asymmetric, 5, 95);
+    jsonui_bind_step(asymmetric, "aot_step_asym");
+    jsonui_subject_set_int("aot_step_asym", 10);
+    simulate_drag(asymmetric, 42);
+    check(lv_slider_get_value(asymmetric) == 45, "AOT step: min=5 step=10 snaps 42 to 45");
+    lv_obj_delete(asymmetric);
+    jsonui_subject_reset();
+}
+
+const char *kStepDocument = R"JSON({
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "step",
+      "style": { "bgColor": "#0f172a" },
+      "children": [
+        {
+          "type": "slider",
+          "id": "volume",
+          "rangeProps": { "value": 30, "min": 0, "max": 100 },
+          "bindings": { "rangeProps.step": "step_key" },
+          "placement": { "mode": "relative", "align": "center", "width": "240dp", "height": "48dp" }
+        }
+      ]
+    }
+  ]
+})JSON";
+
+lv_obj_t *find_slider(lv_obj_t *obj)
+{
+    if (obj == nullptr) {
+        return nullptr;
+    }
+    if (lv_obj_check_type(obj, &lv_slider_class)) {
+        return obj;
+    }
+    const uint32_t count = lv_obj_get_child_count(obj);
+    for (uint32_t index = 0; index < count; ++index) {
+        lv_obj_t *found = find_slider(lv_obj_get_child(obj, index));
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+void runtime_step()
+{
+    const std::filesystem::path document_path =
+        std::filesystem::temp_directory_path() / "jsonui_binding_parity_step.json";
+    {
+        std::ofstream output(document_path, std::ios::trunc);
+        output << kStepDocument;
+    }
+
+    esp_brookesia::gui::Environment environment{};
+    environment.width_px = kWidth;
+    environment.height_px = kHeight;
+    environment.density = 1.0F;
+    environment.font_scale = 1.0F;
+    environment.language = "en";
+    environment.theme_id = "default";
+
+    auto backend = std::make_unique<esp_brookesia::gui::lvgl::Backend>();
+    esp_brookesia::gui::Runtime runtime(std::move(backend));
+    auto document = runtime.load_file(document_path.string(), environment);
+    check(document.has_value(), "runtime step document loads");
+    if (!document.has_value()) {
+        std::filesystem::remove(document_path);
+        return;
+    }
+    esp_brookesia::gui::MountTarget target;
+    target.layer = esp_brookesia::gui::GuiLayer::Default;
+    target.mount_mode = esp_brookesia::gui::MountStackMode::Replace;
+    auto mounted = runtime.mount_screen(*document, "/step", target);
+    check(mounted.has_value(), "runtime step screen mounts");
+    if (!mounted.has_value()) {
+        std::filesystem::remove(document_path);
+        return;
+    }
+    pump(runtime);
+
+    lv_obj_t *slider = find_slider(lv_display_get_screen_active(lv_display_get_default()));
+    check(slider != nullptr, "runtime slider is created");
+    if (slider != nullptr) {
+        simulate_drag(slider, 37);
+        check(lv_slider_get_value(slider) == 37, "runtime step: initial step=1 keeps the raw value");
+        runtime.set_binding_value(*document, "/step/volume", "step_key", "10");
+        pump(runtime);
+        simulate_drag(slider, 37);
+        check(lv_slider_get_value(slider) == 40, "runtime step: binding 10 snaps 37 to 40");
+        runtime.set_binding_value(*document, "/step/volume", "step_key", "25");
+        pump(runtime);
+        simulate_drag(slider, 60);
+        check(lv_slider_get_value(slider) == 50, "runtime step: binding 25 snaps 60 to 50");
+        runtime.set_binding_value(*document, "/step/volume", "step_key", "1");
+        pump(runtime);
+        simulate_drag(slider, 37);
+        check(lv_slider_get_value(slider) == 37, "runtime step: binding 1 disables snapping again");
+    }
+    std::filesystem::remove(document_path);
+}
+
+} // namespace
+
+int main()
+{
+    ensure_display();
+    aot_click_area();
+    runtime_click_area();
+    aot_step();
+    runtime_step();
+
+    std::printf(g_failures == 0 ? "ALL PASS\n" : "%d FAILURES\n", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
