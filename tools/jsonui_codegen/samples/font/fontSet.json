@@ -1,0 +1,11 @@
+{
+  "type": "fontSet",
+  "fonts": [
+    {
+      "id": "telex",
+      "kind": "file",
+      "src": "Telex-Regular.ttf",
+      "languages": ["en"]
+    }
+  ]
+}

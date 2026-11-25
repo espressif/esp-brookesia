@@ -1,0 +1,99 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "widgets",
+      "style": { "bgColor": "#020617" },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "start",
+        "crossAlign": "center",
+        "gap": "8dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "title",
+          "labelProps": { "text": "Widgets" },
+          "style": { "textColor": "#f8fafc", "fontSize": "18sp" },
+          "placement": { "width": "match", "height": "24dp" }
+        },
+        {
+          "type": "checkbox",
+          "id": "check",
+          "labelProps": { "text": "Check me" },
+          "toggleProps": { "checked": true },
+          "commonProps": { "clickArea": 8 },
+          "placement": { "width": "200dp", "height": "32dp" }
+        },
+        {
+          "type": "progressBar",
+          "id": "bar",
+          "rangeProps": { "value": 60, "min": 0, "max": 100 },
+          "placement": { "width": "240dp", "height": "18dp" }
+        },
+        {
+          "type": "arc",
+          "id": "gauge",
+          "rangeProps": { "value": 35, "min": 0, "max": 100 },
+          "style": {
+            "arcColor": "#22c55e",
+            "arcGradientColor": "#3b82f6",
+            "arcGradientSegments": 24
+          },
+          "placement": { "width": "120dp", "height": "120dp" }
+        },
+        {
+          "type": "dropdown",
+          "id": "menu",
+          "dropdownProps": {
+            "options": ["One", "Two", "Three"],
+            "selectedIndex": 1
+          },
+          "placement": { "width": "200dp", "height": "40dp" }
+        },
+        {
+          "type": "table",
+          "id": "grid",
+          "tableProps": {
+            "rows": 2,
+            "columns": 2,
+            "cells": [
+              { "row": 0, "column": 0, "text": "A" },
+              { "row": 0, "column": 1, "text": "B" },
+              { "row": 1, "column": 0, "text": "C" },
+              { "row": 1, "column": 1, "text": "D" }
+            ]
+          },
+          "placement": { "width": "240dp", "height": "80dp" }
+        },
+        {
+          "type": "line",
+          "id": "zigzag",
+          "lineProps": {
+            "points": [
+              { "x": 0, "y": 20 },
+              { "x": 40, "y": 0 },
+              { "x": 80, "y": 20 }
+            ]
+          },
+          "style": { "lineColor": "#22c55e", "lineWidth": "2dp" },
+          "placement": { "width": "80dp", "height": "20dp" }
+        },
+        {
+          "type": "canvas",
+          "id": "paint",
+          "canvasProps": {
+            "commands": [
+              { "type": "fill", "color": "#1e293b" },
+              { "type": "pixel", "x": 4, "y": 4, "color": "#ef4444" }
+            ]
+          },
+          "placement": { "width": "40dp", "height": "40dp" }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "imageSet",
+      "images": [
+        { "id": "logo", "src": "logo.png", "width": 32, "height": 32, "preload": false }
+      ]
+    },
+    {
+      "type": "viewScreen",
+      "id": "image_demo",
+      "style": { "bgColor": "#0f172a" },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "title",
+          "labelProps": { "text": "Image" },
+          "style": { "textColor": "#f8fafc", "fontSize": "18sp" }
+        },
+        {
+          "type": "image",
+          "id": "logo_img",
+          "imageProps": { "src": "${image.logo}" },
+          "placement": { "width": "32dp", "height": "32dp" }
+        }
+      ]
+    }
+  ]
+}

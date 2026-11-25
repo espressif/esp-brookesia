@@ -1,0 +1,3077 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewTemplate",
+      "id": "avatar",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "40dp",
+          "height": "40dp"
+        },
+        "style": {
+          "bgColor": "#334155",
+          "radius": "20dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "initial",
+            "labelProps": {
+              "text": "A"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "16sp"
+            },
+            "placement": {
+              "mode": "relative",
+              "align": "center"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": "initial",
+          "field": "labelProps.text",
+          "value": "A"
+        },
+        {
+          "name": "color",
+          "path": ".",
+          "field": "style.bgColor",
+          "value": "#334155"
+        }
+      ],
+      "frontmatter": {
+        "title": "Avatar",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): text, color"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_avatar",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_avatar",
+          "templateId": "avatar"
+        },
+        {
+          "type": "label",
+          "id": "caption_avatar",
+          "labelProps": {
+            "text": "Avatar"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "badge",
+      "node": {
+        "type": "container",
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#22C55E",
+          "radius": "10dp",
+          "padding": "4dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "text",
+            "labelProps": {
+              "text": "New"
+            },
+            "style": {
+              "textColor": "#0F172A",
+              "fontSize": "10sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": ".",
+          "field": "labelProps.text",
+          "value": "New"
+        }
+      ],
+      "frontmatter": {
+        "title": "Badge",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_badge",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_badge",
+          "templateId": "badge"
+        },
+        {
+          "type": "label",
+          "id": "caption_badge",
+          "labelProps": {
+            "text": "Badge"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "banner",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#78350F",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "icon",
+            "labelProps": {
+              "text": "!"
+            },
+            "style": {
+              "textColor": "#FDE68A",
+              "fontSize": "14sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "message",
+            "labelProps": {
+              "text": "Firmware update available"
+            },
+            "style": {
+              "textColor": "#FDE68A",
+              "fontSize": "12sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "message",
+          "path": "message",
+          "field": "labelProps.text",
+          "value": "Firmware update available"
+        },
+        {
+          "name": "color",
+          "path": ".",
+          "field": "style.bgColor",
+          "value": "#78350F"
+        }
+      ],
+      "frontmatter": {
+        "title": "Banner",
+        "category": "feedback",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): message, color"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_banner",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_banner",
+          "templateId": "banner"
+        },
+        {
+          "type": "label",
+          "id": "caption_banner",
+          "labelProps": {
+            "text": "Banner"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "button",
+      "node": {
+        "type": "button",
+        "placement": {
+          "width": "160dp",
+          "height": "44dp"
+        },
+        "style": {
+          "bgColor": "#2563EB",
+          "radius": "8dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "label",
+            "labelProps": {
+              "text": "Button"
+            },
+            "placement": {
+              "mode": "relative",
+              "align": "center"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": "label",
+          "field": "labelProps.text",
+          "value": "Button"
+        }
+      ],
+      "frontmatter": {
+        "title": "Button",
+        "category": "actions",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_button",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_button",
+          "templateId": "button"
+        },
+        {
+          "type": "label",
+          "id": "caption_button",
+          "labelProps": {
+            "text": "Button"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "card",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "12dp"
+        },
+        "placement": {
+          "width": "280dp",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "12dp",
+          "padding": "16dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Card"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "16sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "body",
+            "labelProps": {
+              "text": "Body"
+            },
+            "style": {
+              "textColor": "#94A3B8",
+              "fontSize": "14sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Card"
+        },
+        {
+          "name": "body",
+          "path": "body",
+          "field": "labelProps.text",
+          "value": "Body"
+        }
+      ],
+      "frontmatter": {
+        "title": "Card",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, body"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_card",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_card",
+          "templateId": "card"
+        },
+        {
+          "type": "label",
+          "id": "caption_card",
+          "labelProps": {
+            "text": "Card"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "card_header",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "padding": "12dp",
+          "bgColor": "#0F172A",
+          "radius": "8dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Header"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "16sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "action",
+            "labelProps": {
+              "text": "More"
+            },
+            "style": {
+              "textColor": "#38BDF8",
+              "fontSize": "12sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Header"
+        },
+        {
+          "name": "action",
+          "path": "action",
+          "field": "labelProps.text",
+          "value": "More"
+        }
+      ],
+      "frontmatter": {
+        "title": "Card Header",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, action"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_card_header",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_card_header",
+          "templateId": "card_header"
+        },
+        {
+          "type": "label",
+          "id": "caption_card_header",
+          "labelProps": {
+            "text": "Card Header"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "chip",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "12dp",
+          "padding": "6dp",
+          "borderColor": "#334155",
+          "borderWidth": "1dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "text",
+            "labelProps": {
+              "text": "Tag"
+            },
+            "style": {
+              "textColor": "#CBD5E1",
+              "fontSize": "11sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": "text",
+          "field": "labelProps.text",
+          "value": "Tag"
+        }
+      ],
+      "frontmatter": {
+        "title": "Chip",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_chip",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_chip",
+          "templateId": "chip"
+        },
+        {
+          "type": "label",
+          "id": "caption_chip",
+          "labelProps": {
+            "text": "Chip"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "confirm_dialog",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "16dp"
+        },
+        "placement": {
+          "width": "300dp",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "16dp",
+          "padding": "20dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Confirm"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "18sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "body",
+            "labelProps": {
+              "text": "Are you sure?"
+            },
+            "style": {
+              "textColor": "#94A3B8",
+              "fontSize": "14sp"
+            }
+          },
+          {
+            "type": "container",
+            "id": "actions",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "gap": "8dp"
+            },
+            "placement": {
+              "width": "match",
+              "height": "wrap"
+            },
+            "children": [
+              {
+                "type": "button",
+                "id": "cancel",
+                "placement": {
+                  "width": "wrap",
+                  "height": "40dp"
+                },
+                "style": {
+                  "bgColor": "#334155",
+                  "radius": "8dp"
+                },
+                "children": [
+                  {
+                    "type": "label",
+                    "id": "cancel_label",
+                    "labelProps": {
+                      "text": "Cancel"
+                    },
+                    "placement": {
+                      "mode": "relative",
+                      "align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "confirm",
+                "placement": {
+                  "width": "wrap",
+                  "height": "40dp"
+                },
+                "style": {
+                  "bgColor": "#EF4444",
+                  "radius": "8dp"
+                },
+                "children": [
+                  {
+                    "type": "label",
+                    "id": "confirm_label",
+                    "labelProps": {
+                      "text": "Delete"
+                    },
+                    "placement": {
+                      "mode": "relative",
+                      "align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Confirm"
+        },
+        {
+          "name": "body",
+          "path": "body",
+          "field": "labelProps.text",
+          "value": "Are you sure?"
+        }
+      ],
+      "frontmatter": {
+        "title": "Confirm Dialog",
+        "category": "feedback",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, body"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_confirm_dialog",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_confirm_dialog",
+          "templateId": "confirm_dialog"
+        },
+        {
+          "type": "label",
+          "id": "caption_confirm_dialog",
+          "labelProps": {
+            "text": "Confirm Dialog"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "dialog",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "16dp"
+        },
+        "placement": {
+          "width": "280dp",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "16dp",
+          "padding": "20dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Dialog"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "18sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "body",
+            "labelProps": {
+              "text": "Message"
+            },
+            "style": {
+              "textColor": "#94A3B8",
+              "fontSize": "14sp"
+            }
+          },
+          {
+            "type": "button",
+            "id": "ok",
+            "placement": {
+              "width": "match",
+              "height": "40dp"
+            },
+            "style": {
+              "bgColor": "#2563EB",
+              "radius": "8dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "ok_label",
+                "labelProps": {
+                  "text": "OK"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Dialog"
+        },
+        {
+          "name": "body",
+          "path": "body",
+          "field": "labelProps.text",
+          "value": "Message"
+        }
+      ],
+      "frontmatter": {
+        "title": "Dialog",
+        "category": "feedback",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, body"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_dialog",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_dialog",
+          "templateId": "dialog"
+        },
+        {
+          "type": "label",
+          "id": "caption_dialog",
+          "labelProps": {
+            "text": "Dialog"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "divider",
+      "node": {
+        "type": "container",
+        "placement": {
+          "width": "match",
+          "height": "1dp"
+        },
+        "style": {
+          "bgColor": "#334155"
+        }
+      },
+      "api": [],
+      "frontmatter": {
+        "title": "Divider",
+        "category": "content",
+        "description": "JSON UI viewTemplate with no configurable api parameters"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_divider",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_divider",
+          "templateId": "divider"
+        },
+        {
+          "type": "label",
+          "id": "caption_divider",
+          "labelProps": {
+            "text": "Divider"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "empty_state",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "center",
+          "crossAlign": "center",
+          "gap": "8dp"
+        },
+        "placement": {
+          "width": "240dp",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#0F172A",
+          "radius": "12dp",
+          "padding": "24dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Nothing here"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "16sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "body",
+            "labelProps": {
+              "text": "Add items to get started."
+            },
+            "style": {
+              "textColor": "#94A3B8",
+              "fontSize": "12sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Nothing here"
+        },
+        {
+          "name": "body",
+          "path": "body",
+          "field": "labelProps.text",
+          "value": "Add items to get started."
+        }
+      ],
+      "frontmatter": {
+        "title": "Empty State",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, body"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_empty_state",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_empty_state",
+          "templateId": "empty_state"
+        },
+        {
+          "type": "label",
+          "id": "caption_empty_state",
+          "labelProps": {
+            "text": "Empty State"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "fab",
+      "node": {
+        "type": "button",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "56dp",
+          "height": "56dp"
+        },
+        "style": {
+          "bgColor": "#2563EB",
+          "radius": "28dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "icon",
+            "labelProps": {
+              "text": "+"
+            },
+            "style": {
+              "textColor": "#FFFFFF",
+              "fontSize": "24sp"
+            },
+            "placement": {
+              "mode": "relative",
+              "align": "center"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "icon",
+          "path": "icon",
+          "field": "labelProps.text",
+          "value": "+"
+        }
+      ],
+      "frontmatter": {
+        "title": "Fab",
+        "category": "actions",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): icon"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_fab",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_fab",
+          "templateId": "fab"
+        },
+        {
+          "type": "label",
+          "id": "caption_fab",
+          "labelProps": {
+            "text": "Fab"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "icon_button",
+      "node": {
+        "type": "button",
+        "placement": {
+          "width": "44dp",
+          "height": "44dp"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "22dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "glyph",
+            "labelProps": {
+              "text": "★"
+            },
+            "placement": {
+              "mode": "relative",
+              "align": "center"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "glyph",
+          "path": "glyph",
+          "field": "labelProps.text",
+          "value": "★"
+        }
+      ],
+      "frontmatter": {
+        "title": "Icon Button",
+        "category": "actions",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): glyph"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_icon_button",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_icon_button",
+          "templateId": "icon_button"
+        },
+        {
+          "type": "label",
+          "id": "caption_icon_button",
+          "labelProps": {
+            "text": "Icon Button"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "image_card",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "8dp"
+        },
+        "placement": {
+          "width": "240dp",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "12dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "image",
+            "placement": {
+              "width": "216dp",
+              "height": "120dp"
+            },
+            "style": {
+              "radius": "8dp",
+              "bgColor": "#0F172A"
+            }
+          },
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Image Card"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Image Card"
+        }
+      ],
+      "frontmatter": {
+        "title": "Image Card",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_image_card",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_image_card",
+          "templateId": "image_card"
+        },
+        {
+          "type": "label",
+          "id": "caption_image_card",
+          "labelProps": {
+            "text": "Image Card"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "input_row",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "6dp"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Name"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          },
+          {
+            "type": "textInput",
+            "id": "input",
+            "textInputProps": {
+              "text": "",
+              "placeholder": "Enter value"
+            },
+            "placement": {
+              "width": "match",
+              "height": "40dp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Name"
+        },
+        {
+          "name": "placeholder",
+          "path": "input",
+          "field": "textInputProps.placeholder",
+          "value": "Enter value"
+        }
+      ],
+      "frontmatter": {
+        "title": "Input Row",
+        "category": "input",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, placeholder"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_input_row",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_input_row",
+          "templateId": "input_row"
+        },
+        {
+          "type": "label",
+          "id": "caption_input_row",
+          "labelProps": {
+            "text": "Input Row"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "key_value",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "padding": "8dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "key",
+            "labelProps": {
+              "text": "Key"
+            },
+            "style": {
+              "textColor": "#94A3B8",
+              "fontSize": "12sp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "value",
+            "labelProps": {
+              "text": "Value"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "12sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "key",
+          "path": "key",
+          "field": "labelProps.text",
+          "value": "Key"
+        },
+        {
+          "name": "value",
+          "path": "value",
+          "field": "labelProps.text",
+          "value": "Value"
+        }
+      ],
+      "frontmatter": {
+        "title": "Key Value",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): key, value"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_key_value",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_key_value",
+          "templateId": "key_value"
+        },
+        {
+          "type": "label",
+          "id": "caption_key_value",
+          "labelProps": {
+            "text": "Key Value"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "label",
+      "node": {
+        "type": "label",
+        "labelProps": {
+          "text": "Label"
+        },
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "style": {
+          "textColor": "#F8FAFC",
+          "fontSize": "14sp"
+        },
+        "bindings": {
+          "labelProps.text": "gallery_label_text"
+        }
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": ".",
+          "field": "labelProps.text",
+          "value": "Label"
+        }
+      ],
+      "frontmatter": {
+        "title": "Label",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_label",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_label",
+          "templateId": "label"
+        },
+        {
+          "type": "label",
+          "id": "caption_label",
+          "labelProps": {
+            "text": "Label"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "list_item",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "crossAlign": "center",
+          "gap": "12dp"
+        },
+        "placement": {
+          "width": "match",
+          "height": "56dp"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Item"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          },
+          {
+            "type": "label",
+            "id": "value",
+            "labelProps": {
+              "text": "Value"
+            },
+            "placement": {
+              "mode": "relative",
+              "align": "rightMid"
+            },
+            "style": {
+              "textColor": "#94A3B8"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Item"
+        },
+        {
+          "name": "value",
+          "path": "value",
+          "field": "labelProps.text",
+          "value": "Value"
+        }
+      ],
+      "frontmatter": {
+        "title": "List Item",
+        "category": "lists",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): title, value"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_list_item",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_list_item",
+          "templateId": "list_item"
+        },
+        {
+          "type": "label",
+          "id": "caption_list_item",
+          "labelProps": {
+            "text": "List Item"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "navigation_bar",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "match",
+          "height": "56dp"
+        },
+        "style": {
+          "bgColor": "#0F172A",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "back",
+            "placement": {
+              "width": "64dp",
+              "height": "32dp"
+            },
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "6dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "back_label",
+                "labelProps": {
+                  "text": "Back"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          },
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Title"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "16sp"
+            }
+          },
+          {
+            "type": "button",
+            "id": "action",
+            "placement": {
+              "width": "64dp",
+              "height": "32dp"
+            },
+            "style": {
+              "bgColor": "#2563EB",
+              "radius": "6dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "action_label",
+                "labelProps": {
+                  "text": "Done"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Title"
+        }
+      ],
+      "frontmatter": {
+        "title": "Navigation Bar",
+        "category": "navigation",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_navigation_bar",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_navigation_bar",
+          "templateId": "navigation_bar"
+        },
+        {
+          "type": "label",
+          "id": "caption_navigation_bar",
+          "labelProps": {
+            "text": "Navigation Bar"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "primary_button",
+      "node": {
+        "type": "button",
+        "placement": {
+          "width": "180dp",
+          "height": "48dp"
+        },
+        "style": {
+          "bgColor": "#1D4ED8",
+          "radius": "10dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "label",
+            "labelProps": {
+              "text": "Primary"
+            },
+            "placement": {
+              "mode": "relative",
+              "align": "center"
+            },
+            "style": {
+              "textColor": "#FFFFFF"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": "label",
+          "field": "labelProps.text",
+          "value": "Primary"
+        }
+      ],
+      "frontmatter": {
+        "title": "Primary Button",
+        "category": "actions",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_primary_button",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_primary_button",
+          "templateId": "primary_button"
+        },
+        {
+          "type": "label",
+          "id": "caption_primary_button",
+          "labelProps": {
+            "text": "Primary Button"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "progress_row",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "8dp"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Progress"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          },
+          {
+            "type": "progressBar",
+            "id": "bar",
+            "rangeProps": {
+              "value": 60,
+              "min": 0,
+              "max": 100
+            },
+            "placement": {
+              "width": "match",
+              "height": "12dp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Progress"
+        }
+      ],
+      "frontmatter": {
+        "title": "Progress Row",
+        "category": "lists",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_progress_row",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_progress_row",
+          "templateId": "progress_row"
+        },
+        {
+          "type": "label",
+          "id": "caption_progress_row",
+          "labelProps": {
+            "text": "Progress Row"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "search_bar",
+      "node": {
+        "type": "container",
+        "placement": {
+          "width": "match",
+          "height": "44dp"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "22dp",
+          "padding": "8dp"
+        },
+        "children": [
+          {
+            "type": "textInput",
+            "id": "input",
+            "textInputProps": {
+              "text": "",
+              "placeholder": "Search"
+            },
+            "placement": {
+              "width": "match",
+              "height": "28dp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "placeholder",
+          "path": "input",
+          "field": "textInputProps.placeholder",
+          "value": "Search"
+        }
+      ],
+      "frontmatter": {
+        "title": "Search Bar",
+        "category": "input",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): placeholder"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_search_bar",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_search_bar",
+          "templateId": "search_bar"
+        },
+        {
+          "type": "label",
+          "id": "caption_search_bar",
+          "labelProps": {
+            "text": "Search Bar"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "section_header",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "8dp"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Section"
+            },
+            "style": {
+              "textColor": "#94A3B8",
+              "fontSize": "12sp"
+            }
+          },
+          {
+            "type": "container",
+            "id": "rule",
+            "placement": {
+              "width": "match",
+              "height": "1dp"
+            },
+            "style": {
+              "bgColor": "#334155"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Section"
+        }
+      ],
+      "frontmatter": {
+        "title": "Section Header",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_section_header",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_section_header",
+          "templateId": "section_header"
+        },
+        {
+          "type": "label",
+          "id": "caption_section_header",
+          "labelProps": {
+            "text": "Section Header"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "settings_row",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "match",
+          "height": "56dp"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Setting"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          },
+          {
+            "type": "switch",
+            "id": "switch",
+            "toggleProps": {
+              "checked": false
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Setting"
+        }
+      ],
+      "frontmatter": {
+        "title": "Settings Row",
+        "category": "lists",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_settings_row",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_settings_row",
+          "templateId": "settings_row"
+        },
+        {
+          "type": "label",
+          "id": "caption_settings_row",
+          "labelProps": {
+            "text": "Settings Row"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "slider_row",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "gap": "8dp"
+        },
+        "placement": {
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Brightness"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          },
+          {
+            "type": "slider",
+            "id": "slider",
+            "rangeProps": {
+              "value": 50,
+              "min": 0,
+              "max": 100,
+              "step": 1
+            },
+            "placement": {
+              "width": "match",
+              "height": "20dp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Brightness"
+        }
+      ],
+      "frontmatter": {
+        "title": "Slider Row",
+        "category": "lists",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_slider_row",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_slider_row",
+          "templateId": "slider_row"
+        },
+        {
+          "type": "label",
+          "id": "caption_slider_row",
+          "labelProps": {
+            "text": "Slider Row"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "status_dot",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "crossAlign": "center",
+          "gap": "6dp"
+        },
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "dot",
+            "placement": {
+              "width": "8dp",
+              "height": "8dp"
+            },
+            "style": {
+              "bgColor": "#22C55E",
+              "radius": "4dp"
+            }
+          },
+          {
+            "type": "label",
+            "id": "text",
+            "labelProps": {
+              "text": "Online"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "12sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": "text",
+          "field": "labelProps.text",
+          "value": "Online"
+        },
+        {
+          "name": "color",
+          "path": "dot",
+          "field": "style.bgColor",
+          "value": "#22C55E"
+        }
+      ],
+      "frontmatter": {
+        "title": "Status Dot",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 2 api parameter(s): text, color"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_status_dot",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_status_dot",
+          "templateId": "status_dot"
+        },
+        {
+          "type": "label",
+          "id": "caption_status_dot",
+          "labelProps": {
+            "text": "Status Dot"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "stepper",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "minus",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "width": "32dp",
+              "height": "32dp"
+            },
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "6dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "minus_label",
+                "labelProps": {
+                  "text": "-"
+                },
+                "style": {
+                  "textColor": "#F8FAFC",
+                  "fontSize": "16sp"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          },
+          {
+            "type": "label",
+            "id": "value",
+            "labelProps": {
+              "text": "0"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "14sp"
+            }
+          },
+          {
+            "type": "button",
+            "id": "plus",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "width": "32dp",
+              "height": "32dp"
+            },
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "6dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "plus_label",
+                "labelProps": {
+                  "text": "+"
+                },
+                "style": {
+                  "textColor": "#F8FAFC",
+                  "fontSize": "16sp"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "value",
+          "path": "value",
+          "field": "labelProps.text",
+          "value": "0"
+        }
+      ],
+      "frontmatter": {
+        "title": "Stepper",
+        "category": "input",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): value"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_stepper",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_stepper",
+          "templateId": "stepper"
+        },
+        {
+          "type": "label",
+          "id": "caption_stepper",
+          "labelProps": {
+            "text": "Stepper"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "subtitle",
+      "node": {
+        "type": "label",
+        "labelProps": {
+          "text": "Subtitle"
+        },
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "style": {
+          "textColor": "#94A3B8",
+          "fontSize": "16sp"
+        }
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": ".",
+          "field": "labelProps.text",
+          "value": "Subtitle"
+        }
+      ],
+      "frontmatter": {
+        "title": "Subtitle",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_subtitle",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_subtitle",
+          "templateId": "subtitle"
+        },
+        {
+          "type": "label",
+          "id": "caption_subtitle",
+          "labelProps": {
+            "text": "Subtitle"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "tab_bar",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceAround",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "match",
+          "height": "56dp"
+        },
+        "style": {
+          "bgColor": "#0F172A"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "home",
+            "placement": {
+              "width": "72dp",
+              "height": "40dp"
+            },
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "8dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "home_label",
+                "labelProps": {
+                  "text": "Home"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "search",
+            "placement": {
+              "width": "72dp",
+              "height": "40dp"
+            },
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "8dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "search_label",
+                "labelProps": {
+                  "text": "Search"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "profile",
+            "placement": {
+              "width": "72dp",
+              "height": "40dp"
+            },
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "8dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "profile_label",
+                "labelProps": {
+                  "text": "Me"
+                },
+                "placement": {
+                  "mode": "relative",
+                  "align": "center"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "api": [],
+      "frontmatter": {
+        "title": "Tab Bar",
+        "category": "navigation",
+        "description": "JSON UI viewTemplate with no configurable api parameters"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_tab_bar",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_tab_bar",
+          "templateId": "tab_bar"
+        },
+        {
+          "type": "label",
+          "id": "caption_tab_bar",
+          "labelProps": {
+            "text": "Tab Bar"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "title",
+      "node": {
+        "type": "label",
+        "labelProps": {
+          "text": "Title"
+        },
+        "placement": {
+          "width": "wrap",
+          "height": "wrap"
+        },
+        "style": {
+          "textColor": "#F8FAFC",
+          "fontSize": "20sp"
+        }
+      },
+      "api": [
+        {
+          "name": "text",
+          "path": ".",
+          "field": "labelProps.text",
+          "value": "Title"
+        }
+      ],
+      "frontmatter": {
+        "title": "Title",
+        "category": "content",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_title",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_title",
+          "templateId": "title"
+        },
+        {
+          "type": "label",
+          "id": "caption_title",
+          "labelProps": {
+            "text": "Title"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "toast",
+      "node": {
+        "type": "container",
+        "placement": {
+          "width": "260dp",
+          "height": "wrap"
+        },
+        "style": {
+          "bgColor": "#0F172A",
+          "radius": "12dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "message",
+            "labelProps": {
+              "text": "Saved"
+            },
+            "style": {
+              "textColor": "#F8FAFC",
+              "fontSize": "14sp"
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "message",
+          "path": "message",
+          "field": "labelProps.text",
+          "value": "Saved"
+        }
+      ],
+      "frontmatter": {
+        "title": "Toast",
+        "category": "feedback",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): message"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_toast",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_toast",
+          "templateId": "toast"
+        },
+        {
+          "type": "label",
+          "id": "caption_toast",
+          "labelProps": {
+            "text": "Toast"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    },
+    {
+      "type": "viewTemplate",
+      "id": "toggle_row",
+      "node": {
+        "type": "container",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "width": "match",
+          "height": "56dp"
+        },
+        "style": {
+          "bgColor": "#1E293B",
+          "radius": "8dp",
+          "padding": "12dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Toggle"
+            },
+            "style": {
+              "textColor": "#F8FAFC"
+            }
+          },
+          {
+            "type": "checkbox",
+            "id": "checkbox",
+            "labelProps": {
+              "text": ""
+            },
+            "toggleProps": {
+              "checked": false
+            }
+          }
+        ]
+      },
+      "api": [
+        {
+          "name": "title",
+          "path": "title",
+          "field": "labelProps.text",
+          "value": "Toggle"
+        }
+      ],
+      "frontmatter": {
+        "title": "Toggle Row",
+        "category": "lists",
+        "description": "JSON UI viewTemplate with 1 api parameter(s): title"
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "component_toggle_row",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "320dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "children": [
+        {
+          "type": "templateRef",
+          "id": "instance_toggle_row",
+          "templateId": "toggle_row"
+        },
+        {
+          "type": "label",
+          "id": "caption_toggle_row",
+          "labelProps": {
+            "text": "Toggle Row"
+          },
+          "style": {
+            "textColor": "#94A3B8"
+          }
+        }
+      ]
+    }
+  ]
+}

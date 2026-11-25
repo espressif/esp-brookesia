@@ -1,0 +1,31 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "font_demo",
+      "style": { "bgColor": "#0f172a" },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "12dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "small",
+          "labelProps": { "text": "Telex 16" },
+          "style": { "font": "${font.telex}", "fontSize": "16sp", "textColor": "#f8fafc" }
+        },
+        {
+          "type": "label",
+          "id": "large",
+          "labelProps": { "text": "Telex 28" },
+          "style": { "font": "${font.telex}", "fontSize": "28sp", "textColor": "#f8fafc" }
+        }
+      ]
+    }
+  ]
+}

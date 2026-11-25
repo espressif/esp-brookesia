@@ -1,0 +1,798 @@
+{
+  "version": "1.0",
+  "description": "Single-source JSON UI -> LVGL mapping. views holds create functions; properties holds property rules with ir/handler/prop; events, effects, animations and enums are consumed by the emitter, editor and validator.",
+  "views": {
+    "Screen": {
+      "create": "lv_obj_create",
+      "props": [],
+      "irProps": {}
+    },
+    "Container": {
+      "create": "lv_obj_create",
+      "props": [],
+      "irProps": {}
+    },
+    "Label": {
+      "create": "lv_label_create",
+      "props": [
+        "labelProps.text"
+      ],
+      "irProps": {
+        "text": "string"
+      }
+    },
+    "Button": {
+      "create": "lv_button_create",
+      "props": [],
+      "irProps": {}
+    },
+    "Image": {
+      "create": "lv_image_create",
+      "props": [
+        "imageProps.src",
+        "imageProps.innerAlign",
+        "imageProps.recolor",
+        "imageProps.recolorOpacity",
+        "imageProps.angle",
+        "imageProps.offsetX",
+        "imageProps.offsetY",
+        "imageProps.zoom",
+        "imageProps.pivotX",
+        "imageProps.pivotY"
+      ],
+      "irProps": {
+        "src": "string",
+        "inner_align": "string",
+        "recolor": "string",
+        "recolor_opacity": "integer",
+        "angle": "integer",
+        "offset_x": "integer",
+        "offset_y": "integer",
+        "zoom": "integer",
+        "pivot_x": "object",
+        "pivot_y": "object"
+      }
+    },
+    "FrameView": {
+      "create": "lv_image_create",
+      "props": [
+        "frameViewProps"
+      ],
+      "irProps": {
+        "auto_register_output": "boolean",
+        "output_name": "string",
+        "color_format": "string"
+      }
+    },
+    "TextInput": {
+      "create": "lv_textarea_create",
+      "props": [
+        "textInputProps.text",
+        "textInputProps.placeholder",
+        "textInputProps.password",
+        "textInputProps.multiline",
+        "textInputProps.maxLength"
+      ],
+      "irProps": {
+        "text": "string",
+        "placeholder": "string",
+        "password": "boolean",
+        "multiline": "boolean",
+        "max_length": "integer"
+      }
+    },
+    "Slider": {
+      "create": "lv_slider_create",
+      "props": [
+        "rangeProps.value",
+        "rangeProps.min",
+        "rangeProps.max",
+        "rangeProps.step"
+      ],
+      "irProps": {
+        "min": "integer",
+        "max": "integer",
+        "value": "integer",
+        "step": "integer"
+      }
+    },
+    "Switch": {
+      "create": "lv_switch_create",
+      "props": [
+        "toggleProps.checked"
+      ],
+      "irProps": {
+        "checked": "boolean"
+      }
+    },
+    "Checkbox": {
+      "create": "lv_checkbox_create",
+      "props": [
+        "labelProps.text",
+        "toggleProps.checked"
+      ],
+      "irProps": {
+        "text": "string",
+        "checked": "boolean"
+      }
+    },
+    "Dropdown": {
+      "create": "lv_dropdown_create",
+      "props": [
+        "dropdownProps.options",
+        "dropdownProps.selectedIndex"
+      ],
+      "irProps": {
+        "options": "array",
+        "selected_index": "integer"
+      }
+    },
+    "ProgressBar": {
+      "create": "lv_bar_create",
+      "props": [
+        "rangeProps.value",
+        "rangeProps.min",
+        "rangeProps.max",
+        "rangeProps.step"
+      ],
+      "irProps": {
+        "min": "integer",
+        "max": "integer",
+        "value": "integer",
+        "step": "integer"
+      }
+    },
+    "Spinner": {
+      "create": "lv_spinner_create",
+      "props": [],
+      "irProps": {}
+    },
+    "Arc": {
+      "create": "lv_arc_create",
+      "props": [
+        "rangeProps.value",
+        "rangeProps.min",
+        "rangeProps.max",
+        "rangeProps.step"
+      ],
+      "irProps": {
+        "min": "integer",
+        "max": "integer",
+        "value": "integer",
+        "step": "integer"
+      }
+    },
+    "Line": {
+      "create": "lv_line_create",
+      "props": [
+        "lineProps.points"
+      ],
+      "irProps": {
+        "points": "array"
+      }
+    },
+    "Table": {
+      "create": "lv_table_create",
+      "props": [
+        "tableProps.rows",
+        "tableProps.columns",
+        "tableProps.cells"
+      ],
+      "irProps": {
+        "rows": "integer",
+        "columns": "integer",
+        "cells": "array"
+      }
+    },
+    "Keyboard": {
+      "create": "lv_keyboard_create",
+      "props": [
+        "keyboardProps.mode",
+        "keyboardProps.popovers",
+        "keyboardProps.targetTextInput"
+      ],
+      "irProps": {
+        "mode": "string",
+        "popovers": "boolean",
+        "target_text_input": "string",
+        "layouts": "array",
+        "key_styles": "array",
+        "key_style_refs": "array",
+        "allowed_modes": "array",
+        "icon_size": "object",
+        "resolved_key_styles": "array"
+      }
+    },
+    "Canvas": {
+      "create": "lv_canvas_create",
+      "props": [
+        "canvasProps.commands"
+      ],
+      "irProps": {
+        "commands": "array"
+      }
+    }
+  },
+  "properties": {
+    "commonProps.disabled": {
+      "ir": "common.disabled",
+      "handler": "state",
+      "state": "LV_STATE_DISABLED",
+      "default": false,
+      "call": "LV_STATE_DISABLED"
+    },
+    "commonProps.clickable": {
+      "ir": "common.clickable",
+      "handler": "flag",
+      "flag": "LV_OBJ_FLAG_CLICKABLE",
+      "default": true,
+      "call": "LV_OBJ_FLAG_CLICKABLE"
+    },
+    "commonProps.scrollable": {
+      "ir": "common.scrollable",
+      "handler": "scroll_flag",
+      "flag": "LV_OBJ_FLAG_SCROLLABLE",
+      "default": false,
+      "scrollbar": true,
+      "call": "LV_OBJ_FLAG_SCROLLABLE"
+    },
+    "commonProps.pressLock": {
+      "ir": "common.press_lock",
+      "handler": "flag",
+      "flag": "LV_OBJ_FLAG_PRESS_LOCK",
+      "default": true,
+      "call": "LV_OBJ_FLAG_PRESS_LOCK"
+    },
+    "commonProps.hidden": {
+      "ir": "common.hidden",
+      "handler": "flag",
+      "flag": "LV_OBJ_FLAG_HIDDEN",
+      "default": false,
+      "call": "LV_OBJ_FLAG_HIDDEN"
+    },
+    "commonProps.clickArea": {
+      "ir": "common.click_area",
+      "handler": "ext_click_area",
+      "default": 0,
+      "call": "lv_obj_set_ext_click_area"
+    },
+    "commonProps.angle": {
+      "ir": "common.angle",
+      "handler": "transform",
+      "call": "lv_obj_set_style_transform_rotation(angle * 10)"
+    },
+    "commonProps.zoom": {
+      "ir": "common.zoom",
+      "handler": "transform",
+      "call": "lv_obj_set_style_transform_scale"
+    },
+    "commonProps.pivotX": {
+      "ir": "common.pivot_x",
+      "handler": "transform",
+      "call": "lv_obj_set_style_transform_pivot_x"
+    },
+    "commonProps.pivotY": {
+      "ir": "common.pivot_y",
+      "handler": "transform",
+      "call": "lv_obj_set_style_transform_pivot_y"
+    },
+    "layout.type": {
+      "ir": "layout.type",
+      "handler": "layout_type",
+      "enum": "layoutType",
+      "call": "lv_obj_set_layout(LV_LAYOUT_FLEX|LV_LAYOUT_GRID|0)"
+    },
+    "layout.flexFlow": {
+      "ir": "layout.flex_flow",
+      "handler": "enum",
+      "enum": "flexFlow",
+      "call": "lv_obj_set_flex_flow"
+    },
+    "layout.mainAlign": {
+      "ir": "layout.main_align",
+      "handler": "enum",
+      "enum": "align",
+      "call": "lv_obj_set_flex_align / lv_obj_set_grid_align"
+    },
+    "layout.crossAlign": {
+      "ir": "layout.cross_align",
+      "handler": "enum",
+      "enum": "align",
+      "call": "lv_obj_set_flex_align / lv_obj_set_grid_align"
+    },
+    "layout.gap": {
+      "ir": "layout.gap",
+      "handler": "number",
+      "call": "lv_obj_set_style_pad_gap"
+    },
+    "layout.gridTemplateColumns": {
+      "ir": "layout.grid_template_columns",
+      "handler": "grid_tracks",
+      "call": "lv_obj_set_grid_dsc_array (static int32_t[])"
+    },
+    "layout.gridTemplateRows": {
+      "ir": "layout.grid_template_rows",
+      "handler": "grid_tracks",
+      "call": "lv_obj_set_grid_dsc_array (static int32_t[])"
+    },
+    "placement.mode": {
+      "ir": "placement.mode",
+      "handler": "enum",
+      "enum": "placementMode",
+      "call": "jsonui_apply_position"
+    },
+    "placement.width": {
+      "ir": "placement.width",
+      "handler": "size",
+      "enum": "sizeMode",
+      "call": "lv_obj_set_width(jsonui_size)"
+    },
+    "placement.height": {
+      "ir": "placement.height",
+      "handler": "size",
+      "enum": "sizeMode",
+      "call": "lv_obj_set_height(jsonui_size)"
+    },
+    "placement.aspectRatio": {
+      "ir": "placement.aspect_ratio",
+      "handler": "number",
+      "call": "jsonui_apply_aspect_ratio"
+    },
+    "placement.x": {
+      "ir": "placement.x",
+      "handler": "offset",
+      "enum": "offsetMode",
+      "call": "jsonui_apply_position (percent resolved against parent content box)"
+    },
+    "placement.y": {
+      "ir": "placement.y",
+      "handler": "offset",
+      "enum": "offsetMode",
+      "call": "jsonui_apply_position (percent resolved against parent content box)"
+    },
+    "placement.align": {
+      "ir": "placement.align",
+      "handler": "enum",
+      "enum": "placementAlign",
+      "call": "lv_obj_align / lv_obj_align_to"
+    },
+    "placement.relativeTo": {
+      "ir": "placement.relative_to",
+      "handler": "string",
+      "call": "jsonui_apply_position -> lv_obj_align_to"
+    },
+    "placement.gridColumn": {
+      "ir": "placement.grid_column",
+      "handler": "number",
+      "call": "lv_obj_set_grid_cell"
+    },
+    "placement.gridRow": {
+      "ir": "placement.grid_row",
+      "handler": "number",
+      "call": "lv_obj_set_grid_cell"
+    },
+    "placement.gridColumnSpan": {
+      "ir": "placement.grid_column_span",
+      "handler": "number"
+    },
+    "placement.gridRowSpan": {
+      "ir": "placement.grid_row_span",
+      "handler": "number"
+    },
+    "placement.alignSelf": {
+      "ir": "placement.align_self",
+      "handler": "enum",
+      "enum": "align",
+      "call": "lv_obj_set_grid_cell"
+    },
+    "placement.flexGrow": {
+      "ir": "placement.flex_grow",
+      "handler": "number",
+      "call": "lv_obj_set_flex_grow"
+    },
+    "style.bgColor": {
+      "ir": "style.bg_color",
+      "handler": "color",
+      "prop": "LV_STYLE_BG_COLOR",
+      "call": "LV_STYLE_BG_COLOR + LV_STYLE_BG_OPA"
+    },
+    "style.bgGradientColor": {
+      "ir": "style.bg_gradient_color",
+      "handler": "color",
+      "prop": "LV_STYLE_BG_GRAD_COLOR",
+      "call": "LV_STYLE_BG_GRAD_COLOR + LV_STYLE_BG_GRAD_OPA"
+    },
+    "style.textColor": {
+      "ir": "style.text_color",
+      "handler": "color",
+      "prop": "LV_STYLE_TEXT_COLOR",
+      "call": "LV_STYLE_TEXT_COLOR"
+    },
+    "style.borderColor": {
+      "ir": "style.border_color",
+      "handler": "color",
+      "prop": "LV_STYLE_BORDER_COLOR",
+      "call": "LV_STYLE_BORDER_COLOR"
+    },
+    "style.lineColor": {
+      "ir": "style.line_color",
+      "handler": "color",
+      "prop": "LV_STYLE_LINE_COLOR",
+      "call": "LV_STYLE_LINE_COLOR"
+    },
+    "style.arcColor": {
+      "ir": "style.arc_color",
+      "handler": "color",
+      "prop": "LV_STYLE_ARC_COLOR",
+      "call": "LV_STYLE_ARC_COLOR"
+    },
+    "style.shadowColor": {
+      "ir": "style.shadow_color",
+      "handler": "color",
+      "prop": "LV_STYLE_SHADOW_COLOR",
+      "call": "LV_STYLE_SHADOW_COLOR"
+    },
+    "style.imageRecolor": {
+      "ir": "style.image_recolor",
+      "handler": "color",
+      "prop": "LV_STYLE_IMAGE_RECOLOR",
+      "call": "LV_STYLE_IMAGE_RECOLOR"
+    },
+    "style.bgMainStop": {
+      "ir": "style.bg_main_stop",
+      "handler": "num",
+      "prop": "LV_STYLE_BG_MAIN_STOP"
+    },
+    "style.bgGradientStop": {
+      "ir": "style.bg_gradient_stop",
+      "handler": "num",
+      "prop": "LV_STYLE_BG_GRAD_STOP"
+    },
+    "style.bgGradientOpacity": {
+      "ir": "style.bg_gradient_opacity",
+      "handler": "num",
+      "prop": "LV_STYLE_BG_GRAD_OPA"
+    },
+    "style.borderWidth": {
+      "ir": "style.border_width",
+      "handler": "num",
+      "prop": "LV_STYLE_BORDER_WIDTH",
+      "call": "LV_STYLE_BORDER_WIDTH"
+    },
+    "style.radius": {
+      "ir": "style.radius",
+      "handler": "num",
+      "prop": "LV_STYLE_RADIUS",
+      "call": "LV_STYLE_RADIUS"
+    },
+    "style.shadowWidth": {
+      "ir": "style.shadow_width",
+      "handler": "num",
+      "prop": "LV_STYLE_SHADOW_WIDTH",
+      "call": "LV_STYLE_SHADOW_WIDTH"
+    },
+    "style.shadowOffsetX": {
+      "ir": "style.shadow_offset_x",
+      "handler": "num",
+      "prop": "LV_STYLE_SHADOW_OFFSET_X"
+    },
+    "style.shadowOffsetY": {
+      "ir": "style.shadow_offset_y",
+      "handler": "num",
+      "prop": "LV_STYLE_SHADOW_OFFSET_Y"
+    },
+    "style.opacity": {
+      "ir": "style.opacity",
+      "handler": "num",
+      "prop": "LV_STYLE_OPA",
+      "call": "LV_STYLE_OPA"
+    },
+    "style.lineWidth": {
+      "ir": "style.line_width",
+      "handler": "num",
+      "prop": "LV_STYLE_LINE_WIDTH",
+      "call": "LV_STYLE_LINE_WIDTH"
+    },
+    "style.imageOpacity": {
+      "ir": "style.image_opacity",
+      "handler": "num",
+      "prop": "LV_STYLE_IMAGE_OPA",
+      "call": "LV_STYLE_IMAGE_OPA"
+    },
+    "style.imageRecolorOpacity": {
+      "ir": "style.image_recolor_opacity",
+      "handler": "num",
+      "prop": "LV_STYLE_IMAGE_RECOLOR_OPA"
+    },
+    "style.arcWidth": {
+      "ir": "style.arc_width",
+      "handler": "num",
+      "prop": "LV_STYLE_ARC_WIDTH",
+      "call": "LV_STYLE_ARC_WIDTH"
+    },
+    "style.arcOpacity": {
+      "ir": "style.arc_opacity",
+      "handler": "num",
+      "prop": "LV_STYLE_ARC_OPA",
+      "call": "LV_STYLE_ARC_OPA"
+    },
+    "style.arcRounded": {
+      "ir": "style.arc_rounded",
+      "handler": "num",
+      "prop": "LV_STYLE_ARC_ROUNDED",
+      "call": "LV_STYLE_ARC_ROUNDED"
+    },
+    "style.clipCorner": {
+      "ir": "style.clip_corner",
+      "handler": "num",
+      "prop": "LV_STYLE_CLIP_CORNER",
+      "call": "LV_STYLE_CLIP_CORNER"
+    },
+    "style.padding": {
+      "ir": "style.padding",
+      "handler": "padding_group",
+      "call": "LV_STYLE_PAD_LEFT/RIGHT/TOP/BOTTOM"
+    },
+    "style.paddingLeft": {
+      "ir": "style.padding_left",
+      "handler": "padding_side",
+      "prop": "LV_STYLE_PAD_LEFT"
+    },
+    "style.paddingRight": {
+      "ir": "style.padding_right",
+      "handler": "padding_side",
+      "prop": "LV_STYLE_PAD_RIGHT"
+    },
+    "style.paddingTop": {
+      "ir": "style.padding_top",
+      "handler": "padding_side",
+      "prop": "LV_STYLE_PAD_TOP"
+    },
+    "style.paddingBottom": {
+      "ir": "style.padding_bottom",
+      "handler": "padding_side",
+      "prop": "LV_STYLE_PAD_BOTTOM"
+    },
+    "style.margin": {
+      "ir": "style.margin",
+      "handler": "margin_group",
+      "call": "LV_STYLE_MARGIN_LEFT/RIGHT/TOP/BOTTOM"
+    },
+    "style.marginLeft": {
+      "ir": "style.margin_left",
+      "handler": "margin_side",
+      "prop": "LV_STYLE_MARGIN_LEFT"
+    },
+    "style.marginRight": {
+      "ir": "style.margin_right",
+      "handler": "margin_side",
+      "prop": "LV_STYLE_MARGIN_RIGHT"
+    },
+    "style.marginTop": {
+      "ir": "style.margin_top",
+      "handler": "margin_side",
+      "prop": "LV_STYLE_MARGIN_TOP"
+    },
+    "style.marginBottom": {
+      "ir": "style.margin_bottom",
+      "handler": "margin_side",
+      "prop": "LV_STYLE_MARGIN_BOTTOM"
+    },
+    "style.textAlign": {
+      "ir": "style.text_align",
+      "handler": "text_align",
+      "prop": "LV_STYLE_TEXT_ALIGN",
+      "enum": "textAlign",
+      "call": "LV_STYLE_TEXT_ALIGN"
+    },
+    "style.font": {
+      "ir": "style.font",
+      "handler": "font",
+      "call": "jsonui_font_get"
+    },
+    "style.fontSize": {
+      "ir": "style.font_size",
+      "handler": "font",
+      "call": "lv_obj_set_style_text_font"
+    },
+    "style.imageFontSize": {
+      "ir": "style.image_font_size",
+      "handler": "font"
+    },
+    "style.arcGradientColor": {
+      "ir": "style.arc_gradient_color",
+      "handler": "arc_gradient"
+    },
+    "style.arcGradientSegments": {
+      "ir": "style.arc_gradient_segments",
+      "handler": "arc_gradient_segments"
+    },
+    "style.bgGradientDirection": {
+      "ir": "style.bg_gradient_direction",
+      "handler": "grad_dir",
+      "enum": "bgGradientDirection",
+      "call": "lv_obj_set_style_bg_grad_dir"
+    }
+  },
+  "events": {
+    "Pressed": "LV_EVENT_PRESSED",
+    "Pressing": "LV_EVENT_PRESSING",
+    "PressLost": "LV_EVENT_PRESS_LOST",
+    "Released": "LV_EVENT_RELEASED",
+    "Clicked": "LV_EVENT_CLICKED",
+    "LongPressed": "LV_EVENT_LONG_PRESSED",
+    "LongPressedRepeat": "LV_EVENT_LONG_PRESSED_REPEAT",
+    "Focused": "LV_EVENT_FOCUSED",
+    "Defocused": "LV_EVENT_DEFOCUSED",
+    "ValueChanged": "LV_EVENT_VALUE_CHANGED",
+    "Ready": "LV_EVENT_READY",
+    "Cancel": "LV_EVENT_CANCEL",
+    "Scroll": "LV_EVENT_SCROLL",
+    "Gesture": "LV_EVENT_GESTURE"
+  },
+  "animations": {
+    "properties": {
+      "Opacity": 0,
+      "X": 1,
+      "Y": 2,
+      "Width": 3,
+      "Height": 4,
+      "Scale": 5,
+      "Angle": 6,
+      "OffsetX": 7,
+      "OffsetY": 8
+    },
+    "easings": {
+      "Linear": 0,
+      "EaseIn": 1,
+      "EaseOut": 2,
+      "EaseInOut": 3,
+      "Overshoot": 4,
+      "Bounce": 5,
+      "Step": 6
+    }
+  },
+  "bindings": {
+    "labelProps.text": { "call": "jsonui_bind_label_text", "type": "string" },
+    "textInputProps.text": { "call": "jsonui_bind_text_input", "type": "string" },
+    "textInputProps.placeholder": { "call": "jsonui_bind_placeholder", "type": "string" },
+    "rangeProps.value": { "call": "jsonui_bind_value", "type": "int" },
+    "toggleProps.checked": { "call": "jsonui_bind_checked", "type": "int" },
+    "dropdownProps.selectedIndex": { "call": "jsonui_bind_selected", "type": "int" },
+    "commonProps.hidden": { "call": "jsonui_bind_hidden", "type": "int" },
+    "commonProps.disabled": { "call": "jsonui_bind_disabled", "type": "int" }
+  },
+  "effects": {
+    "types": {
+      "EmitAction": 0,
+      "SetProperty": 1,
+      "SetProperties": 1,
+      "StartAnimation": 2,
+      "StopAnimation": 3,
+      "emitAction": 0,
+      "setProperty": 1,
+      "setProperties": 1,
+      "startAnimation": 2,
+      "stopAnimation": 3
+    },
+    "fields": [
+      "labelProps.text",
+      "textInputProps.text",
+      "textInputProps.placeholder",
+      "commonProps.hidden",
+      "commonProps.disabled",
+      "commonProps.clickable",
+      "rangeProps.value",
+      "toggleProps.checked",
+      "dropdownProps.selectedIndex",
+      "style.textColor",
+      "style.bgColor",
+      "style.borderColor",
+      "style.lineColor",
+      "style.arcColor"
+    ]
+  },
+  "enums": {
+    "state": {
+      "pressed": 1,
+      "checked": 2,
+      "focused": 3,
+      "focusKey": 4,
+      "edited": 5,
+      "hovered": 6,
+      "scrolled": 7,
+      "disabled": 8,
+      "user1": 9,
+      "user2": 10,
+      "user3": 11,
+      "user4": 12
+    },
+    "part": {
+      "main": 0,
+      "indicator": 1,
+      "knob": 2
+    },
+    "bgGradientDirection": {
+      "none": "LV_GRAD_DIR_NONE",
+      "horizontal": "LV_GRAD_DIR_HOR",
+      "vertical": "LV_GRAD_DIR_VER"
+    },
+    "textAlign": {
+      "Auto": 0,
+      "Left": 1,
+      "Center": 2,
+      "Right": 3
+    },
+    "layoutType": {
+      "None": 0,
+      "Flex": 1,
+      "Grid": 2
+    },
+    "sizeMode": {
+      "Fixed": 0,
+      "Match": 1,
+      "Wrap": 2,
+      "Percent": 3,
+      "Max": 2
+    },
+    "placementMode": {
+      "Flow": 0,
+      "Absolute": 1,
+      "Relative": 2
+    },
+    "offsetMode": {
+      "Fixed": 0,
+      "Percent": 1
+    },
+    "flexFlow": {
+      "Row": 0,
+      "Column": 1,
+      "RowWrap": 2,
+      "ColumnWrap": 3
+    },
+    "align": {
+      "Start": 0,
+      "Center": 1,
+      "End": 2,
+      "SpaceBetween": 3,
+      "SpaceAround": 4,
+      "SpaceEvenly": 5,
+      "Stretch": 6
+    },
+    "placementAlign": {
+      "TopLeft": 0,
+      "TopMid": 1,
+      "TopRight": 2,
+      "BottomLeft": 3,
+      "BottomMid": 4,
+      "BottomRight": 5,
+      "LeftMid": 6,
+      "RightMid": 7,
+      "Center": 8,
+      "OutTopLeft": 9,
+      "OutTopMid": 10,
+      "OutTopRight": 11,
+      "OutBottomLeft": 12,
+      "OutBottomMid": 13,
+      "OutBottomRight": 14,
+      "OutLeftTop": 15,
+      "OutLeftMid": 16,
+      "OutLeftBottom": 17,
+      "OutRightTop": 18,
+      "OutRightMid": 19,
+      "OutRightBottom": 20
+    },
+    "imageInnerAlign": {
+      "default": "LV_IMAGE_ALIGN_DEFAULT",
+      "center": "LV_IMAGE_ALIGN_CENTER",
+      "contain": "LV_IMAGE_ALIGN_CONTAIN",
+      "cover": "LV_IMAGE_ALIGN_COVER",
+      "stretch": "LV_IMAGE_ALIGN_STRETCH",
+      "tile": "LV_IMAGE_ALIGN_TILE"
+    },
+    "frameColorFormat": {
+      "RGB565": "JSONUI_FRAME_RGB565",
+      "RGB888": "JSONUI_FRAME_RGB888"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "version": "interaction-scenario/1",
+  "sample": "form",
+  "steps": [
+    {
+      "type": "expectScreen",
+      "screen": "form",
+      "message": "form: screen is active"
+    },
+    {
+      "type": "click",
+      "label": "Submit",
+      "message": "form: click Submit"
+    },
+    {
+      "type": "expectAction",
+      "action": "submit",
+      "message": "form: app hook received submit"
+    },
+    {
+      "type": "expectLabel",
+      "text": "Submitted",
+      "message": "form: setProperties updated status"
+    },
+    {
+      "type": "expectLabel",
+      "text": "Done",
+      "message": "form: relative target updated"
+    }
+  ]
+}

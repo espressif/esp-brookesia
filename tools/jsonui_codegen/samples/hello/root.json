@@ -1,0 +1,90 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "hello",
+      "aot": {
+        "prewarm": true,
+        "stage": {
+          "budget_us": 2000,
+          "interval_ms": 16
+        }
+      },
+      "style": {
+        "bgColor": "#0f172a"
+      },
+      "children": [
+        {
+          "type": "container",
+          "id": "panel",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "mainAlign": "center",
+            "crossAlign": "center",
+            "gap": "12dp"
+          },
+          "placement": {
+            "mode": "relative",
+            "align": "center",
+            "width": "240dp",
+            "height": "wrap"
+          },
+          "style": {
+            "bgColor": "#1e293b",
+            "radius": "16dp",
+            "padding": "16dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "title",
+              "labelProps": {
+                "text": "Hello S31!"
+              },
+              "style": {
+                "textColor": "#ffffff",
+                "fontSize": "20sp"
+              }
+            },
+            {
+              "type": "button",
+              "id": "cta",
+              "style": {
+                "bgColor": "#2563eb",
+                "radius": "10dp"
+              },
+              "placement": {
+                "width": "160dp",
+                "height": "44dp"
+              },
+              "events": [
+                {
+                  "type": "clicked",
+                  "action": "hello_clicked"
+                }
+              ],
+              "children": [
+                {
+                  "type": "label",
+                  "id": "cta_label",
+                  "labelProps": {
+                    "text": "Click"
+                  },
+                  "style": {
+                    "textColor": "#ffffff"
+                  },
+                  "placement": {
+                    "mode": "relative",
+                    "align": "center"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
