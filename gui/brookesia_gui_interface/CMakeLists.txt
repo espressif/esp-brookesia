@@ -20,6 +20,28 @@ list(APPEND COMPONENT_SRCS_CPP ${GUI_INTERFACE_SRCS_CPP})
 # Example suite source files (built into a separate static library by the platform script).
 file(GLOB_RECURSE GUI_INTERFACE_EXAMPLES_CPP ${COMPONENT_EXAMPLES_DIR}/*.cpp)
 
+# Runtime mode: FULL (default), STUB or NONE. On ESP-IDF the Kconfig choice is
+# authoritative; on PC pass -DBROOKESIA_GUI_INTERFACE_RUNTIME_MODE=NONE.
+set(BROOKESIA_GUI_INTERFACE_RUNTIME_MODE "FULL" CACHE STRING
+    "JSON UI runtime mode: FULL, STUB or NONE")
+if(CONFIG_BROOKESIA_GUI_INTERFACE_RUNTIME_NONE)
+    set(BROOKESIA_GUI_INTERFACE_RUNTIME_MODE "NONE")
+elseif(CONFIG_BROOKESIA_GUI_INTERFACE_RUNTIME_STUB)
+    set(BROOKESIA_GUI_INTERFACE_RUNTIME_MODE "STUB")
+elseif(CONFIG_BROOKESIA_GUI_INTERFACE_RUNTIME_FULL)
+    set(BROOKESIA_GUI_INTERFACE_RUNTIME_MODE "FULL")
+endif()
+
+# The stub translation unit is only compiled when STUB is selected.
+list(FILTER COMPONENT_SRCS_CPP EXCLUDE REGEX "/src/json_gui_unavailable\\.cpp$")
+if(NOT BROOKESIA_GUI_INTERFACE_RUNTIME_MODE STREQUAL "FULL")
+    list(FILTER COMPONENT_SRCS_CPP EXCLUDE
+        REGEX "/src/(parser[^/]*|runtime[^/]*|validator|sparse_[^/]*|binding|data_store)\\.cpp$")
+endif()
+if(BROOKESIA_GUI_INTERFACE_RUNTIME_MODE STREQUAL "STUB")
+    list(APPEND COMPONENT_SRCS_CPP "${COMPONENT_SRC_DIR}/json_gui_unavailable.cpp")
+endif()
+
 if(ESP_PLATFORM)
     include(${CMAKE_CURRENT_LIST_DIR}/cmake/esp_platform.cmake)
 else()

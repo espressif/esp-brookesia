@@ -47,7 +47,10 @@ size_t bytes_per_pixel(PixelFormat pixel_format)
 esp_lv_adapter_tear_avoid_mode_t select_tear_avoid_mode(uint8_t frame_buffer_count)
 {
     if (frame_buffer_count >= TRIPLE_FRAME_BUFFER_COUNT) {
-        return ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL;
+        /* Final board configuration: full-frame triple buffering (no TE wait,
+         * no partial rotation path). The LVGL draw buffer is sized to the full
+         * output height by BROOKESIA_GUI_LVGL_DISPLAY_SOURCE_BUFFER_HEIGHT. */
+        return ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_FULL;
     }
     if (frame_buffer_count == DOUBLE_FRAME_BUFFER_COUNT) {
         return ESP_LV_ADAPTER_TEAR_AVOID_MODE_DOUBLE_DIRECT;

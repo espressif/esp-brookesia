@@ -447,6 +447,116 @@ void refresh_frame_view(BackendImpl &impl, Record &record, FrameViewProps props)
     }
 }
 
+namespace {
+
+/* LVGL 9.5 has no native range step; both this backend and the AOT
+ * jsonui_aot.c helper snap on LV_EVENT_VALUE_CHANGED. Keep the two formulas
+ * identical (host golden / wasm / device parity). */
+int32_t snap_range_value(int32_t value, int32_t min, int32_t max, int32_t step)
+{
+    if (step <= 1) {
+        return value;
+    }
+    const int32_t relative = value - min + step / 2;
+    int32_t snapped = min + (relative / step) * step;
+    if (snapped < min) {
+        snapped = min;
+    }
+    if (snapped > max) {
+        snapped = max;
+    }
+    return snapped;
+}
+
+void range_snap_event(lv_event_t *event)
+{
+    auto *ctx = static_cast<RangeSnapContext *>(lv_event_get_user_data(event));
+    if (ctx == nullptr) {
+        return;
+    }
+    lv_obj_t *obj = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
+    if (obj == nullptr) {
+        return;
+    }
+    const bool is_slider = lv_obj_check_type(obj, &lv_slider_class);
+    const bool is_bar = !is_slider && lv_obj_check_type(obj, &lv_bar_class);
+    const bool is_arc = !is_slider && !is_bar && lv_obj_check_type(obj, &lv_arc_class);
+    int32_t current = 0;
+    if (is_slider) {
+        current = lv_slider_get_value(obj);
+    } else if (is_bar) {
+        current = lv_bar_get_value(obj);
+    } else if (is_arc) {
+        current = lv_arc_get_value(obj);
+    } else {
+        return;
+    }
+    const int32_t snapped = snap_range_value(current, ctx->min, ctx->max, ctx->step);
+    if (snapped == current) {
+        return;
+    }
+    /* lv_slider_set_value/lv_bar_set_value/lv_arc_set_value do not re-emit
+     * LV_EVENT_VALUE_CHANGED, so this does not re-enter. */
+    if (is_slider) {
+        lv_slider_set_value(obj, snapped, LV_ANIM_OFF);
+    } else if (is_bar) {
+        lv_bar_set_value(obj, snapped, LV_ANIM_OFF);
+    } else {
+        lv_arc_set_value(obj, snapped);
+    }
+}
+
+void range_snap_delete_event(lv_event_t *event)
+{
+    lv_free(lv_event_get_user_data(event));
+}
+
+} // namespace
+
+namespace props_detail {
+
+void sync_range_snap(Record &record, const RangeProps &props)
+{
+    if (record.object == nullptr || !lv_obj_is_valid(record.object)) {
+        return;
+    }
+    if (!record.range_payload) {
+        record.range_payload = std::make_unique<Record::RangePayload>();
+    }
+    auto &payload = *record.range_payload;
+    payload.min = props.min;
+    payload.max = props.max;
+    payload.step = props.step;
+    if (payload.step <= 1) {
+        if (payload.ctx != nullptr) {
+            /* Unregister first; lv_obj_remove_event_cb_with_user_data matches
+             * on the context pointer. The LV_EVENT_DELETE handler is dropped
+             * too so the context is freed exactly once, here. */
+            lv_obj_remove_event_cb_with_user_data(record.object, range_snap_event, payload.ctx);
+            lv_obj_remove_event_cb_with_user_data(record.object, range_snap_delete_event, payload.ctx);
+            lv_free(payload.ctx);
+            payload.ctx = nullptr;
+        }
+        return;
+    }
+    if (payload.ctx == nullptr) {
+        auto *ctx = static_cast<RangeSnapContext *>(lv_malloc(sizeof(RangeSnapContext)));
+        if (ctx == nullptr) {
+            return;
+        }
+        *ctx = RangeSnapContext{.min = payload.min, .max = payload.max, .step = payload.step};
+        lv_obj_add_event_cb(record.object, range_snap_event, LV_EVENT_VALUE_CHANGED, ctx);
+        lv_obj_add_event_cb(record.object, range_snap_delete_event, LV_EVENT_DELETE, ctx);
+        payload.ctx = ctx;
+        return;
+    }
+    payload.ctx->min = payload.min;
+    payload.ctx->max = payload.max;
+    payload.ctx->step = payload.step;
+}
+
+} // namespace props_detail
+
 void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApplyMask mask)
 {
     BROOKESIA_LOG_TRACE_GUARD();
@@ -470,6 +580,9 @@ void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApply
         }
         if (has_mask(mask, PropsApplyMask::CommonPressLock)) {
             apply_common_press_lock(record, node.common_props);
+        }
+        if (has_mask(mask, PropsApplyMask::CommonClickArea)) {
+            apply_common_click_area(record, node.common_props);
         }
         if (has_mask(mask, PropsApplyMask::CommonTransform)) {
             apply_common_transform(record, node.common_props);
@@ -553,6 +666,7 @@ void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApply
     case NodeType::Slider:
         if (has_mask(mask, PropsApplyMask::RangeRange)) {
             lv_slider_set_range(record.object, node.range_props.min, node.range_props.max);
+            sync_range_snap(record, node.range_props);
         }
         if (has_mask(mask, PropsApplyMask::RangeValue)) {
             lv_slider_set_value(record.object, node.range_props.value, LV_ANIM_OFF);
@@ -586,6 +700,7 @@ void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApply
     case NodeType::ProgressBar:
         if (has_mask(mask, PropsApplyMask::RangeRange)) {
             lv_bar_set_range(record.object, node.range_props.min, node.range_props.max);
+            sync_range_snap(record, node.range_props);
         }
         if (has_mask(mask, PropsApplyMask::RangeValue)) {
             lv_bar_set_value(record.object, node.range_props.value, LV_ANIM_OFF);
@@ -594,6 +709,7 @@ void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApply
     case NodeType::Arc:
         if (has_mask(mask, PropsApplyMask::RangeRange)) {
             lv_arc_set_range(record.object, node.range_props.min, node.range_props.max);
+            sync_range_snap(record, node.range_props);
         }
         if (has_mask(mask, PropsApplyMask::RangeValue)) {
             lv_arc_set_value(record.object, node.range_props.value);

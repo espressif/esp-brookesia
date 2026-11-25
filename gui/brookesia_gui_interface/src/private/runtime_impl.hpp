@@ -43,10 +43,13 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <unordered_map>
@@ -859,6 +862,10 @@ public:
         std::string current_state;
         std::string current_screen;
         MountTarget target;
+        /* Disconnect handlers for the action wiring installed by start_screen_flow.
+         * The wiring routes every action declared by the flow's transitions to
+         * trigger_screen_flow, mirroring the AOT generated action bindings. */
+        std::vector<std::shared_ptr<std::function<void()>>> action_disconnections;
     };
 
     struct RunningScreenFlowSnapshot {
@@ -1426,6 +1433,8 @@ public:
         std::vector<std::string> dependency_files;
         std::unordered_map<std::string, uint64_t> dependency_mtimes;
         std::chrono::steady_clock::time_point last_live_preview_poll = std::chrono::steady_clock::time_point::min();
+        // Round-robin cursor into dependency_files so each poll scans only a time-budgeted slice.
+        size_t live_preview_poll_cursor = 0;
         boost::unordered_flat_map<std::string, ImageAsset> images;
         std::map<std::string, SparseStyleSet> styles;
         boost::unordered_flat_map<std::string, ScreenFlow> screen_flows;
@@ -1715,12 +1724,26 @@ public:
         std::string_view flow_id,
         const MountTarget &target)
     ;
+    void wire_screen_flow_actions(
+        Runtime *runtime,
+        DocumentId document_id,
+        std::string_view flow_id)
+    ;
+    void unwire_screen_flow_actions(DocumentId document_id, std::string_view flow_id)
+    ;
 
     std::expected<void, std::string> trigger_screen_flow(
         Runtime *runtime,
         DocumentId document_id,
         std::string_view flow_id,
         std::string_view action)
+    ;
+
+    std::expected<void, std::string> set_screen_flow_visible(
+        Runtime *runtime,
+        DocumentId document_id,
+        std::string_view flow_id,
+        bool visible)
     ;
 
     bool stop_screen_flow(DocumentId document_id, std::string_view flow_id)
@@ -1911,6 +1934,9 @@ public:
     ;
 
     std::vector<RuntimeImageResource> list_image_resources(DocumentId document_id) const
+    ;
+
+    std::vector<BindingDeclaration> list_bindings(DocumentId document_id) const
     ;
 
     bool is_view_valid(const View &view) const

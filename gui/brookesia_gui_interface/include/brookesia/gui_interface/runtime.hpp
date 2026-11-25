@@ -35,6 +35,16 @@ struct BindingValueUpdate {
 };
 BROOKESIA_DESCRIBE_STRUCT(BindingValueUpdate, (), (absolute_path, key, value))
 
+/* Read-only declaration of a binding found in the document's expanded view
+ * tree (template refs are expanded at parse time). `field` is the binding path
+ * (e.g. "labelProps.text") and `key` the subject the view subscribes to. */
+struct BindingDeclaration {
+    std::string absolute_path;
+    std::string field;
+    std::string key;
+};
+BROOKESIA_DESCRIBE_STRUCT(BindingDeclaration, (), (absolute_path, field, key))
+
 struct RuntimeTaskConfig {
     std::shared_ptr<lib_utils::TaskScheduler> task_scheduler;
     lib_utils::TaskSchedulerGroup gui_group;
@@ -185,6 +195,11 @@ public:
         std::string_view flow_id,
         std::string_view action
     );
+    std::expected<void, std::string> set_screen_flow_visible(
+        DocumentId id,
+        std::string_view flow_id,
+        bool visible
+    );
     bool stop_screen_flow(DocumentId id, std::string_view flow_id);
     bool has_screen_flow(DocumentId id, std::string_view flow_id) const;
     std::optional<std::string> get_screen_flow_state(DocumentId id, std::string_view flow_id) const;
@@ -208,6 +223,10 @@ public:
     ) const;
     std::vector<RuntimeFontResource> list_font_resources(DocumentId id) const;
     std::vector<RuntimeImageResource> list_image_resources(DocumentId id) const;
+    /* Enumerate every binding declared anywhere in the document's expanded
+     * view tree (screens, templates via templateRef expansion, and dynamically
+     * built instances once materialized). Read-only; empty for unknown ids. */
+    std::vector<BindingDeclaration> list_bindings(DocumentId id) const;
     std::optional<ViewStateValue> get_view_state(const View &view, ViewStateKind kind) const;
     std::optional<ViewStateValue> get_view_state(DocumentId id, std::string_view absolute_path, ViewStateKind kind) const;
     bool scroll_view_to(

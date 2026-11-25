@@ -235,6 +235,9 @@ void apply_common_scrollable(Record &record, const CommonProps &props)
 void apply_common_press_lock(Record &record, const CommonProps &props)
 ;
 
+void apply_common_click_area(Record &record, const CommonProps &props)
+;
+
 void apply_common_hidden(Record &record, const CommonProps &props)
 ;
 
@@ -248,6 +251,9 @@ void apply_common_flags(Record &record, const CommonProps &props)
 ;
 
 void apply_toggle_state(lv_obj_t *object, bool checked)
+;
+
+void sync_range_snap(Record &record, const RangeProps &props)
 ;
 
 void apply_canvas(Record &record, const Node &node)

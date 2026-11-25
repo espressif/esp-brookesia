@@ -399,6 +399,14 @@ std::expected<void, std::string> Runtime::trigger_screen_flow(
     return impl_->trigger_screen_flow(this, id, flow_id, action);
 }
 
+std::expected<void, std::string> Runtime::set_screen_flow_visible(
+    DocumentId id,
+    std::string_view flow_id,
+    bool visible)
+{
+    return impl_->set_screen_flow_visible(this, id, flow_id, visible);
+}
+
 bool Runtime::stop_screen_flow(DocumentId id, std::string_view flow_id)
 {
     return impl_->stop_screen_flow(id, flow_id);
@@ -467,6 +475,11 @@ std::vector<RuntimeFontResource> Runtime::list_font_resources(DocumentId id) con
 std::vector<RuntimeImageResource> Runtime::list_image_resources(DocumentId id) const
 {
     return impl_->list_image_resources(id);
+}
+
+std::vector<BindingDeclaration> Runtime::list_bindings(DocumentId id) const
+{
+    return impl_->list_bindings(id);
 }
 
 std::optional<ViewStateValue> Runtime::get_view_state(const View &view, ViewStateKind kind) const

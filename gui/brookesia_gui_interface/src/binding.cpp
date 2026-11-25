@@ -77,6 +77,7 @@ constexpr BindingTargetSpec make_binding_target_spec(
 constexpr BindingTargetSpec BINDING_TARGET_SPECS[] = {
     make_binding_target_spec("commonProps.hidden", BindingTarget::CommonPropsHidden, PropsApplyMask::CommonHidden),
     make_binding_target_spec("commonProps.disabled", BindingTarget::CommonPropsDisabled, PropsApplyMask::CommonDisabled),
+    make_binding_target_spec("commonProps.clickArea", BindingTarget::CommonPropsClickArea, PropsApplyMask::CommonClickArea),
     make_binding_target_spec("commonProps.clickable", BindingTarget::CommonPropsClickable, PropsApplyMask::CommonClickable),
     make_binding_target_spec("commonProps.scrollable", BindingTarget::CommonPropsScrollable, PropsApplyMask::CommonScrollable),
     make_binding_target_spec("commonProps.pressLock", BindingTarget::CommonPropsPressLock, PropsApplyMask::CommonPressLock),
@@ -180,7 +181,7 @@ constexpr BindingTargetSpec BINDING_TARGET_SPECS[] = {
     make_binding_target_spec("placement.flexGrow", BindingTarget::PlacementFlexGrow, PlacementApplyMask::FlexGrow),
 };
 
-static_assert(sizeof(BINDING_TARGET_SPECS) / sizeof(BINDING_TARGET_SPECS[0]) == 103);
+static_assert(sizeof(BINDING_TARGET_SPECS) / sizeof(BINDING_TARGET_SPECS[0]) == 104);
 
 bool supports_node_type(NodeType node_type, uint32_t accepted_node_types)
 {

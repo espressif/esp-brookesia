@@ -793,4 +793,74 @@ std::vector<RuntimeImageResource> Runtime::Impl::list_image_resources(DocumentId
     });
     return resources;
 }
+std::vector<BindingDeclaration> Runtime::Impl::list_bindings(DocumentId document_id) const
+{
+    const auto *tree = resolve_tree_const(document_id);
+    if (tree == nullptr) {
+        return {};
+    }
+
+    std::vector<BindingDeclaration> declarations;
+    boost::unordered_flat_set<std::string> seen;
+    const auto add = [&declarations, &seen](std::string_view path, std::string_view field, std::string_view key) {
+        std::string stamp;
+        stamp.reserve(path.size() + field.size() + key.size() + 2);
+        stamp.append(path).push_back('\x1f');
+        stamp.append(field).push_back('\x1f');
+        stamp.append(key);
+        if (!seen.insert(std::move(stamp)).second) {
+            return;
+        }
+        declarations.push_back(BindingDeclaration{
+            .absolute_path = std::string(path),
+            .field = std::string(field),
+            .key = std::string(key),
+        });
+    };
+
+    /* Walk the parser-expanded definitions so templateRef instances contribute
+     * their internal bindings. Paths follow the same scheme the runtime assigns
+     * to built views ("/<screen_id>/<node_id>/..."), so consumers can feed a
+     * declaration straight into set_binding_values. */
+    const std::function<void(const SparseNode &, const std::string &)> walk =
+    [&walk, &add](const SparseNode & node, const std::string & path) {
+        for (const auto &[binding_path, expression] : node.bindings) {
+            const auto key = normalize_binding_store_key(expression);
+            add(path, binding_path, key ? std::string_view(*key) : std::string_view(expression));
+        }
+        for (const auto &child : node.children) {
+            if (child.id.empty()) {
+                continue;
+            }
+            walk(child, path + "/" + child.id);
+        }
+    };
+    for (const auto &[unused_id, screen] : tree->screens) {
+        (void)unused_id;
+        walk(screen, "/" + screen.id);
+    }
+
+    /* Dynamically built template instances (create_view) live only in the live
+     * node table; fold them in so a freshly created instance's bindings are
+     * still reported. Entries that already came from the static pass are
+     * deduplicated above. */
+    for (const auto &[unused_uid, record] : tree->nodes) {
+        (void)unused_uid;
+        for (const auto &[binding_path, expression] : record.node().bindings) {
+            const auto key = normalize_binding_store_key(expression);
+            add(record.absolute_path, binding_path, key ? std::string_view(*key) : std::string_view(expression));
+        }
+    }
+
+    std::sort(declarations.begin(), declarations.end(), [](const BindingDeclaration & lhs, const BindingDeclaration & rhs) {
+        if (lhs.absolute_path != rhs.absolute_path) {
+            return lhs.absolute_path < rhs.absolute_path;
+        }
+        if (lhs.field != rhs.field) {
+            return lhs.field < rhs.field;
+        }
+        return lhs.key < rhs.key;
+    });
+    return declarations;
+}
 }

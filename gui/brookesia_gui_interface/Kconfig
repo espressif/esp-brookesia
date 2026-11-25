@@ -1,4 +1,24 @@
 menu "ESP-Brookesia: GUI Interface Configurations"
+    choice BROOKESIA_GUI_INTERFACE_RUNTIME_MODE
+        prompt "JSON UI runtime inclusion"
+        default BROOKESIA_GUI_INTERFACE_RUNTIME_FULL
+        help
+            Controls whether the JSON UI parser, Document model, runtime and
+            validator are linked.
+
+            FULL  - Mode A firmware (dev preview + runtime screens).
+            STUB  - Mixed firmware: the API stays available but every operation
+                    returns "JSON GUI runtime is unavailable".
+            NONE  - B-only firmware (AOT-generated pages): no runtime symbols.
+
+        config BROOKESIA_GUI_INTERFACE_RUNTIME_FULL
+            bool "Full (parser + Document + runtime + validator)"
+        config BROOKESIA_GUI_INTERFACE_RUNTIME_STUB
+            bool "Stub (API present, all operations return errors)"
+        config BROOKESIA_GUI_INTERFACE_RUNTIME_NONE
+            bool "None (exclude runtime sources for B-only firmware)"
+    endchoice
+
     menuconfig BROOKESIA_GUI_INTERFACE_ENABLE_DEBUG_LOG
         bool "Enable debug or lower level logs"
         default n
