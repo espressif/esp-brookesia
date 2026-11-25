@@ -1,0 +1,6 @@
+# Dev preview overlay: reload file-backed shell JSON when it changes.
+# The dev build starts from the mixed super sdkconfig (board + partitions).
+CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_LIVE_PREVIEW=y
+CONFIG_BROOKESIA_EXAMPLE_SUPER_LIVE_PREVIEW_POLL_MS=250
+CONFIG_BROOKESIA_EXAMPLE_SUPER_LIVE_PREVIEW_SYSTEM_POLL_MS=100
+CONFIG_BROOKESIA_SERVICE_USB_UPLOAD_ROOT="/littlefs"

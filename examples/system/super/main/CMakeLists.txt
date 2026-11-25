@@ -73,11 +73,17 @@ endif()
 # brookesia_hal_adaptor: it requires the storage device + littlefs Kconfig options),
 # so guard the call to avoid a hard configure error when littlefs is absent.
 if(COMMAND littlefs_create_partition_image)
+    set(littlefs_data_depends "")
+    foreach(dep_target IN LISTS brookesia_runtime_app_stage_targets brookesia_system_super_stage_targets)
+        if(TARGET ${dep_target})
+            list(APPEND littlefs_data_depends ${dep_target})
+        endif()
+    endforeach()
     littlefs_create_partition_image(
         littlefs_data
         "${SUPER_LITTLEFS_IMAGE_SRC}"
         FLASH_IN_PROJECT
-        DEPENDS ${brookesia_runtime_app_stage_targets} ${brookesia_system_super_stage_targets}
+        DEPENDS ${littlefs_data_depends}
     )
 else()
     message(WARNING

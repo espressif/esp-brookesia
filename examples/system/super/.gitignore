@@ -1,2 +1,8 @@
 littlefs/apps/*
 littlefs/system/*
+
+# Local-only board/test sdkconfig snapshots and scratch overlays; keep out of commits.
+sdkconfig.a_only
+sdkconfig.freeze
+sdkconfig.s31
+sdkconfig.p4_test

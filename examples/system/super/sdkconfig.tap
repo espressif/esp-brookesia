@@ -1,0 +1,7 @@
+# Real-touch launcher tap test overlay. Apply on top of the S31 super sdkconfig
+# (board + partitions + live preview), the same way sdkconfig.dev_preview is used.
+# Taps the App Store / Files / Settings icons through the DisplayService
+# inject_touch indev pipeline -- not lv_obj_send_event -- and reports the
+# tap-to-foreground latency, so touch-path scheduling regressions stay visible.
+CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_TOUCH_TAP_TEST=y
+CONFIG_BROOKESIA_EXAMPLE_SUPER_TOUCH_TAP_TIMEOUT_MS=6000
