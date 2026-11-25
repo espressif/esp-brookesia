@@ -1,0 +1,15 @@
+version: "0.8.0"
+description: ESP-Brookesia runtime support for JSON UI AOT generated LVGL pages.
+url: https://github.com/espressif/esp-brookesia/tree/master/gui/brookesia_jsonui_aot
+repository: https://github.com/espressif/esp-brookesia.git
+issues: https://github.com/espressif/esp-brookesia/issues
+dependencies:
+  # Shared LVGL-agnostic screen registry used by the A/B control plane.
+  espressif/brookesia_lib_utils:
+    version: "0.8.*"
+    override_path: ../../utils/brookesia_lib_utils
+    require: public
+  # Keep the registry on 9.5.x, matching brookesia_gui_lvgl.
+  lvgl/lvgl:
+    version: "9.5.0"
+    require: public
