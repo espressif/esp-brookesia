@@ -104,12 +104,14 @@ std::expected<void, std::string> ShellApp::show_launch_overlay(
     add_binding_update(updates, SUPER_APP_MODAL_LAUNCH_ICON_BOX_PATH, "y", int_to_binding(initial_icon_y));
     add_binding_update(updates, SUPER_APP_MODAL_LAUNCH_ICON_BOX_PATH, "width", int_to_binding(initial_icon_width));
     add_binding_update(updates, SUPER_APP_MODAL_LAUNCH_ICON_BOX_PATH, "height", int_to_binding(initial_icon_height));
-    add_binding_update(
-        updates,
-        SUPER_APP_MODAL_LAUNCH_ICON_IMAGE_PATH,
-        "src",
-        has_icon ? core::resolve_app_icon_resource_id(app.manifest) : SUPER_DEFAULT_IMAGE_ID
-    );
+    if (has_icon) {
+        add_binding_update(
+            updates,
+            SUPER_APP_MODAL_LAUNCH_ICON_IMAGE_PATH,
+            "src",
+            core::resolve_app_icon_resource_id(app.manifest)
+        );
+    }
     add_binding_update(updates, SUPER_APP_MODAL_LAUNCH_ICON_IMAGE_PATH, "hidden", bool_to_binding(!has_icon));
     add_binding_update(
         updates,

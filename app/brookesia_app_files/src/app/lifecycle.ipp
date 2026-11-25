@@ -84,6 +84,10 @@ std::expected<void, std::string> FileManagerApp::on_stop(system::core::AppContex
 {
     BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
     ++storage_capacity_generation_;
+    /* Flag late storage callbacks to stop. They snapshot context_ at entry and
+     * use the snapshot, so nulling it here only gates new work; the AppContext
+     * outlives on_stop, keeping an already-captured snapshot valid. */
+    context_ = nullptr;
     if (initial_refresh_timer_id_ != system::core::INVALID_TIMER_ID) {
         (void)context.timer().stop(initial_refresh_timer_id_);
         initial_refresh_timer_id_ = system::core::INVALID_TIMER_ID;

@@ -242,12 +242,14 @@ void ShellApp::handle_display_touch_gesture(const DisplayService::TouchGestureIn
         return;
     }
     if (message_dialog_mounted_ || message_dialog_closing_) {
-        if (gesture_tracking_ || gesture_exit_armed_ || gesture_exit_triggered_ || status_peek_tracking_) {
-            reset_gesture_indicator();
+        /* A modal dialog must not trap the user: the bottom-edge upward swipe is
+         * the system escape hatch and stays available even while a dialog is up
+         * (trigger_gesture_exit -> close_active_app dismisses it on app stop).
+         * Only the top status peek is suppressed; can_start_status_peek() gates it. */
+        if (status_peek_tracking_) {
             status_peek_tracking_ = false;
             (void)refresh_system_ui_state_bindings();
         }
-        return;
     }
 
     const bool started_from_bottom = has_gesture_area(info.start_area, SUPER_TOUCH_GESTURE_AREA_BOTTOM_EDGE);
@@ -674,6 +676,7 @@ void ShellApp::trigger_gesture_exit()
     if (context_ == nullptr || gesture_exit_triggered_) {
         return;
     }
+    BROOKESIA_LOGI("Shell bottom gesture exit triggered: message_dialog_mounted(%1%)", message_dialog_mounted_);
     gesture_exit_triggered_ = true;
     gesture_tracking_ = false;
     gesture_exit_armed_ = false;

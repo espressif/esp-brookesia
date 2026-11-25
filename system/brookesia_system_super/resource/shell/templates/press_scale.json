@@ -2,7 +2,7 @@
     "type": "interactionTemplate",
     "id": "press.scale",
     "commonProps": {
-        "pressLock": false,
+        "pressLock": true,
         "pivotX": "50%",
         "pivotY": "50%"
     },

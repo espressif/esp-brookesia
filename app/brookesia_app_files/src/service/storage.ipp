@@ -44,7 +44,8 @@ void FileManagerApp::refresh_volume_capacities(system::core::AppContext &context
 
 void FileManagerApp::handle_storage_filesystems_result(uint64_t generation, service::FunctionResult &&result)
 {
-    if (generation != storage_capacity_generation_ || context_ == nullptr) {
+    auto *ctx = context_;
+    if (generation != storage_capacity_generation_ || ctx == nullptr) {
         return;
     }
 
@@ -129,7 +130,8 @@ void FileManagerApp::handle_storage_capacity_result(
     service::FunctionResult &&result
 )
 {
-    if (generation != storage_capacity_generation_ || context_ == nullptr || volume_index >= volumes_.size()) {
+    auto *ctx = context_;
+    if (generation != storage_capacity_generation_ || ctx == nullptr || volume_index >= volumes_.size()) {
         return;
     }
 
@@ -151,7 +153,7 @@ void FileManagerApp::handle_storage_capacity_result(
                                             volumes_[volume_index].volume,
                                             volumes_[volume_index].capacity_text
                                         );
-        if (auto refresh_result = refresh_ui(*context_); !refresh_result) {
+        if (auto refresh_result = refresh_ui(*ctx); !refresh_result) {
             BROOKESIA_LOGW("Failed to refresh File Manager volume capacity: %1%", refresh_result.error());
         }
     }
