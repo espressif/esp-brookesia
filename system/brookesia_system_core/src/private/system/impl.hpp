@@ -365,6 +365,7 @@ public:
 #else
     std::unique_ptr<JsonGuiUnavailable> gui_runtime_;
 #endif
+    ScreenRegistry screen_registry_;
     void *gsp_panel_ = nullptr;
     void *gsp_touch_ = nullptr;
 #if CONFIG_BROOKESIA_GUI_BACKEND_GSP
@@ -427,6 +428,7 @@ public:
     KeyboardRequestId next_keyboard_request_id_ = 1;
     MessageDialogRequestId next_message_dialog_request_id_ = 1;
     AppId active_app_id_ = INVALID_APP_ID;
+    std::vector<AppId> foreground_stack_;
     std::vector<PendingTimer> pending_timers_;
     std::optional<TransientOverlayRecord> startup_overlay_;
     bool initialized_ = false;

@@ -253,6 +253,12 @@ AppGuiRuntime::AppGuiRuntime(System &system, AppId app_id)
     , app_id_(app_id)
 {}
 
+ScreenRegistry &AppGuiRuntime::screen_registry()
+{
+    static ScreenRegistry fallback;
+    return system_ != nullptr ? system_->screen_registry() : fallback;
+}
+
 std::expected<void, std::string> AppGuiRuntime::set_binding_value(
     std::string_view absolute_path,
     std::string_view key,
@@ -401,6 +407,24 @@ std::expected<void, std::string> AppGuiRuntime::trigger_screen_flow(
         return std::unexpected("System is not available");
     }
     return system_->gui_trigger_screen_flow(app_id_, screen_flow, action);
+}
+
+std::expected<void, std::string> AppGuiRuntime::set_screen_flow_visible(
+    std::string_view screen_flow,
+    bool visible) const
+{
+    if (system_ == nullptr) {
+        return std::unexpected("System is not available");
+    }
+    return system_->gui_set_screen_flow_visible(app_id_, screen_flow, visible);
+}
+
+std::expected<void, std::string> AppGuiRuntime::stop_screen_flow(std::string_view screen_flow) const
+{
+    if (system_ == nullptr) {
+        return std::unexpected("System is not available");
+    }
+    return system_->gui_stop_screen_flow(app_id_, screen_flow);
 }
 
 std::optional<std::string> AppGuiRuntime::get_screen_flow_state(std::string_view screen_flow) const

@@ -55,6 +55,11 @@ public:
         std::string_view screen_flow,
         std::string_view action
     ) const;
+    std::expected<void, std::string> set_screen_flow_visible(
+        gui::DocumentId document_id,
+        std::string_view screen_flow,
+        bool visible
+    ) const;
     bool stop_screen_flow(gui::DocumentId document_id, std::string_view screen_flow) const;
     std::optional<std::string> get_screen_flow_state(
         gui::DocumentId document_id,

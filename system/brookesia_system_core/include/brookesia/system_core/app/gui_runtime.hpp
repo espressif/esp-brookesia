@@ -16,6 +16,7 @@
 #include "boost/json.hpp"
 #include "brookesia/gui_interface.hpp"
 #include "brookesia/system_core/system/batch.hpp"
+#include "brookesia/system_core/system/screen_registry.hpp"
 #include "brookesia/system_core/app/types.hpp"
 
 namespace esp_brookesia::system::core {
@@ -31,6 +32,8 @@ class AppGuiRuntime {
 public:
     AppGuiRuntime() = default;
     AppGuiRuntime(System &system, AppId app_id);
+
+    ScreenRegistry &screen_registry();
 
     std::expected<void, std::string> set_binding_value(
         std::string_view absolute_path,
@@ -81,6 +84,11 @@ public:
         std::string_view screen_flow,
         std::string_view action
     ) const;
+    std::expected<void, std::string> set_screen_flow_visible(
+        std::string_view screen_flow,
+        bool visible
+    ) const;
+    std::expected<void, std::string> stop_screen_flow(std::string_view screen_flow) const;
     std::optional<std::string> get_screen_flow_state(std::string_view screen_flow) const;
     std::optional<gui::ViewFrame> get_view_frame(std::string_view absolute_path) const;
     std::expected<void, std::string> scroll_to(

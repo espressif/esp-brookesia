@@ -2118,4 +2118,14 @@ bool System::has_queued_message_dialogs() const
     return impl_ != nullptr && !impl_->queued_message_dialog_requests_.empty();
 }
 
+ScreenRegistry &System::screen_registry()
+{
+    return impl_->screen_registry_;
+}
+
+const ScreenRegistry &System::get_screen_registry() const
+{
+    return impl_->screen_registry_;
+}
+
 } // namespace esp_brookesia::system::core
