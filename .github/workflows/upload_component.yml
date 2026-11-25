@@ -30,6 +30,7 @@ jobs:
             utils/brookesia_mcp_utils;
             gui/brookesia_gui_interface;
             gui/brookesia_gui_gsp;
+            gui/brookesia_jsonui_aot;
             runtime/brookesia_runtime_elf;
             runtime/brookesia_runtime_js;
             runtime/brookesia_runtime_wasm;
