@@ -233,7 +233,11 @@ std::expected<void, std::string> ShellApp::set_foreground_app(const std::optiona
     const bool next_foreground_is_shell = !app.has_value() || (app->app_id == owner_.shell_app_id_);
     const core::AppId next_foreground_app_id =
         next_foreground_is_shell ? core::INVALID_APP_ID : app->app_id;
+    /* INVALID_APP_ID is the system owner (extension-board notices and other
+     * shell prompts). Foreground changes only retire dialogs that belong to a
+     * real app, so opening Settings does not close a system prompt. */
     if (active_message_dialog_request_id_.has_value() &&
+            active_message_dialog_owner_ != core::INVALID_APP_ID &&
             active_message_dialog_owner_ != next_foreground_app_id) {
         dismiss_message_dialog_for_app(active_message_dialog_owner_);
     }

@@ -947,8 +947,14 @@ std::expected<void, std::string> System::start_app(AppId app_id, const AppStartO
                     const auto document_id = *record.document_id;
                     const auto flow_id = flow_entry.screen_flow;
                     screen.show = [this, document_id, flow_id]() {
-                        if (impl_->gui_runtime_) {
-                            (void)impl_->gui_runtime_->set_screen_flow_visible(document_id, flow_id, true);
+                        if (!impl_->gui_runtime_) {
+                            return;
+                        }
+                        auto shown = impl_->gui_runtime_->set_screen_flow_visible(document_id, flow_id, true);
+                        if (!shown) {
+                            BROOKESIA_LOGW(
+                                "Failed to restore screen flow %1%: %2%", flow_id, shown.error()
+                            );
                         }
                     };
                     screen.hide = [this, document_id, flow_id]() {

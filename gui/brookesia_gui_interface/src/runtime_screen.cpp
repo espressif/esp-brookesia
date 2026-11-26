@@ -541,7 +541,26 @@ std::expected<void, std::string> Runtime::Impl::set_screen_flow_visible(
     if (running_it == running_screen_flows_.end()) {
         return std::unexpected("Screen flow is not running: " + std::string(flow_id));
     }
+    /* Replace navigation unmounts the previous app's page but leaves the flow
+     * running. Showing it again has to mount that page back on its original
+     * target before visibility can change. */
+    if (visible && !is_screen_flow_screen_mounted(running_it->second)) {
+        auto mount_result = mount_screen(
+                                runtime,
+                                document_id,
+                                running_it->second.current_screen,
+                                running_it->second.target
+                            );
+        if (!mount_result) {
+            return std::unexpected(
+                       "Failed to remount screen flow " + std::string(flow_id) + ": " + mount_result.error()
+                   );
+        }
+    }
     if (!is_screen_flow_screen_mounted(running_it->second)) {
+        if (!visible) {
+            return {};
+        }
         return std::unexpected("Screen flow screen is not mounted: " + std::string(flow_id));
     }
     auto view = find_view(runtime, document_id, running_it->second.current_screen);

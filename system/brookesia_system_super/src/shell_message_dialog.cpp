@@ -165,8 +165,9 @@ std::expected<void, std::string> ShellApp::show_message_dialog(
     /* A modal may only appear for the foreground app. A stopped or backgrounded
      * app can still deliver a late async request (e.g. app_store's network
      * "requesting app list" dialog after internet_ready); without this guard it
-     * mounts on the home screen and intercepts launcher taps. */
-    if (app_id != foreground_app_id_) {
+     * mounts on the home screen and intercepts launcher taps. INVALID_APP_ID is
+     * the system owner and stays valid while another app is in front. */
+    if (app_id != core::INVALID_APP_ID && app_id != foreground_app_id_) {
         return std::unexpected("Message dialog owner is not the foreground app");
     }
 
