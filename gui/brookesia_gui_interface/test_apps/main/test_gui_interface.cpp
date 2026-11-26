@@ -1563,7 +1563,7 @@ BROOKESIA_TEST_CASE(
     // by unknown key yields no declaration.
     const auto unknown = runtime.list_bindings(document_id.value());
     for (const auto &decl : unknown) {
-        TEST_ASSERT_NOT_EQUAL("__no_such_subject__", decl.key.c_str());
+        TEST_ASSERT_NOT_EQUAL_STRING("__no_such_subject__", decl.key.c_str());
     }
     TEST_ASSERT_TRUE(runtime.unload(document_id.value()));
 }
