@@ -118,7 +118,11 @@ public:
         entry->visible = true;
         active_id_ = std::string(id);
         active_by_owner_[entry->descriptor.owner] = std::string(id);
-        last_active_by_owner_[entry->descriptor.owner] = std::string(id);
+        /* Overlay and system layers must not replace the main page that
+         * show_group restores. Only a primary screen updates that history. */
+        if (entry->descriptor.layer == ScreenLayer::AppDefault) {
+            last_active_by_owner_[entry->descriptor.owner] = std::string(id);
+        }
         return true;
     }
 
@@ -185,13 +189,17 @@ public:
                 ++it;
             }
         }
+        /* Snapshot before the overlay shows. show() no longer records overlays
+         * as the last main page, and reading first keeps that independent of
+         * map order if a future caller does. */
+        const std::string restore(last_active(owner));
         for (auto &pair : entries_) {
             if (pair.second.descriptor.owner == owner &&
                     pair.second.descriptor.layer != ScreenLayer::AppDefault) {
                 (void)show(pair.first);
             }
         }
-        auto last = last_active(owner);
+        auto last = restore;
         if (!last.empty()) {
             Entry *entry = find(last);
             if (entry != nullptr && entry->descriptor.layer == ScreenLayer::AppDefault) {

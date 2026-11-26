@@ -6,7 +6,7 @@ issues: https://github.com/espressif/esp-brookesia/issues
 dependencies:
   # Shared LVGL-agnostic screen registry used by the A/B control plane.
   espressif/brookesia_lib_utils:
-    version: "0.8.*"
+    version: ">=0.8.5"
     override_path: ../../utils/brookesia_lib_utils
     require: public
   # Keep the registry on 9.5.x, matching brookesia_gui_lvgl.

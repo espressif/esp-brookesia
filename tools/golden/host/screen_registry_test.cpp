@@ -192,6 +192,41 @@ int main()
     registry.destroy_group("app2");
     check(d_destroyed == 1, "destroy_group destroys owned screens");
 
+    ScreenRegistry resume;
+    int page_a_shown = 0;
+    int page_b_shown = 0;
+    int overlay_shown = 0;
+    ScreenDescriptor page_a;
+    page_a.id = "page_a";
+    page_a.owner = "files";
+    page_a.show = [&]() {
+        page_a_shown++;
+    };
+    ScreenDescriptor page_b;
+    page_b.id = "page_b";
+    page_b.owner = "files";
+    page_b.show = [&]() {
+        page_b_shown++;
+    };
+    ScreenDescriptor page_top;
+    page_top.id = "page_top";
+    page_top.owner = "files";
+    page_top.layer = ScreenLayer::AppTop;
+    page_top.show = [&]() {
+        overlay_shown++;
+    };
+    resume.register_screen(page_a);
+    resume.register_screen(page_b);
+    resume.register_screen(page_top);
+    check(resume.show("page_b"), "select second main page");
+    resume.hide_group("files");
+    resume.show_group("files");
+    check(resume.is_visible("page_b"), "show_group restores the last main page");
+    check(!resume.is_visible("page_a"), "show_group does not fall back to the first main page");
+    check(resume.is_visible("page_top"), "show_group restores the owner overlay");
+    check(resume.last_active("files") == "page_b", "overlay show does not replace main history");
+    check(overlay_shown == 1 && page_b_shown >= 2, "overlay and last main were both shown");
+
     std::printf(g_failures == 0 ? "ALL PASS\n" : "%d FAILURES\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }
