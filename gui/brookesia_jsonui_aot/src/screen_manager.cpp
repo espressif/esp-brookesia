@@ -192,13 +192,10 @@ bool ScreenManager::unregister_screen(std::string_view id)
         }
     }
     transitions_.erase(
-        std::remove_if(
-            transitions_.begin(), transitions_.end(),
-            [&](const FlowTransition & transition) {
-                return transition.to == id;
-            }
-        ),
-        transitions_.end()
+    std::remove_if(transitions_.begin(), transitions_.end(), [&](const FlowTransition & transition) {
+        return transition.to == id;
+    }),
+    transitions_.end()
     );
     if (active_id_ == id) {
         active_id_.clear();
