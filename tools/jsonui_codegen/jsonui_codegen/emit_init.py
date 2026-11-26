@@ -216,8 +216,14 @@ def render_init(doc_name: str, ir: dict[str, Any], subject_types: dict[str, str]
     bindings = action_bindings(ir)
     if bindings:
         lines.append("    /* Screen flow actions */")
-        for action, target in bindings:
-            lines.append(f"    jsonui_screen_bind_action({c_string(action)}, {c_string(target)});")
+        for source, action, target in bindings:
+            if source:
+                lines.append(
+                    "    jsonui_screen_bind_transition("
+                    f"{c_string(source)}, {c_string(action)}, {c_string(target)});"
+                )
+            else:
+                lines.append(f"    jsonui_screen_bind_action({c_string(action)}, {c_string(target)});")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -299,7 +305,11 @@ def render_facade(doc_name: str, ir: dict[str, Any]) -> tuple[str, str]:
     coexist in one firmware; the generic names stay available as a per-header
     macro alias for the existing single-document consumers.
     """
-    first_screen = str(ir.get("screens", [{}])[0].get("id", "screen"))
+    screens = ir.get("screens") or [{}]
+    first_screen = str(screens[0].get("id", "screen"))
+    flows = ir.get("flows") or []
+    if len(flows) == 1 and flows[0].get("initial"):
+        first_screen = str(flows[0]["initial"])
     init_symbol = f"{doc_name}_app_facade_init"
     screen_symbol = f"{doc_name}_app_facade_screen"
     header = "\n".join(

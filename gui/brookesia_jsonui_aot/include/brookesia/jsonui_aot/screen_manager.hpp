@@ -9,6 +9,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #if __has_include("lvgl/lvgl.h")
 #   include "lvgl/lvgl.h"
@@ -75,10 +76,9 @@ public:
     bool unregister_screen(std::string_view id);
     void set_owner(std::string owner);
     void bind_action(std::string action, std::string screen_id);
-    bool navigate(std::string_view action)
-    {
-        return platform_registry_ ? platform_registry_->navigate(action) : navigate_local(action);
-    }
+    void bind_transition(std::string from, std::string action, std::string screen_id);
+    bool navigate(std::string_view action);
+    void destroy_owner(std::string_view owner);
 
     lv_obj_t *ensure_created(std::string_view id, lv_obj_t *parent);
     bool show(std::string_view id)
@@ -126,7 +126,7 @@ private:
         lv_timer_t *stage_timer = nullptr;
     };
 
-    bool navigate_local(std::string_view action);
+    std::string resolve_action(std::string_view action) const;
     bool show_local(std::string_view id);
     bool hide_local(std::string_view id);
     bool destroy_local(std::string_view id);
@@ -138,8 +138,15 @@ private:
     Entry *find(std::string_view id);
     void hide_entry(Entry &entry);
 
+    struct FlowTransition {
+        std::string from;
+        std::string action;
+        std::string to;
+    };
+
     std::map<std::string, Entry> entries_;
     std::map<std::string, std::string> actions_;
+    std::vector<FlowTransition> transitions_;
     std::string active_id_;
     std::string default_owner_;
     lv_obj_t *default_parent_ = nullptr;

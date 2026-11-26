@@ -191,6 +191,15 @@ bool ScreenManager::unregister_screen(std::string_view id)
             ++action;
         }
     }
+    transitions_.erase(
+        std::remove_if(
+            transitions_.begin(), transitions_.end(),
+            [&](const FlowTransition & transition) {
+                return transition.to == id;
+            }
+        ),
+        transitions_.end()
+    );
     if (active_id_ == id) {
         active_id_.clear();
     }
@@ -200,29 +209,75 @@ bool ScreenManager::unregister_screen(std::string_view id)
     return true;
 }
 
+void ScreenManager::bind_transition(std::string from, std::string action, std::string screen_id)
+{
+    if (action.empty() || screen_id.empty()) {
+        return;
+    }
+    for (auto &transition : transitions_) {
+        if (transition.from == from && transition.action == action) {
+            transition.to = std::move(screen_id);
+            return;
+        }
+    }
+    transitions_.push_back(FlowTransition{std::move(from), std::move(action), std::move(screen_id)});
+}
+
 void ScreenManager::bind_action(std::string action, std::string screen_id)
 {
     if (action.empty() || screen_id.empty()) {
         return;
     }
     actions_[action] = screen_id;
+    bind_transition("", action, screen_id);
     if (platform_registry_ != nullptr) {
         platform_registry_->bind_action(std::move(action), std::move(screen_id));
     }
 }
 
-bool ScreenManager::navigate_local(std::string_view action)
+std::string ScreenManager::resolve_action(std::string_view action) const
+{
+    const std::string current(active());
+    const FlowTransition *wildcard = nullptr;
+    for (const auto &transition : transitions_) {
+        if (transition.action != action) {
+            continue;
+        }
+        if (!transition.from.empty() && transition.from == current) {
+            return transition.to;
+        }
+        if (transition.from.empty()) {
+            wildcard = &transition;
+        }
+    }
+    if (wildcard != nullptr) {
+        return wildcard->to;
+    }
+    auto it = actions_.find(std::string(action));
+    return it == actions_.end() ? std::string() : it->second;
+}
+
+bool ScreenManager::navigate(std::string_view action)
 {
     uint32_t start = 0;
     jsonui_perf_begin(&start);
-    auto it = actions_.find(std::string(action));
-    if (it == actions_.end()) {
-        jsonui_perf_end(&start, &perf_.flow_cost_ms);
-        return false;
-    }
-    const bool result = show_local(it->second);
+    const std::string target = resolve_action(action);
+    const bool result = !target.empty() && show(target);
     jsonui_perf_end(&start, &perf_.flow_cost_ms);
     return result;
+}
+
+void ScreenManager::destroy_owner(std::string_view owner)
+{
+    std::vector<std::string> ids;
+    for (const auto &pair : entries_) {
+        if (pair.second.descriptor.owner == owner) {
+            ids.push_back(pair.first);
+        }
+    }
+    for (const auto &id : ids) {
+        (void)destroy(id);
+    }
 }
 
 ScreenManager::Entry *ScreenManager::find(std::string_view id)
@@ -571,6 +626,16 @@ extern "C" {
             return;
         }
         esp_brookesia::jsonui_aot::screen_manager().bind_action(action, screen_id);
+    }
+
+    void jsonui_screen_bind_transition(const char *from, const char *action, const char *screen_id)
+    {
+        if (action == nullptr || screen_id == nullptr) {
+            return;
+        }
+        esp_brookesia::jsonui_aot::screen_manager().bind_transition(
+            from != nullptr ? from : "", action, screen_id
+        );
     }
 
     bool jsonui_screen_navigate(const char *action)

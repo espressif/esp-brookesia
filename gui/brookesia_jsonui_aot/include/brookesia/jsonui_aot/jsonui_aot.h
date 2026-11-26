@@ -320,6 +320,7 @@ typedef struct jsonui_screen_desc {
 
 void jsonui_screens_register(const jsonui_screen_desc_t *descriptors, size_t count);
 void jsonui_screen_bind_action(const char *action, const char *screen_id);
+void jsonui_screen_bind_transition(const char *from, const char *action, const char *screen_id);
 bool jsonui_screen_navigate(const char *action);
 bool jsonui_screen_show(const char *screen_id);
 bool jsonui_screen_hide(const char *screen_id);
