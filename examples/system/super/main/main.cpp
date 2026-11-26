@@ -562,12 +562,17 @@ void run_app_store_freeze_test(system::super::System &system)
 
     int32_t refresh_x = 0;
     int32_t refresh_y = 0;
-    const bool refresh_found = button_center("Refresh", refresh_x, refresh_y);
-    log_freeze_check("refresh_button_found", refresh_found);
-    if (refresh_found) {
-        inject_tap(display_service, output_name, refresh_x, refresh_y);
-        BROOKESIA_LOGI("app_store freeze test: tapped Refresh at(%1%,%2%)", refresh_x, refresh_y);
+    bool refresh_found = button_center("Refresh", refresh_x, refresh_y);
+    if (!refresh_found) {
+        refresh_found = button_center("刷新", refresh_x, refresh_y);
     }
+    log_freeze_check("refresh_button_found", refresh_found);
+    if (!refresh_found) {
+        BROOKESIA_LOGI("app_store freeze test: RESULT=FAIL");
+        return;
+    }
+    inject_tap(display_service, output_name, refresh_x, refresh_y);
+    BROOKESIA_LOGI("app_store freeze test: tapped Refresh at(%1%,%2%)", refresh_x, refresh_y);
     boost::this_thread::sleep_for(boost::chrono::seconds(4));
     BROOKESIA_LOGI("app_store freeze test: post-refresh wait done");
 
