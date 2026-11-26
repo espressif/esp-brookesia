@@ -71,10 +71,12 @@ void apply_common_press_lock(Record &record, const CommonProps &props)
 
 void apply_common_click_area(Record &record, const CommonProps &props)
 {
-    // Only override when requested so widget-provided click pads (slider, arc) survive.
-    if (props.click_area > 0) {
-        lv_obj_set_ext_click_area(record.object, props.click_area);
+    /* An omitted clickArea keeps the widget default. An explicit 0 restores
+     * that default after a positive binding. */
+    if (!props.click_area_set) {
+        return;
     }
+    lv_obj_set_ext_click_area(record.object, props.click_area > 0 ? props.click_area : 0);
 }
 
 void apply_common_hidden(Record &record, const CommonProps &props)

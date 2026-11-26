@@ -1005,6 +1005,9 @@ std::expected<SparseNode, std::string> parse_view_node(
             return std::unexpected("Field 'commonProps.clickArea' must be >= 0");
         }
         node.common_props.click_area = *click_area;
+        if (find_child_value(common_props_object, "clickArea") != nullptr) {
+            node.common_props.click_area_set = true;
+        }
 
         auto angle = parse_int_field(common_props_object, "angle", node.common_props.angle);
         if (!angle) {

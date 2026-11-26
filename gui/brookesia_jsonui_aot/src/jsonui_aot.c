@@ -725,9 +725,71 @@ static void range_snap_handler(lv_event_t *event)
     }
 }
 
+static void range_snap_delete_handler(lv_event_t *event);
+
+typedef struct jsonui_range_snap_node {
+    lv_obj_t *obj;
+    jsonui_range_snap_ctx_t *ctx;
+    struct jsonui_range_snap_node *next;
+} jsonui_range_snap_node_t;
+
+static jsonui_range_snap_node_t *s_range_snaps;
+
+static jsonui_range_snap_ctx_t *range_snap_find(lv_obj_t *obj)
+{
+    for (jsonui_range_snap_node_t *node = s_range_snaps; node != NULL; node = node->next) {
+        if (node->obj == obj) {
+            return node->ctx;
+        }
+    }
+    return NULL;
+}
+
+static jsonui_range_snap_ctx_t *range_snap_attach(lv_obj_t *obj, int32_t min, int32_t max, int32_t step)
+{
+    jsonui_range_snap_ctx_t *existing = range_snap_find(obj);
+    if (existing != NULL) {
+        existing->min = min;
+        existing->max = max;
+        if (step > 1) {
+            existing->step = step;
+        }
+        return existing;
+    }
+    jsonui_range_snap_ctx_t *ctx = (jsonui_range_snap_ctx_t *)lv_malloc(sizeof(*ctx));
+    jsonui_range_snap_node_t *node = (jsonui_range_snap_node_t *)lv_malloc(sizeof(*node));
+    if (ctx == NULL || node == NULL) {
+        lv_free(ctx);
+        lv_free(node);
+        return NULL;
+    }
+    ctx->min = min;
+    ctx->max = max;
+    ctx->step = step < 1 ? 1 : step;
+    node->obj = obj;
+    node->ctx = ctx;
+    node->next = s_range_snaps;
+    s_range_snaps = node;
+    lv_obj_add_event_cb(obj, range_snap_handler, LV_EVENT_VALUE_CHANGED, ctx);
+    lv_obj_add_event_cb(obj, range_snap_delete_handler, LV_EVENT_DELETE, ctx);
+    return ctx;
+}
+
 static void range_snap_delete_handler(lv_event_t *event)
 {
-    lv_free(lv_event_get_user_data(event));
+    jsonui_range_snap_ctx_t *ctx = (jsonui_range_snap_ctx_t *)lv_event_get_user_data(event);
+    lv_obj_t *obj = lv_event_get_target(event);
+    jsonui_range_snap_node_t **link = &s_range_snaps;
+    while (*link != NULL) {
+        if ((*link)->ctx == ctx || (*link)->obj == obj) {
+            jsonui_range_snap_node_t *doomed = *link;
+            *link = doomed->next;
+            lv_free(doomed);
+            break;
+        }
+        link = &(*link)->next;
+    }
+    lv_free(ctx);
 }
 
 void jsonui_range_snap_register(lv_obj_t *obj, int32_t min, int32_t max, int32_t step)
@@ -735,15 +797,7 @@ void jsonui_range_snap_register(lv_obj_t *obj, int32_t min, int32_t max, int32_t
     if (obj == NULL || step <= 1) {
         return;
     }
-    jsonui_range_snap_ctx_t *ctx = (jsonui_range_snap_ctx_t *)lv_malloc(sizeof(*ctx));
-    if (ctx == NULL) {
-        return;
-    }
-    ctx->min = min;
-    ctx->max = max;
-    ctx->step = step;
-    lv_obj_add_event_cb(obj, range_snap_handler, LV_EVENT_VALUE_CHANGED, ctx);
-    lv_obj_add_event_cb(obj, range_snap_delete_handler, LV_EVENT_DELETE, ctx);
+    (void)range_snap_attach(obj, min, max, step);
 }
 
 static void step_observer(lv_observer_t *observer, lv_subject_t *subject)
@@ -829,11 +883,9 @@ static void click_area_observer(lv_observer_t *observer, lv_subject_t *subject)
         return;
     }
     const int32_t area = lv_subject_get_int(subject);
-    /* Only override when positive so widget-provided click pads survive,
-     * matching the runtime backend (apply_common_click_area). */
-    if (area > 0) {
-        lv_obj_set_ext_click_area(obj, area);
-    }
+    /* 0 restores the component default after a positive extension. Widgets
+     * that never bind clickArea are not touched by this observer. */
+    lv_obj_set_ext_click_area(obj, area > 0 ? area : 0);
 }
 
 static int32_t current_range_value(lv_obj_t *obj)
@@ -992,9 +1044,7 @@ void jsonui_bind_click_area(lv_obj_t *obj, const char *key)
     }
     if (entry->has_value) {
         const int32_t area = lv_subject_get_int(&entry->subject);
-        if (area > 0) {
-            lv_obj_set_ext_click_area(obj, area);
-        }
+        lv_obj_set_ext_click_area(obj, area > 0 ? area : 0);
     } else {
         lv_subject_set_int(&entry->subject, 0);
     }
@@ -1024,22 +1074,22 @@ void jsonui_bind_step(lv_obj_t *obj, const char *key)
     if (entry == NULL) {
         return;
     }
-    jsonui_range_snap_ctx_t *ctx = (jsonui_range_snap_ctx_t *)lv_malloc(sizeof(*ctx));
+    /* Reuse the static snap context so one VALUE_CHANGED callback remains.
+     * A subject that has not been written keeps that static step. */
+    jsonui_range_snap_ctx_t *ctx = range_snap_find(obj);
     if (ctx == NULL) {
-        return;
+        int32_t step = 1;
+        if (entry->has_value) {
+            step = lv_subject_get_int(&entry->subject);
+        }
+        ctx = range_snap_attach(obj, min, max, step < 1 ? 1 : step);
+        if (ctx == NULL) {
+            return;
+        }
+    } else if (entry->has_value) {
+        const int32_t step = lv_subject_get_int(&entry->subject);
+        ctx->step = step < 1 ? 1 : step;
     }
-    ctx->min = min;
-    ctx->max = max;
-    int32_t step;
-    if (entry->has_value) {
-        step = lv_subject_get_int(&entry->subject);
-    } else {
-        step = 1;
-        lv_subject_set_int(&entry->subject, 1);
-    }
-    ctx->step = step < 1 ? 1 : step;
-    lv_obj_add_event_cb(obj, range_snap_handler, LV_EVENT_VALUE_CHANGED, ctx);
-    lv_obj_add_event_cb(obj, range_snap_delete_handler, LV_EVENT_DELETE, ctx);
     lv_subject_add_observer_obj(&entry->subject, step_observer, obj, ctx);
 }
 

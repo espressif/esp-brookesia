@@ -5,6 +5,8 @@
  */
 #include "brookesia/jsonui_aot/jsonui_aot.h"
 
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,9 +25,12 @@ typedef struct jsonui_frame_view_state {
     int32_t height;
     int32_t stride;
     bool has_frame;
+    atomic_int inflight;
+    atomic_bool closing;
 } jsonui_frame_view_state_t;
 
 static jsonui_frame_sink_t s_sink;
+static pthread_mutex_t s_frame_life = PTHREAD_MUTEX_INITIALIZER;
 static bool s_has_sink;
 static jsonui_frame_gate_fn_t s_gate_lock;
 static jsonui_frame_gate_fn_t s_gate_unlock;
@@ -65,14 +70,56 @@ static jsonui_frame_view_state_t *frame_view_state(lv_obj_t *obj)
     return (jsonui_frame_view_state_t *)lv_obj_get_user_data(obj);
 }
 
+static void frame_view_free(jsonui_frame_view_state_t *state)
+{
+    if (state->shadow != NULL) {
+        lv_free(state->shadow);
+    }
+    if (state->output_name != NULL) {
+        lv_free(state->output_name);
+    }
+    lv_free(state);
+}
+
+/* Returns false when the view is going away. The caller must not touch state. */
+static bool frame_view_enter(jsonui_frame_view_state_t *state)
+{
+    pthread_mutex_lock(&s_frame_life);
+    if (atomic_load(&state->closing)) {
+        pthread_mutex_unlock(&s_frame_life);
+        return false;
+    }
+    atomic_fetch_add(&state->inflight, 1);
+    pthread_mutex_unlock(&s_frame_life);
+    return true;
+}
+
+static void frame_view_leave(jsonui_frame_view_state_t *state)
+{
+    pthread_mutex_lock(&s_frame_life);
+    const int left = atomic_fetch_sub(&state->inflight, 1) - 1;
+    const bool retire = left == 0 && atomic_load(&state->closing);
+    if (retire) {
+        atomic_store(&state->inflight, -1);
+    }
+    pthread_mutex_unlock(&s_frame_life);
+    if (retire) {
+        frame_view_free(state);
+    }
+}
+
 static void frame_view_update(jsonui_frame_view_state_t *state, const jsonui_frame_buffer_t *frame)
 {
     if (state == NULL || frame == NULL || frame->data == NULL || state->obj == NULL) {
         return;
     }
+    if (!frame_view_enter(state)) {
+        return;
+    }
     const size_t bytes_per_pixel = frame_bytes_per_pixel(frame->format);
     if (bytes_per_pixel == 0 || frame->width <= 0 || frame->height <= 0 ||
             frame->stride_bytes < frame->width * (int32_t)bytes_per_pixel) {
+        frame_view_leave(state);
         return;
     }
 
@@ -82,11 +129,19 @@ static void frame_view_update(jsonui_frame_view_state_t *state, const jsonui_fra
                  frame->y + frame->dirty_height <= frame->height;
     const size_t shadow_size = (size_t)frame->stride_bytes * (size_t)frame->height;
     if (shadow_size > UINT32_MAX) {
+        frame_view_leave(state);
         return;
     }
 
     if (s_has_gate) {
         s_gate_lock();
+    }
+    if (atomic_load(&state->closing) || !lv_obj_is_valid(state->obj)) {
+        if (s_has_gate) {
+            s_gate_unlock();
+        }
+        frame_view_leave(state);
+        return;
     }
 
     if (state->shadow_size != shadow_size) {
@@ -95,6 +150,7 @@ static void frame_view_update(jsonui_frame_view_state_t *state, const jsonui_fra
             if (s_has_gate) {
                 s_gate_unlock();
             }
+            frame_view_leave(state);
             return;
         }
         state->shadow = shadow;
@@ -145,6 +201,7 @@ static void frame_view_update(jsonui_frame_view_state_t *state, const jsonui_fra
     if (s_has_gate) {
         s_gate_unlock();
     }
+    frame_view_leave(state);
 }
 
 static void frame_view_on_frame(void *ctx, const jsonui_frame_buffer_t *frame)
@@ -202,6 +259,16 @@ static void frame_view_delete(lv_event_t *event)
     if (state == NULL) {
         return;
     }
+    /* Mark the view closed before unsubscribe. A sink must not wait for the
+     * in-flight callback while the GUI lock (the frame gate) is held; the
+     * callback observes `closing` and releases the state itself. */
+    pthread_mutex_lock(&s_frame_life);
+    atomic_store(&state->closing, true);
+    bool retire = atomic_load(&state->inflight) == 0;
+    if (retire) {
+        atomic_store(&state->inflight, -1);
+    }
+    pthread_mutex_unlock(&s_frame_life);
     if (state->registered && s_has_sink) {
         if (s_sink.unsubscribe != NULL) {
             s_sink.unsubscribe(s_sink.ctx, state->subscription);
@@ -210,13 +277,17 @@ static void frame_view_delete(lv_event_t *event)
             s_sink.unregister_output(s_sink.ctx, state->output_name);
         }
     }
-    if (state->shadow != NULL) {
-        lv_free(state->shadow);
+    if (!retire) {
+        pthread_mutex_lock(&s_frame_life);
+        if (atomic_load(&state->inflight) == 0) {
+            retire = true;
+            atomic_store(&state->inflight, -1);
+        }
+        pthread_mutex_unlock(&s_frame_life);
     }
-    if (state->output_name != NULL) {
-        lv_free(state->output_name);
+    if (retire) {
+        frame_view_free(state);
     }
-    lv_free(state);
 }
 
 void jsonui_frame_view_set_sink(const jsonui_frame_sink_t *sink)
@@ -252,6 +323,8 @@ void jsonui_frame_view_apply(
         return;
     }
     memset(state, 0, sizeof(*state));
+    atomic_init(&state->inflight, 0);
+    atomic_init(&state->closing, false);
     state->obj = obj;
     state->auto_register = auto_register;
     state->format = format;
