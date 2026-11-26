@@ -259,6 +259,30 @@ class UnsupportedFeatureTest(unittest.TestCase):
         self.assertEqual(image_sets[0]["images"][0]["id"], "figma_" +
                          __import__("hashlib").sha1(b"abc123").hexdigest()[:8])
         self.assertEqual(result.report["images"][0]["image_ref"], "abc123")
+        images = [
+            child for child in result.document["assets"][-1].get("children", [])
+            if child.get("type") == "image"
+        ]
+        self.assertEqual(images[0]["imageProps"]["src"], image_sets[0]["images"][0]["id"])
+
+    def test_canvas_wrapped_file_selects_first_visible_frame(self):
+        hidden = _frame("Hidden", 0, 0, 10, 10)
+        hidden["visible"] = False
+        visible = _frame("Visible", 0, 0, 320, 480)
+        document = {
+            "document": {
+                "type": "DOCUMENT",
+                "children": [
+                    {
+                        "type": "CANVAS",
+                        "children": [hidden, visible],
+                    }
+                ],
+            }
+        }
+        result = convert_document(document)
+        screens = [asset for asset in result.document["assets"] if asset.get("type") == "viewScreen"]
+        self.assertEqual(screens[0]["id"], "Visible")
 
 
 class ComponentBridgeTest(unittest.TestCase):

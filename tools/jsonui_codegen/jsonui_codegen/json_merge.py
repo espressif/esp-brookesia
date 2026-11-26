@@ -45,10 +45,17 @@ def walk_views(node: dict, out: dict, path: str = "") -> None:
 
 
 def flatten(assets: list) -> tuple[dict, list]:
-    """Split assets into {(type, id): node} and the non-matched remainder."""
+    """Split assets into {(type, id): node} and the non-matched remainder.
+
+    String entries are file references (``templates/base.json``) and stay in
+    the remainder so they can be matched by path.
+    """
     matched: dict = {}
     remainder: list = []
     for asset in assets:
+        if not isinstance(asset, dict):
+            remainder.append(asset)
+            continue
         key = view_key(asset)
         if key:
             matched[key] = asset
@@ -174,7 +181,12 @@ def merge_documents(base: dict, ours: dict, theirs: dict) -> tuple[dict, dict]:
     def index_rest(items: list) -> dict:
         indexed = {}
         for index, asset in enumerate(items):
-            name = asset.get("id") or f"#{index}"
+            if isinstance(asset, str):
+                name = asset
+            elif isinstance(asset, dict):
+                name = asset.get("id") or f"#{index}"
+            else:
+                name = f"#{index}"
             indexed[name] = asset
         return indexed
 

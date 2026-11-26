@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -428,9 +429,24 @@ int main(int argc, char **argv)
     source["dependencies"] = dependencies;
     ir["source"] = source;
 
-    boost::json::array images;
+    /* Document images override an external --image-set with the same id.
+     * Both sources have to land in the IR or generated code cannot resolve
+     * imageProps.src that only the external set defines. */
+    std::map<std::string, ImageAsset> image_by_id;
+    if (!options.image_set.empty()) {
+        auto external = esp_brookesia::gui::parse_image_asset_set_file(options.image_set);
+        if (external) {
+            for (const auto &image : *external) {
+                image_by_id.insert_or_assign(image.id, image);
+            }
+        }
+    }
     for (const auto &image : document.images) {
-        images.push_back(describe_to_json(image));
+        image_by_id.insert_or_assign(image.id, image);
+    }
+    boost::json::array images;
+    for (const auto &entry : image_by_id) {
+        images.push_back(describe_to_json(entry.second));
     }
     ir["images"] = images;
 

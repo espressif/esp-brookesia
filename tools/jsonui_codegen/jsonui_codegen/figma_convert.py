@@ -346,7 +346,7 @@ def _convert_visible_node(
         if image_ref:
             image_id = ctx.image_id(image_ref)
             view["type"] = "image"
-            view["resolved_image"] = {"image_id": image_id}
+            view["imageProps"] = {"src": image_id}
             width = float(box.get("width", 0))
             height = float(box.get("height", 0))
             ctx.images.append(
@@ -485,11 +485,16 @@ def convert_document(
         if not roots:
             raise ValueError(f"node {node_id} not found in the Figma file")
     else:
-        roots = [
-            child
-            for child in document.get("children", [])
-            if child.get("type") == "FRAME" and child.get("visible") is not False
-        ]
+        roots = []
+        for child in document.get("children", []):
+            if child.get("visible") is False:
+                continue
+            if child.get("type") == "FRAME":
+                roots.append(child)
+            elif child.get("type") == "CANVAS":
+                for page_child in child.get("children") or []:
+                    if page_child.get("type") == "FRAME" and page_child.get("visible") is not False:
+                        roots.append(page_child)
         if not roots:
             raise ValueError("no top-level FRAME in the Figma file to import")
     root = roots[0]

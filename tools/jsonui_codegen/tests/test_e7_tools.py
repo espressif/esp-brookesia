@@ -159,5 +159,20 @@ class ThreeWayMergeTest(unittest.TestCase):
         self.assertEqual(texts, ["Ours"])
 
 
+    def test_string_asset_references_survive_merge(self):
+        screen = {"type": "viewScreen", "id": "home", "children": []}
+        base = {"version": "0.1.1", "assets": ["templates/base.json", screen]}
+        ours = {"version": "0.1.1", "assets": ["templates/base.json", screen]}
+        theirs = {
+            "version": "0.1.1",
+            "assets": ["templates/base.json", "templates/extra.json", screen],
+        }
+        merged, report = merge_documents(base, ours, theirs)
+        paths = [asset for asset in merged["assets"] if isinstance(asset, str)]
+        self.assertIn("templates/base.json", paths)
+        self.assertIn("templates/extra.json", paths)
+        self.assertTrue(report["clean"])
+
+
 if __name__ == "__main__":
     unittest.main()

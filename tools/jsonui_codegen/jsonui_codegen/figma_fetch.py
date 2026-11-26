@@ -4,7 +4,7 @@
 
 Only the read endpoints the converter needs are implemented:
 ``GET /v1/files/:key``, ``GET /v1/files/:key/nodes`` and
-``GET /v1/images/:key``. Authentication uses a personal access token
+``GET /v1/files/:key/images``. Authentication uses a personal access token
 (``X-Figma-Token``); rate limits (HTTP 429) are retried with backoff.
 """
 
@@ -93,14 +93,24 @@ class FigmaClient:
     def get_file_nodes(self, file_key: str, node_ids: list[str]) -> dict[str, Any]:
         return self._get(f"/v1/files/{file_key}/nodes", {"ids": ",".join(node_ids)})
 
+    def get_image_fills(self, file_key: str) -> dict[str, str]:
+        """Resolve image-fill ``imageRef`` values via ``GET /v1/files/:key/images``.
+
+        The render endpoint ``/v1/images/:key`` takes node ids, not image refs.
+        """
+        result = self._get(f"/v1/files/{file_key}/images")
+        meta = result.get("meta") or {}
+        images = meta.get("images")
+        if images is None:
+            images = result.get("images") or {}
+        return images
+
     def get_images(self, file_key: str, image_refs: list[str]) -> dict[str, str]:
         """Resolve ``imageRef`` values to (temporary) download URLs."""
         if not image_refs:
             return {}
-        result = self._get(
-            f"/v1/images/{file_key}", {"ids": ",".join(image_refs), "format": "png"}
-        )
-        return result.get("images") or {}
+        fills = self.get_image_fills(file_key)
+        return {ref: fills[ref] for ref in image_refs if ref in fills}
 
     def download_binary(self, url: str) -> bytes:
         request = urllib.request.Request(url)

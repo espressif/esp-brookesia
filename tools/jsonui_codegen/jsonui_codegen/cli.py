@@ -272,13 +272,20 @@ def cmd_import_figma(args: argparse.Namespace) -> int:
     )
 
     image_refs = [image["image_ref"] for image in result.images]
-    urls = client.get_images(ref.file_key, image_refs) if image_refs else {}
+    urls = client.get_image_fills(ref.file_key) if image_refs else {}
+    missing = []
     for image in result.images:
         url = urls.get(image["image_ref"])
         if not url:
-            print(f"warning: no download URL for image {image['id']}", file=sys.stderr)
+            missing.append(image["id"])
             continue
         (out / f"{image['id']}.png").write_bytes(client.download_binary(url))
+    if missing:
+        print(
+            "error: Figma image fill has no download URL for " + ", ".join(missing),
+            file=sys.stderr,
+        )
+        return 1
 
     issues = [item for item in result.report["issues"] if item["level"] == "error"]
     print(

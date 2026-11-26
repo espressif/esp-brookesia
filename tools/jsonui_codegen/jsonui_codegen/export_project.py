@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .errors import CodegenError
@@ -324,8 +325,10 @@ public:
     {
         gui::lvgl::lock_thread();
         app_hooks_init();
+        jsonui_aot::screen_manager().set_owner("{app_id}");
         jsonui_app_facade_init("/littlefs");
         const char *screen = jsonui_app_facade_screen();
+        resumed_screen_ = screen;
         const bool shown = jsonui_aot::screen_manager().show(screen);
         lv_obj_t *page = jsonui_aot::screen_manager().object(screen);
         if (shown) {
@@ -347,7 +350,13 @@ public:
     std::expected<void, std::string> on_pause(system::core::AppContext &) override
     {
         gui::lvgl::lock_thread();
-        jsonui_aot::screen_manager().hide(jsonui_app_facade_screen());
+        const std::string active(jsonui_aot::screen_manager().active());
+        if (!active.empty()) {
+            resumed_screen_ = active;
+        }
+        if (!resumed_screen_.empty()) {
+            jsonui_aot::screen_manager().hide(resumed_screen_);
+        }
         gui::lvgl::unlock_thread();
         return {};
     }
@@ -355,7 +364,10 @@ public:
     std::expected<void, std::string> on_resume(system::core::AppContext &) override
     {
         gui::lvgl::lock_thread();
-        const bool shown = jsonui_aot::screen_manager().show(jsonui_app_facade_screen());
+        const std::string screen = resumed_screen_.empty()
+                                    ? std::string(jsonui_app_facade_screen())
+                                    : resumed_screen_;
+        const bool shown = jsonui_aot::screen_manager().show(screen);
         gui::lvgl::unlock_thread();
         return shown ? std::expected<void, std::string>{} :
                std::unexpected("failed to resume generated page");
@@ -365,7 +377,8 @@ public:
     {
         gui::lvgl::lock_thread();
         app_hooks_stop();
-        jsonui_aot::screen_manager().destroy(jsonui_app_facade_screen());
+        jsonui_aot::screen_manager().destroy_owner("{app_id}");
+        resumed_screen_.clear();
         gui::lvgl::unlock_thread();
         return {};
     }
@@ -377,6 +390,8 @@ public:
         BROOKESIA_LOGI("Generated IApp action: %1%", action);
         return {};
     }
+
+    std::string resumed_screen_;
 };
 
 } // namespace
@@ -1733,6 +1748,49 @@ def _dependencies(main_dir: Path, repo: Path) -> str:
     return "\n".join(lines)
 
 
+def _path_inside(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def _stage_export_inputs(
+    doc: Path,
+    out: Path,
+    font_set: Path | None,
+    theme: Path | None,
+    image_set: Path | None,
+) -> tuple[Path, Path | None, Path | None, Path | None]:
+    """Copy inputs that live inside ``out`` before ``--force`` deletes that tree."""
+    scratch: Path | None = None
+
+    def stage(path: Path) -> Path:
+        nonlocal scratch
+        if scratch is None:
+            scratch = Path(tempfile.mkdtemp(prefix="jsonui-export-input-"))
+        relative = path.resolve().relative_to(out.resolve())
+        dest = scratch / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_dir():
+            shutil.copytree(path, dest, dirs_exist_ok=True)
+        else:
+            shutil.copy2(path, dest)
+        return dest
+
+    if _path_inside(doc, out):
+        staged_dir = stage(doc.parent)
+        doc = staged_dir / doc.name
+    if font_set is not None and _path_inside(font_set, out):
+        font_set = stage(font_set)
+    if theme is not None and _path_inside(theme, out):
+        theme = stage(theme)
+    if image_set is not None and _path_inside(image_set, out):
+        image_set = stage(image_set)
+    return doc, font_set, theme, image_set
+
+
 def export_project(
     doc: Path,
     out: Path,
@@ -1759,6 +1817,7 @@ def export_project(
             f"unsupported board {board!r}; supported: {', '.join(sorted(BOARD_PROFILES))}",
         )
     target = profile["target"]
+    doc, font_set, theme, image_set = _stage_export_inputs(doc, out, font_set, theme, image_set)
 
     if out.exists():
         if not force:
