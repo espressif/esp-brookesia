@@ -52,8 +52,14 @@ def main(argv: list[str] | None = None) -> int:
             continue
         command = ["nm", "-C", str(target)] if is_elf else ["nm", "-C", "--undefined-only", str(target)]
         result = subprocess.run(command, check=False, capture_output=True, text=True)
-        matches = [line for line in result.stdout.splitlines() if FORBIDDEN.search(line)]
         label = target.name
+        if result.returncode != 0:
+            failed = True
+            print(f"[FAIL] {label}: nm exited {result.returncode}", file=sys.stderr)
+            if result.stderr.strip():
+                print(result.stderr.strip(), file=sys.stderr)
+            continue
+        matches = [line for line in result.stdout.splitlines() if FORBIDDEN.search(line)]
         if matches:
             failed = True
             print(f"[FAIL] {label}: {len(matches)} forbidden symbol(s)")
