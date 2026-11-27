@@ -128,11 +128,11 @@ void TimeCard::on_state(const EntityState &)
         (static_cast<float>(tm_buf.tm_hour % 12) + static_cast<float>(tm_buf.tm_min) / 60.0f) * 30.0f * kDegToRad;
 
     hour_pts_[0] = {kCenter, kCenter};
-    hour_pts_[1] = {kCenter + kHourLen * std::sin(hour_angle), kCenter - kHourLen * std::cos(hour_angle)};
+    hour_pts_[1] = {kCenter + kHourLen *std::sin(hour_angle), kCenter - kHourLen *std::cos(hour_angle)};
     min_pts_[0] = {kCenter, kCenter};
-    min_pts_[1] = {kCenter + kMinLen * std::sin(min_angle), kCenter - kMinLen * std::cos(min_angle)};
+    min_pts_[1] = {kCenter + kMinLen *std::sin(min_angle), kCenter - kMinLen *std::cos(min_angle)};
     sec_pts_[0] = {kCenter, kCenter};
-    sec_pts_[1] = {kCenter + kSecLen * std::sin(sec_angle), kCenter - kSecLen * std::cos(sec_angle)};
+    sec_pts_[1] = {kCenter + kSecLen *std::sin(sec_angle), kCenter - kSecLen *std::cos(sec_angle)};
 
     /* lv_line keeps the point-array pointer, so the arrays live as members. */
     lv_line_set_points(hour_hand_, hour_pts_, 2);

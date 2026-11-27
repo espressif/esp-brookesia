@@ -14,34 +14,90 @@ namespace {
  * readable ({"icon": "wifi"}) instead of embedding raw FontAwesome UTF-8 bytes. */
 const char *icon_symbol(const std::string &name)
 {
-    if (name == "wifi") return LV_SYMBOL_WIFI;
-    if (name == "bell") return LV_SYMBOL_BELL;
-    if (name == "eye") return LV_SYMBOL_EYE_OPEN;
-    if (name == "home") return LV_SYMBOL_HOME;
-    if (name == "power") return LV_SYMBOL_POWER;
-    if (name == "bolt" || name == "charge") return LV_SYMBOL_CHARGE;
-    if (name == "drop" || name == "water") return LV_SYMBOL_TINT;
-    if (name == "audio") return LV_SYMBOL_AUDIO;
-    if (name == "video") return LV_SYMBOL_VIDEO;
-    if (name == "battery") return LV_SYMBOL_BATTERY_FULL;
-    if (name == "warning") return LV_SYMBOL_WARNING;
-    if (name == "list") return LV_SYMBOL_LIST;
-    if (name == "refresh") return LV_SYMBOL_REFRESH;
-    if (name == "gps") return LV_SYMBOL_GPS;
-    if (name == "file") return LV_SYMBOL_FILE;
-    if (name == "drive") return LV_SYMBOL_DRIVE;
-    if (name == "folder") return LV_SYMBOL_DIRECTORY;
-    if (name == "mail") return LV_SYMBOL_ENVELOPE;
-    if (name == "call") return LV_SYMBOL_CALL;
-    if (name == "edit") return LV_SYMBOL_EDIT;
-    if (name == "trash") return LV_SYMBOL_TRASH;
-    if (name == "bluetooth") return LV_SYMBOL_BLUETOOTH;
-    if (name == "keyboard") return LV_SYMBOL_KEYBOARD;
-    if (name == "usb") return LV_SYMBOL_USB;
-    if (name == "image") return LV_SYMBOL_IMAGE;
-    if (name == "ok") return LV_SYMBOL_OK;
-    if (name == "play") return LV_SYMBOL_PLAY;
-    if (name == "loop") return LV_SYMBOL_LOOP;
+    if (name == "wifi") {
+        return LV_SYMBOL_WIFI;
+    }
+    if (name == "bell") {
+        return LV_SYMBOL_BELL;
+    }
+    if (name == "eye") {
+        return LV_SYMBOL_EYE_OPEN;
+    }
+    if (name == "home") {
+        return LV_SYMBOL_HOME;
+    }
+    if (name == "power") {
+        return LV_SYMBOL_POWER;
+    }
+    if (name == "bolt" || name == "charge") {
+        return LV_SYMBOL_CHARGE;
+    }
+    if (name == "drop" || name == "water") {
+        return LV_SYMBOL_TINT;
+    }
+    if (name == "audio") {
+        return LV_SYMBOL_AUDIO;
+    }
+    if (name == "video") {
+        return LV_SYMBOL_VIDEO;
+    }
+    if (name == "battery") {
+        return LV_SYMBOL_BATTERY_FULL;
+    }
+    if (name == "warning") {
+        return LV_SYMBOL_WARNING;
+    }
+    if (name == "list") {
+        return LV_SYMBOL_LIST;
+    }
+    if (name == "refresh") {
+        return LV_SYMBOL_REFRESH;
+    }
+    if (name == "gps") {
+        return LV_SYMBOL_GPS;
+    }
+    if (name == "file") {
+        return LV_SYMBOL_FILE;
+    }
+    if (name == "drive") {
+        return LV_SYMBOL_DRIVE;
+    }
+    if (name == "folder") {
+        return LV_SYMBOL_DIRECTORY;
+    }
+    if (name == "mail") {
+        return LV_SYMBOL_ENVELOPE;
+    }
+    if (name == "call") {
+        return LV_SYMBOL_CALL;
+    }
+    if (name == "edit") {
+        return LV_SYMBOL_EDIT;
+    }
+    if (name == "trash") {
+        return LV_SYMBOL_TRASH;
+    }
+    if (name == "bluetooth") {
+        return LV_SYMBOL_BLUETOOTH;
+    }
+    if (name == "keyboard") {
+        return LV_SYMBOL_KEYBOARD;
+    }
+    if (name == "usb") {
+        return LV_SYMBOL_USB;
+    }
+    if (name == "image") {
+        return LV_SYMBOL_IMAGE;
+    }
+    if (name == "ok") {
+        return LV_SYMBOL_OK;
+    }
+    if (name == "play") {
+        return LV_SYMBOL_PLAY;
+    }
+    if (name == "loop") {
+        return LV_SYMBOL_LOOP;
+    }
     return LV_SYMBOL_SETTINGS;
 }
 

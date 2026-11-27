@@ -27,16 +27,16 @@ int classify_condition(const std::string &condition)
         return 0;
     }
     if (s.find("rain") != std::string::npos || s.find("drizzle") != std::string::npos ||
-        s.find("shower") != std::string::npos || s.find("storm") != std::string::npos ||
-        s.find("thunder") != std::string::npos) {
+            s.find("shower") != std::string::npos || s.find("storm") != std::string::npos ||
+            s.find("thunder") != std::string::npos) {
         return 2;
     }
     if (s.find("snow") != std::string::npos || s.find("sleet") != std::string::npos ||
-        s.find("blizzard") != std::string::npos) {
+            s.find("blizzard") != std::string::npos) {
         return 3;
     }
     if (s.find("fog") != std::string::npos || s.find("mist") != std::string::npos ||
-        s.find("haze") != std::string::npos || s.find("smoke") != std::string::npos) {
+            s.find("haze") != std::string::npos || s.find("smoke") != std::string::npos) {
         return 4;
     }
     return 1;

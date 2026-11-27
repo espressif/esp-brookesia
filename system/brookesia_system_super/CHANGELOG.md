@@ -1,5 +1,14 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(example): the Super example now integrates `brookesia_app_smart_home`. The
+  app is opt-in via `BROOKESIA_APP_SMART_HOME_ENABLE` (default y) and selects the
+  LVGL chart widget and Montserrat fonts it references. The on-device dashboard
+  test stays behind `BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST`.
+
 ## v0.8.6 - 2026-11-19
 
 ### Enhancements:

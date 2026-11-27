@@ -20,7 +20,7 @@ namespace esp_brookesia::app::smart_home {
 class CardFactory {
 public:
     using Creator = std::unique_ptr<BaseCard> (*)(const CardConfig &, Theme &, CardRegistry &,
-                                                 EntityStateStore &);
+                    EntityStateStore &);
 
     void register_type(std::string_view type, Creator creator);
     std::unique_ptr<BaseCard> create(const CardConfig &cfg, Theme &theme, CardRegistry &registry,

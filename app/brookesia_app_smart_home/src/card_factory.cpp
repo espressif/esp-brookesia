@@ -55,7 +55,7 @@ void CardFactory::register_builtin_cards()
 }
 
 std::unique_ptr<BaseCard> CardFactory::create(const CardConfig &cfg, Theme &theme,
-                                              CardRegistry &registry, EntityStateStore &store) const
+        CardRegistry &registry, EntityStateStore &store) const
 {
     const auto it = creators_.find(cfg.type);
     if (it == creators_.end()) {

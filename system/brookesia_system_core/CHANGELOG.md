@@ -1,5 +1,14 @@
 # ChangeLog
 
+## v0.8.9 - 2026-11-27
+
+### Enhancements:
+
+- feat(gui): expose `AppGuiRuntime::screen_registry()` and the owner-group screen lifecycle (`show_group`, `hide_group`, `destroy_group`, `prewarm_group`).
+- feat(deps): require `brookesia_lib_utils` `>=0.8.5,<0.9`, the release that publishes `ScreenRegistry`.
+
+Registry v0.8.8 does not contain this API. Consumers that call `screen_registry()` must depend on `>=0.8.9,<0.9`.
+
 ## v0.8.8 - 2026-11-19
 
 ### Enhancements:

@@ -13,10 +13,10 @@ dependencies:
     version: "0.8.*"
     override_path: ../../gui/brookesia_gui_lvgl
   espressif/brookesia_system_core:
-    version: "0.8.*"
+    version: ">=0.8.9,<0.9"
     override_path: ../../system/brookesia_system_core
   espressif/brookesia_lib_utils:
-    version: "0.8.*"
+    version: ">=0.8.5,<0.9"
     override_path: ../../utils/brookesia_lib_utils
   espressif/brookesia_service_helper:
     version: "0.8.*"

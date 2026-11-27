@@ -1,18 +1,5 @@
-# Smart Home native dashboard app: fonts + widgets used by the LVGL9 UI.
-# Applied LAST in SDKCONFIG_DEFAULTS so it overrides the cleared font set in
-# sdkconfig.s31.
+# Smart Home on-device test overlay. LVGL chart/font dependencies are selected
+# by BROOKESIA_APP_SMART_HOME_ENABLE, so this fragment only opts into the app
+# and the board test.
 CONFIG_BROOKESIA_APP_SMART_HOME_ENABLE=y
 CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST=y
-CONFIG_LV_FONT_MONTSERRAT_12=y
-CONFIG_LV_FONT_MONTSERRAT_14=y
-CONFIG_LV_FONT_MONTSERRAT_16=y
-CONFIG_LV_FONT_MONTSERRAT_20=y
-CONFIG_LV_FONT_MONTSERRAT_28=y
-CONFIG_LV_USE_FLEX=y
-CONFIG_LV_USE_LABEL=y
-CONFIG_LV_USE_BUTTON=y
-CONFIG_LV_USE_SWITCH=y
-CONFIG_LV_USE_SLIDER=y
-CONFIG_LV_USE_ARC=y
-CONFIG_LV_USE_BAR=y
-CONFIG_LV_USE_CHART=y

@@ -26,13 +26,13 @@ For more information, see the [ESP-Brookesia Programming Guide](https://docs.esp
 
 The app is gated by `CONFIG_BROOKESIA_APP_SMART_HOME_ENABLE` (default `y`). When the component is in the build it registers itself with the System Core app registry and shows up in the super launcher.
 
-To enable it in the System Super example, apply the bundled `sdkconfig.smarthome` fragment **last** so it overrides the board font set:
+Enabling the app selects `LV_USE_CHART` and Montserrat 12/14/16/20/28. The delivery build leaves the on-device test off. Apply `sdkconfig.smarthome` last to opt into `CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST`:
 
 ```bash
-idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s31;sdkconfig.s31;sdkconfig.smarthome" build
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smarthome" build
 ```
 
-`sdkconfig.smarthome` turns on the app plus the Montserrat fonts and LVGL widgets the cards use, and the gated device test `CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST` (default `n`, kept out of the delivery configs). For the ESP32-P4 function EV board, select the board with `idf.py gen-bmgr-config -b esp32_p4x_function_ev` and substitute the P4 defaults (`sdkconfig.defaults.esp32p4`) for the S31 fragments.
+For an ESP32-P4 function EV board at chip revision 3 or newer, select the board with `idf.py gen-bmgr-config -b esp32_p4x_function_ev` and use `sdkconfig.defaults.esp32p4`. Revision v1.3 uses `esp32_p4_function_ev` instead.
 
 ## How to Use
 

@@ -35,14 +35,14 @@ lv_obj_t *BaseCard::create(lv_obj_t *grid, const GridConfig &grid_cfg)
     lv_obj_set_layout(header, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *left = flat_container(header);
     lv_obj_set_size(left, LV_SIZE_CONTENT, LV_PCT(100));
     lv_obj_set_layout(left, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(left, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(left, 8, 0);
 
     icon_ = lv_label_create(left);
@@ -66,7 +66,7 @@ lv_obj_t *BaseCard::create(lv_obj_t *grid, const GridConfig &grid_cfg)
     lv_obj_set_layout(body_, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(body_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(body_, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
 
     build_body(body_);
 

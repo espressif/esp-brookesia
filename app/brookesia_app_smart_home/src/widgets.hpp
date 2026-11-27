@@ -223,9 +223,6 @@ private:
     lv_chart_series_t *series_ = nullptr;
 };
 
-/* Generic JSON-driven card: a configurable icon plus a value/unit reading and an
- * optional on/off tap. Renders any entity without writing new C++ — the
- * secondary-development showcase. */
 /* Dual-form universal card. With no groups[] it renders a single subscribed
  * entity (large value + ON/OFF, whole-card toggle). With groups[] it renders the
  * grouping form: named groups of entity items, each pulling live state
@@ -602,13 +599,13 @@ private:
     std::vector<PersonRow> rows_;
 };
 
-/* Software-clock demo: a self-drawn analog face (ring, cardinal ticks, three
+/* Wall-clock card: a self-drawn analog face (ring, cardinal ticks, three
  * lv_line hands) beside a running HH:MM:SS headline and weekday / date caption.
- * The demo build has no RTC or NTP, so the time is a seeded base epoch (layout
- * "value") advanced by monotonic boot time and refreshed on the periodic feed
- * tick — no per-card timer. A lunar-calendar form needs a backend algorithm and
- * is deferred. lv_line keeps the point-array pointer, so the hand
- * coordinate arrays are stored as members. */
+ * Reads the SNTP-synced system clock (time()/localtime_r), the same source as
+ * the launcher status bar, refreshed on the periodic feed tick — no per-card
+ * timer. A lunar-calendar form needs a backend algorithm and is deferred.
+ * lv_line keeps the point-array pointer, so the hand coordinate arrays are
+ * stored as members. */
 class TimeCard final : public BaseCard {
 public:
     using BaseCard::BaseCard;

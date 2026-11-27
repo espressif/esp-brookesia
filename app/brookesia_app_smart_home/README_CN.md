@@ -26,13 +26,13 @@
 
 应用由 `CONFIG_BROOKESIA_APP_SMART_HOME_ENABLE` 控制（默认 `y`）。组件参与编译时会向 System Core 应用注册表注册自身，并出现在 super launcher 中。
 
-在 System Super 示例中启用时，将随附的 `sdkconfig.smarthome` 片段放在**最后**应用，以覆盖板级字体集：
+启用应用时会选中 `LV_USE_CHART` 以及 Montserrat 12/14/16/20/28。交付构建不打开板端测试。把 `sdkconfig.smarthome` 放在最后，才会打开 `CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST`：
 
 ```bash
-idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s31;sdkconfig.s31;sdkconfig.smarthome" build
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smarthome" build
 ```
 
-`sdkconfig.smarthome` 会开启应用、卡片所需的 Montserrat 字体与 LVGL 控件，以及门控设备测试 `CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST`（默认 `n`，不进入交付配置）。若使用 ESP32-P4 function EV 开发板，先用 `idf.py gen-bmgr-config -b esp32_p4x_function_ev` 选板，并以 P4 默认配置（`sdkconfig.defaults.esp32p4`）替换 S31 片段。
+ESP32-P4 function EV 开发板在芯片 revision 3 及以上时，先执行 `idf.py gen-bmgr-config -b esp32_p4x_function_ev`，并使用 `sdkconfig.defaults.esp32p4`。revision v1.3 改用 `esp32_p4_function_ev`。
 
 ## 如何使用
 
