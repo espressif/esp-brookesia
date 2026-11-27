@@ -4,10 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "brookesia/app_smart_home/app.hpp"
 
 #include "sdkconfig.h"
 #include "lvgl/log.hpp"
@@ -646,6 +649,45 @@ bool home_screen_has_label(const char *text)
     return found;
 }
 
+lv_obj_t *find_tagged(lv_obj_t *obj, uintptr_t tag)
+{
+    if (obj == nullptr) {
+        return nullptr;
+    }
+    if (reinterpret_cast<uintptr_t>(lv_obj_get_user_data(obj)) == tag) {
+        return obj;
+    }
+    const uint32_t count = lv_obj_get_child_count(obj);
+    for (uint32_t index = 0; index < count; ++index) {
+        if (lv_obj_t *found = find_tagged(lv_obj_get_child(obj, index), tag)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/* Card titles live in the grid. Category tabs and the sidebar reuse the same
+ * strings on buttons, so those controls must not satisfy a card assertion. */
+bool home_grid_has_label(const char *text)
+{
+    gui::lvgl::lock_thread();
+    lv_obj_t *grid = find_tagged(lv_screen_active(), app::smart_home::kSmartHomeGridTag);
+    const bool found = grid != nullptr && object_has_label(grid, text);
+    gui::lvgl::unlock_thread();
+    return found;
+}
+
+bool home_header_title_is(const char *text)
+{
+    gui::lvgl::lock_thread();
+    lv_obj_t *title = find_tagged(lv_screen_active(), app::smart_home::kSmartHomeTitleTag);
+    const char *label = title != nullptr && lv_obj_check_type(title, &lv_label_class)
+                        ? lv_label_get_text(title) : nullptr;
+    const bool found = label != nullptr && std::strcmp(label, text) == 0;
+    gui::lvgl::unlock_thread();
+    return found;
+}
+
 /* Poll for a label until it appears or the deadline expires. The first grid
  * build can settle a little later on a larger panel, so a single fixed-delay
  * snapshot is not a reliable render check. */
@@ -687,9 +729,22 @@ void run_smart_home_test(system::super::System &system)
     const bool foreground = active.has_value() && active->app_id == panel->app_id;
 
     const bool brand_label = home_screen_has_label("SMART HOME");
-    const bool room_title = home_screen_has_label("Living Room");
+    const bool room_title = home_header_title_is("Living Room");
     const bool living_card = home_wait_for_label("Living Room Light", 4000);
-    const bool climate_card = home_wait_for_label("Climate", 4000);
+    bool climate_card = false;
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4000);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (home_grid_has_label("Climate")) {
+                climate_card = true;
+                break;
+            }
+            boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+        }
+        if (!climate_card) {
+            climate_card = home_grid_has_label("Climate");
+        }
+    }
 
     /* Switch rooms through the real touch pipeline. The Bedroom nav button is a
      * lv_button labelled "Bedroom"; after the tap the grid rebuilds with the
@@ -719,7 +774,7 @@ void run_smart_home_test(system::super::System &system)
             }
         }
     }
-    const bool bedroom_title = home_screen_has_label("Bedroom");
+    const bool bedroom_title = home_header_title_is("Bedroom");
     const bool living_gone = !home_screen_has_label("Living Room Light");
 
     auto stop = system.stop_app(panel->app_id);
