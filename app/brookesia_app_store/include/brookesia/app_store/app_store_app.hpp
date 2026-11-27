@@ -40,6 +40,10 @@ public:
      */
     ~AppStoreApp() override;
 
+    /* Counts entries into the manual app_store.refresh handler. Startup
+     * network checks do not increment it. */
+    static std::uint32_t manual_refresh_count();
+
     system::core::AppManifest get_manifest() const override;
     system::core::AppGuiDescriptor get_gui_descriptor() const override;
     std::expected<void, std::string> on_start(system::core::AppContext &context) override;

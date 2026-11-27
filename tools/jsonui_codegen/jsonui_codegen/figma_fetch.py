@@ -10,6 +10,7 @@ Only the read endpoints the converter needs are implemented:
 
 from __future__ import annotations
 
+import io
 import time
 import urllib.error
 import urllib.parse
@@ -17,9 +18,76 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from .emit_images import decode_png_bytes
+
 BASE_URL = "https://api.figma.com"
 MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = 5.0
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+class FigmaImageError(ValueError):
+    """A downloaded Figma fill cannot be stored as a PNG the codegen accepts."""
+
+
+def _image_kind(payload: bytes) -> str:
+    if payload.startswith(PNG_SIGNATURE):
+        return "png"
+    if payload.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if payload.startswith(b"GIF87a") or payload.startswith(b"GIF89a"):
+        return "gif"
+    if payload.startswith(b"RIFF") and payload[8:12] == b"WEBP":
+        return "webp"
+    return "an unsupported encoding"
+
+
+def _convert_with_pillow(image_id: str, payload: bytes, kind: str) -> bytes:
+    """Normalize an asset to the 8-bit non-interlaced PNG ``decode_png_bytes`` accepts."""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise FigmaImageError(
+            f"Figma image {image_id} is {kind}; converting it to an 8-bit PNG requires Pillow"
+        ) from exc
+    try:
+        with Image.open(io.BytesIO(payload)) as image:
+            converted = image.convert("RGBA")
+            buffer = io.BytesIO()
+            converted.save(buffer, format="PNG")
+            png = buffer.getvalue()
+    except Exception as exc:
+        raise FigmaImageError(
+            f"Figma image {image_id} is {kind}, which codegen cannot import as PNG"
+        ) from exc
+    try:
+        decode_png_bytes(png, image_id)
+    except ValueError as exc:
+        raise FigmaImageError(
+            f"Figma image {image_id} is {kind}, which codegen cannot import as PNG"
+        ) from exc
+    return png
+
+
+def fill_to_png(image_id: str, payload: bytes) -> bytes:
+    """Return PNG bytes the codegen decoder accepts.
+
+    PNG downloads are kept only when they are 8-bit and non-interlaced. JPEG
+    and other legal PNGs (Adam7, low bit depth) are converted. Anything else
+    is reported with the image id and is not stored as a fake PNG.
+    """
+    if payload.startswith(PNG_SIGNATURE):
+        try:
+            decode_png_bytes(payload, image_id)
+        except ValueError:
+            return _convert_with_pillow(image_id, payload, "a PNG codegen cannot decode")
+        return payload
+    kind = _image_kind(payload)
+    if kind != "jpeg":
+        raise FigmaImageError(
+            f"Figma image {image_id} is {kind}, which codegen cannot import as PNG"
+        )
+    return _convert_with_pillow(image_id, payload, "JPEG")
 
 
 @dataclass

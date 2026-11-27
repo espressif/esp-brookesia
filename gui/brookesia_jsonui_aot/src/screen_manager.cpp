@@ -259,7 +259,14 @@ bool ScreenManager::navigate(std::string_view action)
     uint32_t start = 0;
     jsonui_perf_begin(&start);
     const std::string target = resolve_action(action);
-    const bool result = !target.empty() && show(target);
+    bool result = false;
+    if (!target.empty()) {
+        result = show(target);
+    } else if (platform_registry_ != nullptr) {
+        /* Actions bound on the shared registry (for example shell) are not
+         * copied into the local transition table. */
+        result = platform_registry_->navigate(action);
+    }
     jsonui_perf_end(&start, &perf_.flow_cost_ms);
     return result;
 }

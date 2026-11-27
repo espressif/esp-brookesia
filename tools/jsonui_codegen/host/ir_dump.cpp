@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -42,7 +43,26 @@ struct Options {
     std::string theme;
     std::string font_set;
     std::string image_set;
+    std::string read_root;
+    std::string source_root;
 };
+
+std::string logical_source_path(const std::string &path, const Options &options)
+{
+    if (options.read_root.empty() || options.source_root.empty() || path.empty()) {
+        return path;
+    }
+    const std::filesystem::path read_root =
+        std::filesystem::path(options.read_root).lexically_normal();
+    const std::filesystem::path source_root =
+        std::filesystem::path(options.source_root).lexically_normal();
+    const std::filesystem::path candidate = std::filesystem::path(path).lexically_normal();
+    const std::filesystem::path relative = candidate.lexically_relative(read_root);
+    if (relative.empty() || relative.begin()->string() == "..") {
+        return path;
+    }
+    return (source_root / relative).lexically_normal().string();
+}
 
 Options parse_options(int argc, char **argv)
 {
@@ -66,6 +86,10 @@ Options parse_options(int argc, char **argv)
             next(options.font_set);
         } else if (key == "--image-set") {
             next(options.image_set);
+        } else if (key == "--read-root") {
+            next(options.read_root);
+        } else if (key == "--source-root") {
+            next(options.source_root);
         } else if (key == "--help" || key == "-h") {
             std::cout
                     << "Usage: jsonui_ir_dump --doc <root.json> --out <ir.json> [options]\n"
@@ -419,12 +443,12 @@ int main(int argc, char **argv)
     ir["schema"] = "jsonui-ir/1";
 
     boost::json::object source;
-    source["doc"] = options.doc;
+    source["doc"] = logical_source_path(options.doc, options);
     source["version"] = document.version;
     source["environment"] = describe_to_json(environment);
     boost::json::array dependencies;
     for (const auto &dependency : parsed->dependency_files) {
-        dependencies.push_back(boost::json::value(dependency));
+        dependencies.push_back(boost::json::value(logical_source_path(dependency, options)));
     }
     source["dependencies"] = dependencies;
     ir["source"] = source;

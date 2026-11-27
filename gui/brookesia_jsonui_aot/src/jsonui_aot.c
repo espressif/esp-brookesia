@@ -590,10 +590,19 @@ void jsonui_subject_register_string(const char *key, const char *initial)
 void jsonui_subject_set_int(const char *key, int32_t value)
 {
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
-    if (entry != NULL) {
-        entry->has_value = true;
-        lv_subject_set_int(&entry->subject, value);
+    if (entry == NULL) {
+        return;
     }
+    /* An unwritten int subject is already 0. LVGL skips the observer when the
+     * stored value does not change, so an explicit write of 0 has to notify
+     * anyway. That is what clears a click area or replaces a static step. */
+    const bool first_write = !entry->has_value;
+    entry->has_value = true;
+    if (first_write && lv_subject_get_int(&entry->subject) == value) {
+        lv_subject_notify(&entry->subject);
+        return;
+    }
+    lv_subject_set_int(&entry->subject, value);
 }
 
 void jsonui_subject_set_string(const char *key, const char *value)
@@ -800,10 +809,31 @@ void jsonui_range_snap_register(lv_obj_t *obj, int32_t min, int32_t max, int32_t
     (void)range_snap_attach(obj, min, max, step);
 }
 
+static jsonui_subject_entry_t *subject_from_lv(const lv_subject_t *subject)
+{
+    if (subject == NULL) {
+        return NULL;
+    }
+    for (jsonui_subject_entry_t *entry = s_subjects; entry != NULL; entry = entry->next) {
+        if (&entry->subject == subject) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static bool subject_was_written(const lv_subject_t *subject)
+{
+    const jsonui_subject_entry_t *entry = subject_from_lv(subject);
+    return entry != NULL && entry->has_value;
+}
+
 static void step_observer(lv_observer_t *observer, lv_subject_t *subject)
 {
     jsonui_range_snap_ctx_t *ctx = (jsonui_range_snap_ctx_t *)lv_observer_get_user_data(observer);
-    if (ctx == NULL) {
+    if (ctx == NULL || !subject_was_written(subject)) {
+        /* LVGL notifies a new observer immediately. An unwritten int subject
+         * is 0, and treating that as a write would replace a static step. */
         return;
     }
     const int32_t step = lv_subject_get_int(subject);
@@ -879,13 +909,17 @@ static void disabled_observer(lv_observer_t *observer, lv_subject_t *subject)
 static void click_area_observer(lv_observer_t *observer, lv_subject_t *subject)
 {
     lv_obj_t *obj = lv_observer_get_target_obj(observer);
-    if (obj == NULL || !lv_obj_is_valid(obj)) {
+    if (obj == NULL || !lv_obj_is_valid(obj) || !subject_was_written(subject)) {
         return;
     }
     const int32_t area = lv_subject_get_int(subject);
-    /* 0 restores the component default after a positive extension. Widgets
-     * that never bind clickArea are not touched by this observer. */
-    lv_obj_set_ext_click_area(obj, area > 0 ? area : 0);
+    /* Negative values are rejected, matching the FULL binding. An explicit 0
+     * clears an extension. The initial observer notification of an unwritten
+     * subject must not wipe a click area the widget already has. */
+    if (area < 0) {
+        return;
+    }
+    lv_obj_set_ext_click_area(obj, area);
 }
 
 static int32_t current_range_value(lv_obj_t *obj)
@@ -1044,9 +1078,9 @@ void jsonui_bind_click_area(lv_obj_t *obj, const char *key)
     }
     if (entry->has_value) {
         const int32_t area = lv_subject_get_int(&entry->subject);
-        lv_obj_set_ext_click_area(obj, area > 0 ? area : 0);
-    } else {
-        lv_subject_set_int(&entry->subject, 0);
+        if (area >= 0) {
+            lv_obj_set_ext_click_area(obj, area);
+        }
     }
     lv_subject_add_observer_obj(&entry->subject, click_area_observer, obj, NULL);
 }

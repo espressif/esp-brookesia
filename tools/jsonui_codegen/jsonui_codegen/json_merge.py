@@ -21,6 +21,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 SCHEMA = "json-merge-report/1"
 
@@ -194,16 +195,30 @@ def merge_documents(base: dict, ours: dict, theirs: dict) -> tuple[dict, dict]:
     their_rest_index = index_rest(their_rest)
     base_rest_index = index_rest(base_rest)
     for name in {**base_rest_index, **our_rest_index, **their_rest_index}:
+        # .get returns None when the side does not have the asset. That is
+        # absence, not a JSON null to write back into the document.
         b = base_rest_index.get(name)
         o = our_rest_index.get(name)
         t = their_rest_index.get(name)
-        if deep_equal(o, t):
-            merged_assets.append(o if o is not None else t)
-        elif deep_equal(b, o) and t is not None:
-            merged_assets.append(t)
-        elif deep_equal(b, t) and o is not None:
+        if o is None and t is None:
+            continue
+        if o is None:
+            if b is None or not deep_equal(b, t):
+                if b is not None:
+                    conflicts.append({"view": f"asset:{name}", "kind": "delete-vs-change"})
+                merged_assets.append(t)
+            continue
+        if t is None:
+            if b is None or not deep_equal(b, o):
+                if b is not None:
+                    conflicts.append({"view": f"asset:{name}", "kind": "delete-vs-change"})
+                merged_assets.append(o)
+            continue
+        if deep_equal(o, t) or (b is not None and deep_equal(b, t)):
             merged_assets.append(o)
-        elif o is not None:
+        elif b is not None and deep_equal(b, o):
+            merged_assets.append(t)
+        else:
             merged_assets.append(o)
             conflicts.append({"view": f"asset:{name}", "kind": "two-sided-change"})
 

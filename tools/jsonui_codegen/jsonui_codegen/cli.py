@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import shutil
@@ -64,6 +65,10 @@ def _ir_dump_command(args: argparse.Namespace, output: str) -> None:
         command += ["--font-set", args.font_set]
     if args.image_set:
         command += ["--image-set", args.image_set]
+    read_root = getattr(args, "read_root", None)
+    source_root = getattr(args, "source_root", None)
+    if read_root and source_root:
+        command += ["--read-root", read_root, "--source-root", source_root]
     subprocess.run(command, check=True)
 
 
@@ -102,6 +107,57 @@ def _parse_target(spec: str) -> tuple[str, str]:
     return name, env
 
 
+_RESOURCE_PATH_KEYS = {"src", "primary_src"}
+
+
+def _logical_resource_path(value: str, read_root: Path, source_root: Path) -> str:
+    """Map a staged absolute path back onto the stable export root."""
+    path = Path(value)
+    if not path.is_absolute():
+        return value
+    try:
+        relative = path.resolve().relative_to(read_root.resolve())
+    except (OSError, ValueError):
+        return value
+    if not relative.parts or relative.parts[0] == "..":
+        return value
+    return os.path.normpath(str(source_root / relative))
+
+
+def _rewrite_saved_resource_paths(value, read_root: Path, source_root: Path):
+    """Rewrite IR resource paths after the emitter has read the real files."""
+    if isinstance(value, dict):
+        rewritten = {}
+        for key, item in value.items():
+            if key in _RESOURCE_PATH_KEYS and isinstance(item, str):
+                rewritten[key] = _logical_resource_path(item, read_root, source_root)
+            elif key == "fallback_srcs" and isinstance(item, list):
+                rewritten[key] = [
+                    _logical_resource_path(entry, read_root, source_root)
+                    if isinstance(entry, str) else entry
+                    for entry in item
+                ]
+            else:
+                rewritten[key] = _rewrite_saved_resource_paths(item, read_root, source_root)
+        return rewritten
+    if isinstance(value, list):
+        return [_rewrite_saved_resource_paths(item, read_root, source_root) for item in value]
+    return value
+
+
+def _store_ir(ir: dict, ir_path: Path, args: argparse.Namespace) -> None:
+    read_root = getattr(args, "read_root", None)
+    source_root = getattr(args, "source_root", None)
+    stored = ir
+    if read_root and source_root:
+        stored = _rewrite_saved_resource_paths(
+            copy.deepcopy(ir), Path(read_root), Path(source_root)
+        )
+    ir_path.write_text(
+        json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
+
 def _load_ir(args: argparse.Namespace, ir_path: Path) -> dict:
     ir = load_ir(ir_path)
     annotations = load_aot_annotations(
@@ -134,15 +190,13 @@ def cmd_build(args: argparse.Namespace) -> int:
             target_ir = target_dir / "ir.json"
             _ir_dump_command(target_args, str(target_ir))
             ir = _load_ir(args, target_ir)
-            target_ir.write_text(
-                json.dumps(ir, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-            )
             emitter = Emitter(
                 _doc_name(args), ir, rules, target_dir, force=args.force,
                 doc_path=args.doc,
             )
             for path in emitter.write():
                 print(f"generated: {path}")
+            _store_ir(ir, target_ir, target_args)
         return 0
 
     if args.ir:
@@ -151,15 +205,13 @@ def cmd_build(args: argparse.Namespace) -> int:
         ir_path = out_dir / "ir.json"
         _ir_dump_command(args, str(ir_path))
     ir = _load_ir(args, ir_path)
-    if args.ir is None:
-        ir_path.write_text(
-            json.dumps(ir, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
     emitter = Emitter(
         _doc_name(args), ir, rules, out_dir, force=args.force,
         doc_path=args.doc,
     )
     written = emitter.write()
+    if args.ir is None:
+        _store_ir(ir, ir_path, args)
     for path in written:
         print(f"generated: {path}")
     return 0
@@ -243,7 +295,7 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 def cmd_import_figma(args: argparse.Namespace) -> int:
     from .figma_convert import convert_document
-    from .figma_fetch import FigmaClient, parse_file_url
+    from .figma_fetch import FigmaClient, FigmaImageError, fill_to_png, parse_file_url
 
     ref = parse_file_url(args.url)
     client = FigmaClient(token=args.token or os.environ.get("FIGMA_TOKEN", ""))
@@ -279,7 +331,12 @@ def cmd_import_figma(args: argparse.Namespace) -> int:
         if not url:
             missing.append(image["id"])
             continue
-        (out / f"{image['id']}.png").write_bytes(client.download_binary(url))
+        try:
+            png = fill_to_png(image["id"], client.download_binary(url))
+        except FigmaImageError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        (out / f"{image['id']}.png").write_bytes(png)
     if missing:
         print(
             "error: Figma image fill has no download URL for " + ", ".join(missing),
@@ -313,6 +370,8 @@ def build_parser() -> argparse.ArgumentParser:
     ir_parser.add_argument("--theme")
     ir_parser.add_argument("--font-set")
     ir_parser.add_argument("--image-set")
+    ir_parser.add_argument("--read-root")
+    ir_parser.add_argument("--source-root")
     ir_parser.set_defaults(func=cmd_ir)
 
     build_parser = sub.add_parser("build", help="dump IR and emit C")
@@ -334,6 +393,8 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--theme")
     build_parser.add_argument("--font-set")
     build_parser.add_argument("--image-set")
+    build_parser.add_argument("--read-root")
+    build_parser.add_argument("--source-root")
     build_parser.set_defaults(func=cmd_build)
 
     emit_parser = sub.add_parser("emit", help="emit C from an existing ir.json")

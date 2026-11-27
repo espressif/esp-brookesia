@@ -145,6 +145,7 @@ std::expected<void, std::string> AppStoreApp::on_action(
 )
 {
     if (action == ACTION_REFRESH) {
+        note_manual_refresh();
         if (!pending_deferred_operations_.empty()) {
             return {};
         }
@@ -424,11 +425,11 @@ bool AppStoreApp::schedule_deferred_operation(system::core::AppContext &context,
             std::remove_if(
                 pending_deferred_operations_.begin(),
                 pending_deferred_operations_.end(),
-                [](const DeferredOperation &pending) {
-                    return pending.type == DeferredOperationType::Refresh;
-                }
+        [](const DeferredOperation & pending) {
+            return pending.type == DeferredOperationType::Refresh;
+        }
             ),
-            pending_deferred_operations_.end()
+        pending_deferred_operations_.end()
         );
     }
 

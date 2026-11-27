@@ -263,7 +263,6 @@ def convert_node(
 ) -> dict[str, Any] | None:
     """Convert one Figma REST node into a JSON UI view node (or None to skip)."""
     node_id = node.get("id", "")
-    node_type = node.get("type", "")
     name = node.get("name", node_id)
 
     if node.get("visible") is False:
@@ -346,7 +345,7 @@ def _convert_visible_node(
         if image_ref:
             image_id = ctx.image_id(image_ref)
             view["type"] = "image"
-            view["imageProps"] = {"src": image_id}
+            view["imageProps"] = {"src": f"${{image.{image_id}}}"}
             width = float(box.get("width", 0))
             height = float(box.get("height", 0))
             ctx.images.append(
@@ -425,7 +424,6 @@ def _convert_instance(
             "instance references a component definition outside the imported tree"
         )
     master = ctx.components[component_id]
-    instance_box = node.get("absoluteBoundingBox") or {}
 
     # Convert the master subtree once per component (memoized through templates).
     already = any(t["id"] == template_id for t in ctx.templates)

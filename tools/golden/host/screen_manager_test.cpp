@@ -215,6 +215,12 @@ int main()
     check(screen_manager().destroy("staged"), "destroy(staged)");
     check(screen_manager().object("staged") == nullptr, "staged page destroyed");
 
+    const int shell_before = shell_shown;
+    check(jsonui_screen_navigate("shell"), "navigate(shell) delegates to the shared registry");
+    check(shell_shown == shell_before + 1, "shared registry action runs the shell show callback");
+    check(screen_manager().navigate("go_a"), "local source-state action still resolves");
+    check(screen_manager().active() == "a", "local action stays ahead of the shared registry");
+
     std::printf(g_failures == 0 ? "ALL PASS\n" : "%d FAILURES\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

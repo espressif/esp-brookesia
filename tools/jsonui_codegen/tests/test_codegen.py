@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -16,10 +19,11 @@ from jsonui_codegen.annotations import (  # noqa: E402
     load_document_preload,
 )
 from jsonui_codegen.emitter import Emitter  # noqa: E402
+from jsonui_codegen.emit_flow import action_bindings, render_flow_functions  # noqa: E402
 from jsonui_codegen.emit_init import render_init  # noqa: E402
 from jsonui_codegen.emit_i18n import i18n_plan  # noqa: E402
 from jsonui_codegen.errors import CodegenError  # noqa: E402
-from jsonui_codegen.cli import _parse_target  # noqa: E402
+from jsonui_codegen.cli import _parse_target, _rewrite_saved_resource_paths  # noqa: E402
 from jsonui_codegen.export_project import export_project  # noqa: E402
 from jsonui_codegen.ir import collect_binding_types, iter_nodes, validate_ir  # noqa: E402
 from jsonui_codegen.rules import default_rules, validate_rules  # noqa: E402
@@ -277,8 +281,6 @@ class SchemaTests(unittest.TestCase):
         self.assertFalse(label_props["additionalProperties"])
         slider_props = by_view["Slider"]["then"]["properties"]["props"]
         self.assertIn("step", slider_props["properties"])
-
-
 
 
 class EmitterTests(unittest.TestCase):
@@ -906,6 +908,430 @@ class ExportProjectTests(unittest.TestCase):
                 self.assertEqual(manifest_first, manifest_second)
                 self.assertTrue((first / "generated" / "file_list_gen.cmake").is_file())
                 self.assertTrue((second / "generated" / "file_list_gen.cmake").is_file())
+
+
+class FlowSourceTest(unittest.TestCase):
+    def test_array_from_matches_screen_ids_and_emits_one_function(self) -> None:
+        ir = {
+            "flows": [
+                {
+                    "id": "main",
+                    "initial": "home",
+                    "transitions": [
+                        {"from": ["home"], "action": "toggle", "to": "detail"},
+                        {"from": ["detail"], "action": "toggle", "to": "home"},
+                    ],
+                }
+            ]
+        }
+        self.assertEqual(
+            action_bindings(ir),
+            [("home", "toggle", "detail"), ("detail", "toggle", "home")],
+        )
+        source = render_flow_functions("demo", ir)
+        self.assertEqual(source.count("bool demo_flow_main_toggle(void)"), 1)
+        self.assertIn('jsonui_screen_navigate("toggle")', source)
+
+    def test_wildcard_reset_stays_inside_each_flow(self) -> None:
+        ir = {
+            "flows": [
+                {
+                    "id": "store",
+                    "screens": ["home", "detail"],
+                    "initial": "home",
+                    "transitions": [{"from": [], "action": "reset", "to": "home"}],
+                },
+                {
+                    "id": "settings",
+                    "screens": ["prefs"],
+                    "initial": "prefs",
+                    "transitions": [{"from": [], "action": "reset", "to": "prefs"}],
+                },
+            ]
+        }
+        self.assertEqual(
+            action_bindings(ir),
+            [
+                ("home", "reset", "home"),
+                ("detail", "reset", "home"),
+                ("prefs", "reset", "prefs"),
+            ],
+        )
+        source = render_flow_functions("demo", ir)
+        self.assertEqual(source.count("bool demo_flow_store_reset(void)"), 1)
+        self.assertEqual(source.count("bool demo_flow_settings_reset(void)"), 1)
+
+    def test_explicit_source_overrides_wildcard_in_the_same_flow(self) -> None:
+        ir = {
+            "flows": [
+                {
+                    "id": "store",
+                    "screens": ["home", "detail"],
+                    "initial": "home",
+                    "transitions": [
+                        {"from": [], "action": "reset", "to": "home"},
+                        {"from": ["detail"], "action": "reset", "to": "summary"},
+                    ],
+                },
+                {
+                    "id": "settings",
+                    "screens": ["prefs"],
+                    "initial": "prefs",
+                    "transitions": [{"from": [], "action": "reset", "to": "prefs"}],
+                },
+            ]
+        }
+        self.assertEqual(
+            action_bindings(ir),
+            [
+                ("detail", "reset", "summary"),
+                ("home", "reset", "home"),
+                ("prefs", "reset", "prefs"),
+            ],
+        )
+
+
+class ExportStagingTest(unittest.TestCase):
+    def test_missing_force_does_not_leave_a_scratch_directory(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        doc = root / "tools" / "jsonui_codegen" / "samples" / "hello" / "root.json"
+        before = set(Path(tempfile.gettempdir()).glob("jsonui-export-input-*"))
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "hello"
+            out.mkdir()
+            with self.assertRaises(CodegenError) as caught:
+                export_project(doc, out, name="hello", repo=root, force=False)
+            self.assertEqual(caught.exception.code, "E200")
+        after = set(Path(tempfile.gettempdir()).glob("jsonui-export-input-*"))
+        self.assertEqual(before, after)
+
+    def test_force_stages_image_set_relatives_and_removes_scratch(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        seen: dict[str, object] = {}
+
+        def fake_run(command, **kwargs):
+            image_set = command[command.index("--image-set") + 1]
+            seen["png"] = (Path(image_set).parent / "icon.png").is_file()
+            seen["read_root"] = "--read-root" in command
+            seen["source_root"] = "--source-root" in command
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir()
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            out = base / "out"
+            images = out / "images"
+            images.mkdir(parents=True)
+            (images / "icon.png").write_bytes(b"png")
+            (images / "set.json").write_text(json.dumps({
+                "type": "imageSet",
+                "images": [{"id": "icon", "src": "icon.png", "width": 1, "height": 1}],
+            }), encoding="utf-8")
+            before = set(Path(tempfile.gettempdir()).glob("jsonui-export-input-*"))
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(
+                    doc, out, name="hello", repo=root, force=True, image_set=images / "set.json",
+                )
+            after = set(Path(tempfile.gettempdir()).glob("jsonui-export-input-*"))
+            readme = (out / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(seen["png"])
+        self.assertTrue(seen["read_root"])
+        self.assertTrue(seen["source_root"])
+        self.assertEqual(before, after)
+        self.assertIn(str(doc.resolve()), readme)
+        self.assertNotIn("jsonui-export-input-", readme)
+
+    def test_external_manifest_stages_resources_inside_output(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        seen: dict[str, object] = {}
+
+        def fake_run(command, **kwargs):
+            image_set = Path(command[command.index("--image-set") + 1])
+            payload = json.loads(image_set.read_text(encoding="utf-8"))
+            src = payload["images"][0]["src"]
+            seen["resolves"] = (image_set.parent / src).is_file()
+            seen["staged"] = "jsonui-export-input-" in str(image_set)
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            out = base / "out"
+            images = out / "images"
+            images.mkdir(parents=True)
+            (images / "icon.png").write_bytes(b"png")
+            manifest = base / "set.json"
+            manifest.write_text(json.dumps({
+                "type": "imageSet",
+                "images": [{"id": "icon", "src": "out/images/icon.png", "width": 1, "height": 1}],
+            }), encoding="utf-8")
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir()
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            before = set(Path(tempfile.gettempdir()).glob("jsonui-export-input-*"))
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(
+                    doc, out, name="hello", repo=root, force=True, image_set=manifest,
+                )
+            after = set(Path(tempfile.gettempdir()).glob("jsonui-export-input-*"))
+        self.assertTrue(seen["resolves"])
+        self.assertTrue(seen["staged"])
+        self.assertEqual(before, after)
+
+    def test_mixed_manifest_survives_success_and_failure(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        seen: dict[str, object] = {}
+
+        def fake_run(command, **kwargs):
+            image_set = Path(command[command.index("--image-set") + 1])
+            payload = json.loads(image_set.read_text(encoding="utf-8"))
+            resolved = []
+            for image in payload["images"]:
+                src = Path(image["src"])
+                path = src if src.is_absolute() else image_set.parent / src
+                resolved.append(path.is_file())
+            seen["resolved"] = resolved
+            code = seen.get("code", 0)
+            return subprocess.CompletedProcess(command, code)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            out = base / "out"
+            images = out / "images"
+            images.mkdir(parents=True)
+            (images / "icon.png").write_bytes(b"png")
+            (out / "OLD_OUTPUT").write_text("keep", encoding="utf-8")
+            (base / "badge.png").write_bytes(b"badge")
+            manifest = base / "set.json"
+            manifest.write_text(json.dumps({
+                "type": "imageSet",
+                "images": [
+                    {"id": "icon", "src": "out/images/icon.png", "width": 1, "height": 1},
+                    {"id": "badge", "src": "badge.png", "width": 1, "height": 1},
+                ],
+            }), encoding="utf-8")
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir()
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            before = set(Path(tempfile.gettempdir()).glob("jsonui-export-*"))
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+                self.assertEqual(seen["resolved"], [True, True])
+                self.assertTrue((out / "images" / "icon.png").is_file())
+                self.assertTrue((base / "badge.png").is_file())
+                original = manifest.read_text(encoding="utf-8")
+                export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+                self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+                self.assertTrue((out / "images" / "icon.png").is_file())
+                seen["code"] = 9
+                (out / "OLD_OUTPUT").write_text("keep", encoding="utf-8")
+                with self.assertRaises(CodegenError) as caught:
+                    export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+                self.assertEqual(caught.exception.code, "E201")
+            after = set(Path(tempfile.gettempdir()).glob("jsonui-export-*"))
+            self.assertEqual((out / "OLD_OUTPUT").read_text(encoding="utf-8"), "keep")
+            self.assertTrue((images / "icon.png").is_file())
+            self.assertTrue((base / "badge.png").is_file())
+            self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+            self.assertEqual(before, after)
+
+    def test_in_output_manifest_survives_second_export(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+
+        def fake_run(command, **kwargs):
+            image_set = Path(command[command.index("--image-set") + 1])
+            payload = json.loads(image_set.read_text(encoding="utf-8"))
+            for image in payload["images"]:
+                src = Path(image["src"])
+                path = src if src.is_absolute() else image_set.parent / src
+                if not path.is_file():
+                    return subprocess.CompletedProcess(command, 9)
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            out = base / "out"
+            images = out / "images"
+            images.mkdir(parents=True)
+            (images / "icon.png").write_bytes(b"png")
+            manifest = images / "set.json"
+            original = json.dumps({
+                "type": "imageSet",
+                "images": [{"id": "icon", "src": "icon.png", "width": 1, "height": 1}],
+            })
+            manifest.write_text(original, encoding="utf-8")
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir()
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+                self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+                self.assertEqual((images / "icon.png").read_bytes(), b"png")
+                export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+            self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+            self.assertEqual((images / "icon.png").read_bytes(), b"png")
+
+    def test_publish_rename_failure_restores_previous_tree(self) -> None:
+        from jsonui_codegen import export_project as ep
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            final = base / "out"
+            final.mkdir()
+            (final / "OLD").write_text("old", encoding="utf-8")
+            published = base / "published"
+            published.mkdir()
+            (published / "NEW").write_text("new", encoding="utf-8")
+            real_rename = os.rename
+            calls = {"n": 0}
+
+            def flaky(src, dst):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise OSError("publish failed")
+                return real_rename(src, dst)
+
+            with mock.patch("jsonui_codegen.export_project.os.rename", flaky):
+                with self.assertRaises(OSError):
+                    ep._commit_export(final, published, [])
+            self.assertEqual((final / "OLD").read_text(encoding="utf-8"), "old")
+            self.assertFalse((final / "NEW").exists())
+            self.assertEqual(list(base.glob(".out.jsonui-backup*")), [])
+            self.assertEqual(list(base.glob(".out.jsonui-new-*")), [])
+
+    def test_publish_restore_failure_keeps_backup(self) -> None:
+        from jsonui_codegen import export_project as ep
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            final = base / "out"
+            final.mkdir()
+            (final / "OLD").write_text("old", encoding="utf-8")
+            published = base / "published"
+            published.mkdir()
+            (published / "NEW").write_text("new", encoding="utf-8")
+            real_rename = os.rename
+            calls = {"n": 0}
+
+            def flaky(src, dst):
+                calls["n"] += 1
+                if calls["n"] >= 2:
+                    raise OSError("publish failed")
+                return real_rename(src, dst)
+
+            with mock.patch("jsonui_codegen.export_project.os.rename", flaky):
+                with self.assertRaises(OSError):
+                    ep._commit_export(final, published, [])
+            self.assertFalse(final.exists())
+            backups = list(base.glob(".out.jsonui-backup-*"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual((backups[0] / "previous" / "OLD").read_text(encoding="utf-8"), "old")
+
+    def test_component_overrides_resolve_from_final_tree(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+
+        def fake_run(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            out = base / "nested" / "deeper" / "proj"
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir(parents=True)
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(doc, out, name="hello", repo=root)
+            manifest = (out / "idf" / "main" / "idf_component.yml").read_text(encoding="utf-8")
+            main_dir = out / "idf" / "main"
+            found = 0
+            for line in manifest.splitlines():
+                if "override_path:" not in line:
+                    continue
+                relative = line.split('"')[1]
+                target = (main_dir / relative).resolve()
+                self.assertTrue(target.is_dir(), relative)
+                self.assertTrue(str(target).startswith(str(root.resolve())), relative)
+                found += 1
+            self.assertGreaterEqual(found, 7)
+
+    def test_preexisting_backup_sibling_is_not_claimed(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+
+        def fake_run(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            out = base / "out"
+            sibling = base / ".out.jsonui-backup"
+            sibling.mkdir()
+            (sibling / "KEEP").write_text("mine", encoding="utf-8")
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir()
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(doc, out, name="hello", repo=root)
+            self.assertEqual((sibling / "KEEP").read_text(encoding="utf-8"), "mine")
+            self.assertTrue(out.is_dir())
+            self.assertFalse((out / "KEEP").exists())
+
+    def test_in_output_manifest_external_relative_survives_second_export(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+
+        def fake_run(command, **kwargs):
+            image_set = Path(command[command.index("--image-set") + 1])
+            payload = json.loads(image_set.read_text(encoding="utf-8"))
+            for image in payload["images"]:
+                src = Path(image["src"])
+                path = src if src.is_absolute() else image_set.parent / src
+                if not path.is_file():
+                    return subprocess.CompletedProcess(command, 9)
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / "badge.png").write_bytes(b"badge")
+            out = base / "out"
+            images = out / "images"
+            images.mkdir(parents=True)
+            manifest = images / "set.json"
+            original = json.dumps({
+                "type": "imageSet",
+                "images": [{"id": "badge", "src": "../../badge.png", "width": 1, "height": 1}],
+            })
+            manifest.write_text(original, encoding="utf-8")
+            doc = base / "source" / "root.json"
+            doc.parent.mkdir()
+            doc.write_text(json.dumps({"version": "0.1.1", "assets": []}), encoding="utf-8")
+            with mock.patch("jsonui_codegen.export_project.subprocess.run", fake_run):
+                export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+                self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+                self.assertEqual((base / "badge.png").read_bytes(), b"badge")
+                export_project(doc, out, name="hello", repo=root, force=True, image_set=manifest)
+            self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+            self.assertEqual((base / "badge.png").read_bytes(), b"badge")
+
+    def test_saved_ir_maps_scratch_image_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            scratch = base / "jsonui-export-input-abc"
+            logical = base / "out"
+            image = scratch / "images" / "icon.png"
+            image.parent.mkdir(parents=True)
+            image.write_bytes(b"png")
+            ir = {
+                "source": {"doc": str(logical / "root.json")},
+                "screens": [{"id": str(scratch)}],
+                "images": [{"id": "icon", "src": str(image)}],
+                "resolved_image": {"primary_src": str(image), "fallback_srcs": [str(image)]},
+            }
+            saved = _rewrite_saved_resource_paths(ir, scratch, logical)
+        self.assertEqual(saved["images"][0]["src"], str(logical / "images" / "icon.png"))
+        self.assertEqual(saved["resolved_image"]["primary_src"], str(logical / "images" / "icon.png"))
+        self.assertEqual(saved["resolved_image"]["fallback_srcs"], [str(logical / "images" / "icon.png")])
+        self.assertEqual(saved["screens"][0]["id"], str(scratch))
+        self.assertNotIn("jsonui-export-input-", saved["images"][0]["src"])
 
 
 if __name__ == "__main__":

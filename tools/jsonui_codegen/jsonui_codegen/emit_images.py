@@ -31,9 +31,8 @@ def _resolve_image(src: str, doc_path: str | Path | None) -> Path:
     raise ValueError(f"Image source not found: {src}")
 
 
-def decode_png(path: str | Path) -> tuple[int, int, bytes]:
+def decode_png_bytes(data: bytes, path: str = "<bytes>") -> tuple[int, int, bytes]:
     """Decode a non-interlaced 8-bit PNG into RGBA bytes (one byte per channel)."""
-    data = Path(path).read_bytes()
     if data[:8] != PNG_SIGNATURE:
         raise ValueError(f"Not a PNG file: {path}")
 
@@ -129,6 +128,12 @@ def decode_png(path: str | Path) -> tuple[int, int, bytes]:
         previous = scan
 
     return width, height, bytes(rgba)
+
+
+def decode_png(path: str | Path) -> tuple[int, int, bytes]:
+    """Decode a PNG file with the same rules as ``decode_png_bytes``."""
+    file = Path(path)
+    return decode_png_bytes(file.read_bytes(), str(file))
 
 
 def _c_array(name: str, data: bytes) -> str:

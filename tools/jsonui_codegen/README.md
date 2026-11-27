@@ -30,7 +30,7 @@ code that renders mode A. The Python stage only maps the resolved IR to LVGL cal
 
 | Component | Notes |
 |---|---|
-| Python ≥ 3.8 | stdlib only (`argparse`, `json`, `subprocess`, `unittest`) |
+| Python ≥ 3.8 | stdlib only (`argparse`, `json`, `subprocess`, `unittest`). Pillow is optional and only used to convert JPEG or incompatible PNG fills during `import-figma`; without it those assets are reported by id. The default tests skip the conversion and still cover the missing-Pillow error. |
 | C++23 compiler | GCC ≥ 12; this repo was verified with `g++-13` |
 | Boost ≥ 1.75 with `json` | verified with `/opt/boost-1.87` |
 | LVGL 9.5 | only needed to compile/run the generated code, not to generate it |

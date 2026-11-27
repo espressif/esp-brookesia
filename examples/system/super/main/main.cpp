@@ -17,6 +17,7 @@
 #include "brookesia/lib_utils/thread_config.hpp"
 #include "brookesia/gui_lvgl.hpp"
 #include "brookesia/service_display/service_display.hpp"
+#include "brookesia/app_store/app_store_app.hpp"
 #include "brookesia/system_super.hpp"
 #include "lvgl/general_services.hpp"
 #include "lvgl/display.hpp"
@@ -571,10 +572,35 @@ void run_app_store_freeze_test(system::super::System &system)
         BROOKESIA_LOGI("app_store freeze test: RESULT=FAIL");
         return;
     }
+    /* Startup already shows "Checking network" and can later switch to
+     * "Requesting app list..." without a click. Only the manual
+     * app_store.refresh handler counts. */
+    const auto refresh_before = app::app_store::AppStoreApp::manual_refresh_count();
     inject_tap(display_service, output_name, refresh_x, refresh_y);
     BROOKESIA_LOGI("app_store freeze test: tapped Refresh at(%1%,%2%)", refresh_x, refresh_y);
-    boost::this_thread::sleep_for(boost::chrono::seconds(4));
-    BROOKESIA_LOGI("app_store freeze test: post-refresh wait done");
+    bool refresh_started = false;
+    /* The handler can run late, after the startup dialog releases the click.
+     * Swiping in that same moment hits the refresh dialog while it is being
+     * created. Wait four seconds after the counter moves, and give up if the
+     * manual handler never runs. */
+    auto refresh_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (std::chrono::steady_clock::now() < refresh_deadline) {
+        if (!refresh_started &&
+                app::app_store::AppStoreApp::manual_refresh_count() > refresh_before) {
+            refresh_started = true;
+            refresh_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        }
+        boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+    }
+    BROOKESIA_LOGI(
+        "app_store freeze test: manual_refresh %1% -> %2%",
+        refresh_before, app::app_store::AppStoreApp::manual_refresh_count()
+    );
+    log_freeze_check("refresh_started", refresh_started);
+    if (!refresh_started) {
+        BROOKESIA_LOGI("app_store freeze test: RESULT=FAIL");
+        return;
+    }
 
     const auto exit_ts = std::chrono::steady_clock::now();
     swipe_up_exit(display_service, output_name, width, height);
@@ -599,7 +625,9 @@ void run_app_store_freeze_test(system::super::System &system)
         boost::this_thread::sleep_for(boost::chrono::milliseconds(1500));
     }
 
-    BROOKESIA_LOGI("app_store freeze test: RESULT=%1%", exited ? "PASS" : "FAIL");
+    BROOKESIA_LOGI(
+        "app_store freeze test: RESULT=%1%", (refresh_started && exited) ? "PASS" : "FAIL"
+    );
 }
 #endif
 

@@ -158,7 +158,6 @@ class ThreeWayMergeTest(unittest.TestCase):
                  if child.get("type") == "label"]
         self.assertEqual(texts, ["Ours"])
 
-
     def test_string_asset_references_survive_merge(self):
         screen = {"type": "viewScreen", "id": "home", "children": []}
         base = {"version": "0.1.1", "assets": ["templates/base.json", screen]}
@@ -172,6 +171,41 @@ class ThreeWayMergeTest(unittest.TestCase):
         self.assertIn("templates/base.json", paths)
         self.assertIn("templates/extra.json", paths)
         self.assertTrue(report["clean"])
+        self.assertTrue(all(item is not None for item in merged["assets"]))
+
+    def test_string_asset_deleted_on_both_sides_is_omitted(self):
+        screen = {"type": "viewScreen", "id": "home", "children": []}
+        base = {"version": "0.1.1", "assets": ["templates/base.json", screen]}
+        ours = {"version": "0.1.1", "assets": [screen]}
+        theirs = {"version": "0.1.1", "assets": [screen]}
+        merged, report = merge_documents(base, ours, theirs)
+        paths = [asset for asset in merged["assets"] if isinstance(asset, str)]
+        self.assertEqual(paths, [])
+        self.assertNotIn(None, merged["assets"])
+        self.assertTrue(report["clean"])
+
+    def test_string_asset_deleted_on_one_side_is_omitted(self):
+        screen = {"type": "viewScreen", "id": "home", "children": []}
+        base = {"version": "0.1.1", "assets": ["templates/base.json", screen]}
+        ours = {"version": "0.1.1", "assets": ["templates/base.json", screen]}
+        theirs = {"version": "0.1.1", "assets": [screen]}
+        merged, report = merge_documents(base, ours, theirs)
+        paths = [asset for asset in merged["assets"] if isinstance(asset, str)]
+        self.assertEqual(paths, [])
+        self.assertTrue(report["clean"])
+
+    def test_rest_asset_delete_versus_change_conflicts(self):
+        screen = {"type": "viewScreen", "id": "home", "children": []}
+        style = {"type": "styleSet", "id": "theme", "styles": [{"id": "a"}]}
+        changed = {"type": "styleSet", "id": "theme", "styles": [{"id": "b"}]}
+        base = {"version": "0.1.1", "assets": [style, screen]}
+        ours = {"version": "0.1.1", "assets": [changed, screen]}
+        theirs = {"version": "0.1.1", "assets": [screen]}
+        merged, report = merge_documents(base, ours, theirs)
+        styles = [asset for asset in merged["assets"] if isinstance(asset, dict) and asset.get("id") == "theme"]
+        self.assertEqual(styles, [changed])
+        self.assertFalse(report["clean"])
+        self.assertTrue(any(item["kind"] == "delete-vs-change" for item in report["conflicts"]))
 
 
 if __name__ == "__main__":

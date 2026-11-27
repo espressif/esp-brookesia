@@ -10,15 +10,21 @@ offline without network access.
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import struct
 import sys
+import tempfile
 import unittest
+import zlib
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from jsonui_codegen.emit_images import PNG_SIGNATURE, decode_png  # noqa: E402
 from jsonui_codegen.figma_convert import convert_document  # noqa: E402
-from jsonui_codegen.figma_fetch import parse_file_url  # noqa: E402
+from jsonui_codegen.figma_fetch import FigmaImageError, fill_to_png, parse_file_url  # noqa: E402
 
 
 def _solid(r: float, g: float, b: float, a: float = 1.0) -> dict:
@@ -263,7 +269,8 @@ class UnsupportedFeatureTest(unittest.TestCase):
             child for child in result.document["assets"][-1].get("children", [])
             if child.get("type") == "image"
         ]
-        self.assertEqual(images[0]["imageProps"]["src"], image_sets[0]["images"][0]["id"])
+        image_id = image_sets[0]["images"][0]["id"]
+        self.assertEqual(images[0]["imageProps"]["src"], f"${{image.{image_id}}}")
 
     def test_canvas_wrapped_file_selects_first_visible_frame(self):
         hidden = _frame("Hidden", 0, 0, 10, 10)
@@ -421,6 +428,7 @@ class SchemaParityTest(unittest.TestCase):
         )
         result = convert_document({"document": {"children": [root]}})
         doc = result.document
+
         # Structural sanity: every view has type/id and children are nested lists.
         def validate(node):
             self.assertIn("type", node)
@@ -473,6 +481,116 @@ class SchemaParityTest(unittest.TestCase):
                     for child in value:
                         check_types(child)
             check_types(doc["assets"])
+
+
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+
+def _minimal_png(bit_depth: int, interlace: int = 0) -> bytes:
+    ihdr = struct.pack(">IIBBBBB", 1, 1, bit_depth, 0, 0, 0, interlace)
+    return PNG_SIGNATURE + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IEND", b"")
+
+
+def _adam7_gray_png(value: int) -> bytes:
+    """1x1 8-bit gray PNG with a real Adam7 pass (IHDR interlace = 1).
+
+    Pillow's PNG writer ignores ``interlace=True`` and always stores 0 in
+    IHDR, so conversion tests cannot use it as an Adam7 fixture.
+    """
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 1)
+    # Pass 1 holds pixel (0, 0). Passes 2-7 are empty for a 1x1 image.
+    raw = bytes((0, value))
+    return (
+        PNG_SIGNATURE
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", zlib.compress(raw))
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+_JPEG_1X1 = (
+    b"\xff\xd8\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t"
+    b"\x08\n\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a\x1f\x1e\x1d"
+    b"\x1a\x1c\x1c $.\' \",#\x1c\x1c(7),01444\x1f\'9=82<.342\xff\xc0\x00\x0b"
+    b"\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xc4\x00\x14\x00\x01\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xda\x00\x08\x01"
+    b"\x01\x00\x00?\x00T\xff\xd9"
+)
+
+
+def _pillow_available() -> bool:
+    return importlib.util.find_spec("PIL") is not None
+
+
+class FigmaFillBytesTest(unittest.TestCase):
+    def _assert_decodes(self, png: bytes, size: tuple[int, int]) -> None:
+        self.assertTrue(png.startswith(PNG_SIGNATURE))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "logo.png"
+            path.write_bytes(png)
+            width, height, pixels = decode_png(path)
+        self.assertEqual((width, height), size)
+        self.assertEqual(len(pixels), size[0] * size[1] * 4)
+
+    def test_compatible_png_passes_through(self) -> None:
+        sample = Path(__file__).resolve().parents[1] / "samples" / "image" / "logo.png"
+        png = fill_to_png("figma_logo", sample.read_bytes())
+        self.assertEqual(png, sample.read_bytes())
+        self._assert_decodes(png, (32, 32))
+
+    def test_incompatible_png_without_pillow_names_the_asset(self) -> None:
+        with mock.patch.dict(sys.modules, {"PIL": None}):
+            with self.assertRaises(FigmaImageError) as caught:
+                fill_to_png("figma_logo", _minimal_png(bit_depth=1, interlace=1))
+        self.assertIn("figma_logo", str(caught.exception))
+
+    def test_jpeg_without_pillow_names_the_asset(self) -> None:
+        with mock.patch.dict(sys.modules, {"PIL": None}):
+            with self.assertRaises(FigmaImageError) as caught:
+                fill_to_png("figma_logo", _JPEG_1X1)
+        self.assertIn("figma_logo", str(caught.exception))
+        self.assertIn("Pillow", str(caught.exception))
+
+    @unittest.skipUnless(_pillow_available(), "Pillow is an optional import dependency")
+    def test_jpeg_fill_becomes_png_codegen_can_decode(self) -> None:
+        png = fill_to_png("figma_logo", _JPEG_1X1)
+        self._assert_decodes(png, (1, 1))
+
+    @unittest.skipUnless(_pillow_available(), "Pillow is an optional import dependency")
+    def test_low_depth_png_becomes_decodable(self) -> None:
+        from PIL import Image
+        import io
+
+        buffer = io.BytesIO()
+        Image.new("1", (2, 2), 0).save(buffer, format="PNG")
+        png = fill_to_png("figma_logo", buffer.getvalue())
+        self._assert_decodes(png, (2, 2))
+
+    @unittest.skipUnless(_pillow_available(), "Pillow is an optional import dependency")
+    def test_adam7_png_is_rejected_then_converted(self) -> None:
+        original = _adam7_gray_png(0x3C)
+        self.assertEqual(original[28], 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "adam7.png"
+            path.write_bytes(original)
+            with self.assertRaises(ValueError) as caught:
+                decode_png(path)
+        self.assertIn("Interlaced", str(caught.exception))
+        converted = fill_to_png("figma_logo", original)
+        self.assertEqual(converted[28], 0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "converted.png"
+            path.write_bytes(converted)
+            _width, _height, pixels = decode_png(path)
+        self._assert_decodes(converted, (1, 1))
+        self.assertEqual(pixels[:4], bytes((0x3C, 0x3C, 0x3C, 255)))
+
+    def test_unknown_fill_names_the_asset(self) -> None:
+        with self.assertRaises(FigmaImageError) as caught:
+            fill_to_png("figma_logo", b"GIF89a-not-a-png")
+        self.assertIn("figma_logo", str(caught.exception))
 
 
 if __name__ == "__main__":
