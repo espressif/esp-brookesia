@@ -6,8 +6,10 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -81,7 +83,14 @@ class EntityStateStore {
 public:
     void seed(const std::string &entity_id, const EntityState &state);
     void set(const std::string &entity_id, const EntityState &state);
+    /* Apply mutator under the store lock and return the merged snapshot.
+     * Empty when the id was never seeded. Callers change only the fields they
+     * own so a stale card cache cannot write an older progress back. */
+    std::optional<EntityState> update(
+        const std::string &entity_id, const std::function<void(EntityState &)> &mutator
+    );
     EntityState get(const std::string &entity_id) const;
+    std::optional<EntityState> find(const std::string &entity_id) const;
     std::vector<std::string> ids() const;
 
 private:
@@ -98,13 +107,14 @@ public:
         : store_(store), registry_(std::move(registry))
     {
     }
-    void post_state(const std::string &entity_id, const EntityState &state);
+    /* Queue a GUI refresh that reads the latest store snapshot for entity_id. */
+    void post_refresh(const std::string &entity_id);
 
 private:
     struct Payload {
         std::weak_ptr<CardRegistry> registry;
+        EntityStateStore *store;
         std::string entity_id;
-        EntityState state;
     };
     static void apply_cb(void *user_data);
 

@@ -34,8 +34,9 @@ void MaxPlayerCard::play_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.playing = !self->state_.playing;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.playing = !state.playing;
+    });
     self->apply_state(self->state_);
 }
 
@@ -45,8 +46,9 @@ void MaxPlayerCard::prev_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.progress = 0;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.progress = 0;
+    });
     self->apply_state(self->state_);
 }
 
@@ -56,8 +58,9 @@ void MaxPlayerCard::next_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.progress = 0;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.progress = 0;
+    });
     self->apply_state(self->state_);
 }
 
@@ -67,8 +70,10 @@ void MaxPlayerCard::volume_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.volume = static_cast<int>(lv_slider_get_value(lv_event_get_target_obj(e)));
-    self->write_store();
+    const int volume = static_cast<int>(lv_slider_get_value(lv_event_get_target_obj(e)));
+    self->commit_state([volume](EntityState & state) {
+        state.volume = volume;
+    });
 }
 
 void MaxPlayerCard::build_body(lv_obj_t *body)

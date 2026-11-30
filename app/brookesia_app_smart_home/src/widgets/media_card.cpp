@@ -36,8 +36,9 @@ void MediaCard::play_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.playing = !self->state_.playing;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.playing = !state.playing;
+    });
     self->apply_state(self->state_);
 }
 
@@ -47,8 +48,9 @@ void MediaCard::prev_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.progress = 0;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.progress = 0;
+    });
     self->apply_state(self->state_);
 }
 
@@ -58,8 +60,9 @@ void MediaCard::next_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.progress = 0;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.progress = 0;
+    });
     self->apply_state(self->state_);
 }
 

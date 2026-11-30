@@ -13,9 +13,11 @@ void CurtainCard::slider_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.percent = lv_slider_get_value(lv_event_get_target_obj(e));
-    lv_label_set_text_fmt(self->pct_label_, "%d%%", self->state_.percent);
-    self->write_store();
+    const int percent = lv_slider_get_value(lv_event_get_target_obj(e));
+    self->commit_state([percent](EntityState & state) {
+        state.percent = percent;
+    });
+    lv_label_set_text_fmt(self->pct_label_, "%d%%", percent);
 }
 
 void CurtainCard::build_body(lv_obj_t *body)

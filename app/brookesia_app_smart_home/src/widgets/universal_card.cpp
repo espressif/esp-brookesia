@@ -114,8 +114,9 @@ void UniversalCard::card_click_cb(lv_event_t *e)
     if (self->suppress_ || lv_event_get_target_obj(e) != self->root_) {
         return;
     }
-    self->state_.on = !self->state_.on;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.on = !state.on;
+    });
     self->apply_state(self->state_);
 }
 
@@ -256,13 +257,16 @@ void UniversalCard::item_click_cb(lv_event_t *e)
     if (!item.toggleable) {
         return;
     }
-    EntityState st = self->store_.get(item.entity_id);
-    st.on = !st.on;
-    self->store_.set(item.entity_id, st);
+    const auto updated = self->store_.update(item.entity_id, [](EntityState & state) {
+        state.on = !state.on;
+    });
+    if (!updated) {
+        return;
+    }
     /* Already on the LVGL thread: refresh every card subscribed to this entity
      * (this grouping card and the entity's own card) so they stay in sync. */
     for (BaseCard *card : self->registry_.find(item.entity_id)) {
-        card->apply_state(st);
+        card->apply_state(*updated);
     }
 }
 

@@ -14,8 +14,9 @@ void SceneCard::activate_cb(lv_event_t *e)
     if (self->suppress_ || lv_event_get_target_obj(e) != self->root_) {
         return;
     }
-    self->state_.on = !self->state_.on;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.on = !state.on;
+    });
     self->apply_state(self->state_);
 }
 

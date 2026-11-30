@@ -19,6 +19,7 @@
 #include "config.hpp"
 #include "panel.hpp"
 #include "private/utils.hpp"
+#include "widgets/modal.hpp"
 
 namespace esp_brookesia::app::smart_home {
 namespace {
@@ -87,16 +88,16 @@ public:
         }
         const std::weak_ptr<Panel> weak_panel = panel_;
         const bool submitted = WifiHelper::call_function_async(
-            WifiHelper::FunctionId::GetGeneralState,
-            [weak_panel](service::FunctionResult &&result) {
-                const auto status = !result.success || !result.has_data()
-                                    ? LinkStatus{.visible = true, .connected = false}
-                                    : link_status_from_state(result.get_data<std::string>());
-                if (auto panel = weak_panel.lock()) {
-                    panel->set_link_state(status.visible, status.connected);
-                }
+                                   WifiHelper::FunctionId::GetGeneralState,
+        [weak_panel](service::FunctionResult && result) {
+            const auto status = !result.success || !result.has_data()
+                                ? LinkStatus{.visible = true, .connected = false}
+                                : link_status_from_state(result.get_data<std::string>());
+            if (auto panel = weak_panel.lock()) {
+                panel->set_link_state(status.visible, status.connected);
             }
-        );
+        }
+                               );
         if (!submitted) {
             publish({.visible = true, .connected = false});
         }
@@ -148,14 +149,14 @@ private:
         if (!event_connection_.connected()) {
             const std::weak_ptr<Panel> weak_panel = panel_;
             event_connection_ = WifiHelper::subscribe_event(
-                WifiHelper::EventId::GeneralEventHappened,
-                [weak_panel](const std::string &, const std::string &event, bool) {
-                    if (auto panel = weak_panel.lock()) {
-                        const auto status = link_status_from_event(event);
-                        panel->set_link_state(status.visible, status.connected);
-                    }
+                                    WifiHelper::EventId::GeneralEventHappened,
+            [weak_panel](const std::string &, const std::string & event, bool) {
+                if (auto panel = weak_panel.lock()) {
+                    const auto status = link_status_from_event(event);
+                    panel->set_link_state(status.visible, status.connected);
                 }
-            );
+            }
+                                );
         }
         return true;
     }
@@ -173,7 +174,7 @@ public:
         system::core::AppManifest manifest;
         manifest.id = "smart_home";
         manifest.name = "Smart Home";
-        manifest.version = "1.0.0";
+        manifest.version = "0.8.0";
         manifest.visible = true;
         manifest.icon_id = "launcher_icon";
         manifest.icon_path = "res/images/index.json";
@@ -198,18 +199,25 @@ public:
         auto &registry = context.gui().screen_registry();
         jsonui_aot::screen_manager().attach_registry(&registry);
         jsonui_aot::ScreenDescriptor descriptor = jsonui_aot::make_native_screen(
-            kScreenId, kScreenId, create_page);
+                    kScreenId, kScreenId, create_page);
         /* Set the owner explicitly instead of set_owner(): set_owner transfers
          * every previous-owner screen to the new owner, which would let this
          * child app's stop_app destroy the launcher home. */
         descriptor.owner = kOwner;
         jsonui_aot::screen_manager().register_screen(std::move(descriptor));
         const bool shown = jsonui_aot::screen_manager().show(kScreenId);
-        gui::lvgl::unlock_thread();
         if (!shown) {
+            jsonui_aot::screen_manager().destroy(kScreenId);
+            jsonui_aot::screen_manager().unregister_screen(kScreenId);
+            jsonui_aot::screen_manager().detach_registry();
+            if (s_panel) {
+                s_panel->teardown();
+            }
             s_panel.reset();
+            gui::lvgl::unlock_thread();
             return std::unexpected("failed to show Smart Home page");
         }
+        gui::lvgl::unlock_thread();
         start_feed(context);
         link_watcher_ = std::make_unique<WifiLinkWatcher>(s_panel);
         link_watcher_->refresh();
@@ -221,6 +229,7 @@ public:
     {
         stop_feed(context);
         gui::lvgl::lock_thread();
+        close_active_modal();
         jsonui_aot::screen_manager().hide(kScreenId);
         gui::lvgl::unlock_thread();
         return {};
@@ -250,6 +259,7 @@ public:
             link_watcher_.reset();
         }
         gui::lvgl::lock_thread();
+        close_active_modal();
         jsonui_aot::screen_manager().destroy(kScreenId);
         jsonui_aot::screen_manager().unregister_screen(kScreenId);
         jsonui_aot::screen_manager().detach_registry();
@@ -291,8 +301,7 @@ private:
         if (timer) {
             timer_id_ = *timer;
             timer_running_ = true;
-        }
-        else {
+        } else {
             BROOKESIA_LOGW("Smart Home feed timer start failed: %1%", timer.error());
         }
     }

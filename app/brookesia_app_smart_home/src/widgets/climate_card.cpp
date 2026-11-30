@@ -30,9 +30,10 @@ void ClimateCard::adjust_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    lv_obj_t *btn = lv_event_get_target_obj(e);
-    self->state_.setpoint = clamp_setpoint(self->state_.setpoint + (btn == self->minus_ ? -1 : 1));
-    self->write_store();
+    const int delta = lv_event_get_target_obj(e) == self->minus_ ? -1 : 1;
+    self->commit_state([delta](EntityState & state) {
+        state.setpoint = clamp_setpoint(state.setpoint + delta);
+    });
     self->apply_state(self->state_);
 }
 
@@ -45,19 +46,32 @@ void ClimateCard::long_press_cb(lv_event_t *e)
 void ClimateCard::arc_cb(lv_event_t *e)
 {
     auto *self = static_cast<ClimateCard *>(lv_event_get_user_data(e));
-    self->state_.setpoint = clamp_setpoint(lv_arc_get_value(lv_event_get_target_obj(e)));
-    lv_label_set_text_fmt(self->temp_label_, "%d°C", self->state_.setpoint);
-    self->write_store();
+    if (self->suppress_) {
+        return;
+    }
+    const int setpoint = clamp_setpoint(lv_arc_get_value(lv_event_get_target_obj(e)));
+    self->commit_state([setpoint](EntityState & state) {
+        state.setpoint = setpoint;
+    });
+    lv_label_set_text_fmt(self->temp_label_, "%d°C", setpoint);
 }
 
 void ClimateCard::mode_cb(lv_event_t *e)
 {
     auto *self = static_cast<ClimateCard *>(lv_event_get_user_data(e));
+    if (self->suppress_) {
+        return;
+    }
     lv_obj_t *btn = lv_event_get_target_obj(e);
     const int index = static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(btn)));
-    self->state_.mode = kModes[index];
-    lv_label_set_text(self->mode_label_, self->state_.mode.c_str());
-    self->write_store();
+    if (index < 0 || index >= static_cast<int>(sizeof(kModes) / sizeof(kModes[0]))) {
+        return;
+    }
+    const char *mode = kModes[index];
+    self->commit_state([mode](EntityState & state) {
+        state.mode = mode;
+    });
+    lv_label_set_text(self->mode_label_, mode);
 }
 
 void ClimateCard::build_body(lv_obj_t *body)
@@ -111,11 +125,9 @@ void ClimateCard::on_state(const EntityState &state)
     lv_color_t mode_color = theme_.color(theme_.text_ter);
     if (state.mode == "heat") {
         mode_color = theme_.color(theme_.primary);
-    }
-    else if (state.mode == "cool") {
+    } else if (state.mode == "cool") {
         mode_color = theme_.color(theme_.success);
-    }
-    else if (state.mode == "off") {
+    } else if (state.mode == "off") {
         mode_color = theme_.color(theme_.off);
     }
     lv_obj_set_style_text_color(mode_label_, mode_color, 0);
@@ -123,9 +135,9 @@ void ClimateCard::on_state(const EntityState &state)
 
 void ClimateCard::open_modal()
 {
-    Modal modal = open_modal_dialog(theme_, cfg_.title.c_str(), 360, 380);
+    Modal modal = open_modal_dialog(theme_, root_, cfg_.title.c_str(), 360, 380);
     lv_obj_set_flex_align(modal.content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *arc = lv_arc_create(modal.content);
     lv_obj_set_size(arc, 220, 220);
@@ -148,7 +160,7 @@ void ClimateCard::open_modal()
     lv_obj_set_layout(modes, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(modes, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(modes, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
     for (int i = 0; i < 4; ++i) {
         lv_obj_t *btn = lv_button_create(modes);
         lv_obj_set_size(btn, 70, 34);

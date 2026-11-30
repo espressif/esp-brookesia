@@ -22,9 +22,16 @@ namespace esp_brookesia::app::smart_home {
 class BaseCard {
 public:
     BaseCard(CardConfig config, Theme &theme, CardRegistry &registry, EntityStateStore &store)
-        : cfg_(std::move(config)), theme_(theme), registry_(registry), store_(store),
-          state_(cfg_.initial)
+        : cfg_(std::move(config)), theme_(theme), registry_(registry), store_(store)
     {
+        /* JSON initial values only seed a missing entity. Rebuilds read the store
+         * so a later room or category switch keeps the value the user just set. */
+        if (const auto existing = store_.find(cfg_.entity_id)) {
+            state_ = *existing;
+        } else {
+            state_ = cfg_.initial;
+            store_.seed(cfg_.entity_id, state_);
+        }
     }
     virtual ~BaseCard() = default;
 
@@ -56,9 +63,26 @@ protected:
     }
 
     lv_obj_t *flat_container(lv_obj_t *parent);
-    void write_store() const
+    /* Merge one GUI action into the store under its lock, then keep this card's
+     * cache and the other subscribers on that merged snapshot. LVGL callbacks
+     * only. A full overwrite would put a tick's newer progress back to the
+     * value this card cached before the click. */
+    void commit_state(const std::function<void(EntityState &)> &mutator)
     {
-        store_.set(cfg_.entity_id, state_);
+        if (const auto merged = store_.update(cfg_.entity_id, mutator)) {
+            state_ = *merged;
+        } else {
+            mutator(state_);
+            store_.seed(cfg_.entity_id, state_);
+        }
+        if (!registry_.active.load()) {
+            return;
+        }
+        for (BaseCard *card : registry_.find(cfg_.entity_id)) {
+            if (card != this) {
+                card->apply_state(state_);
+            }
+        }
     }
 
     CardConfig cfg_;

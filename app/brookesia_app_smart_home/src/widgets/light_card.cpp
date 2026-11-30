@@ -43,8 +43,9 @@ void LightCard::card_click_cb(lv_event_t *e)
     if (self->suppress_ || lv_event_get_target_obj(e) != self->root_) {
         return;
     }
-    self->state_.on = !self->state_.on;
-    self->write_store();
+    self->commit_state([](EntityState & state) {
+        state.on = !state.on;
+    });
     self->apply_state(self->state_);
 }
 
@@ -65,16 +66,23 @@ void LightCard::brightness_cb(lv_event_t *e)
     if (self->suppress_) {
         return;
     }
-    self->state_.brightness = static_cast<int>(lv_slider_get_value(lv_event_get_target_obj(e)));
-    lv_label_set_text_fmt(self->brightness_label_, "Brightness %d%%", self->state_.brightness);
-    self->write_store();
+    const int brightness = static_cast<int>(lv_slider_get_value(lv_event_get_target_obj(e)));
+    self->commit_state([brightness](EntityState & state) {
+        state.brightness = brightness;
+    });
+    lv_label_set_text_fmt(self->brightness_label_, "Brightness %d%%", brightness);
 }
 
 void LightCard::color_temp_cb(lv_event_t *e)
 {
     auto *self = static_cast<LightCard *>(lv_event_get_user_data(e));
-    self->state_.color_temp = static_cast<int>(lv_slider_get_value(lv_event_get_target_obj(e)));
-    self->write_store();
+    if (self->suppress_) {
+        return;
+    }
+    const int color_temp = static_cast<int>(lv_slider_get_value(lv_event_get_target_obj(e)));
+    self->commit_state([color_temp](EntityState & state) {
+        state.color_temp = color_temp;
+    });
 }
 
 void LightCard::build_body(lv_obj_t *body)
@@ -131,7 +139,7 @@ void LightCard::on_state(const EntityState &state)
 
 void LightCard::open_modal()
 {
-    Modal modal = open_modal_dialog(theme_, cfg_.title.c_str(), 360, 300);
+    Modal modal = open_modal_dialog(theme_, root_, cfg_.title.c_str(), 360, 300);
     slider_row(modal.content, theme_, "Brightness", state_.brightness,
                &LightCard::brightness_cb, this);
     slider_row(modal.content, theme_, "Color Temperature", state_.color_temp,

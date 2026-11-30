@@ -8,7 +8,9 @@
 #include <cmath>
 #include <ctime>
 
+#include "brookesia/app_smart_home/app.hpp"
 #include "private/utils.hpp"
+#include "widgets/modal.hpp"
 
 namespace esp_brookesia::app::smart_home {
 namespace {
@@ -282,9 +284,11 @@ void Panel::rebuild_tabs()
 
 void Panel::rebuild_grid()
 {
-    /* All on the LVGL thread: drop the registry first so no in-flight async
-     * apply can reach a card we are about to destroy, then rebuild the grid
-     * filtered by the active second-level tab. */
+    /* All on the LVGL thread. Close the page modal before the cards it captured
+     * are destroyed, then drop the registry so no in-flight async apply can
+     * reach a card we are about to destroy. The grid is rebuilt filtered by
+     * the active second-level tab. */
+    close_active_modal();
     registry_->clear();
     cards_.clear();
     lv_obj_clean(grid_);
@@ -312,6 +316,8 @@ lv_obj_t *Panel::build(lv_obj_t *parent)
     theme_.build_styles();
 
     root_ = lv_obj_create(parent);
+    mark_modal_page(root_);
+    lv_obj_add_event_cb(root_, &Panel::page_delete_cb, LV_EVENT_DELETE, this);
     lv_obj_set_size(root_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(root_, theme_.color(theme_.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
@@ -409,9 +415,10 @@ lv_obj_t *Panel::build(lv_obj_t *parent)
     lv_obj_set_layout(header, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
 
     title_ = lv_label_create(header);
+    lv_obj_set_user_data(title_, reinterpret_cast<void *>(kSmartHomeTitleTag));
     lv_label_set_text(title_, config_.rooms[0].name.c_str());
     lv_obj_set_style_text_font(title_, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(title_, theme_.color(theme_.text), 0);
@@ -445,6 +452,7 @@ lv_obj_t *Panel::build(lv_obj_t *parent)
     lv_obj_remove_flag(tabbar_, LV_OBJ_FLAG_CLICKABLE);
 
     grid_ = lv_obj_create(content);
+    lv_obj_set_user_data(grid_, reinterpret_cast<void *>(kSmartHomeGridTag));
     lv_obj_set_size(grid_, LV_PCT(100), 0);
     lv_obj_set_flex_grow(grid_, 1);
     lv_obj_set_style_bg_opa(grid_, LV_OPA_TRANSP, 0);
@@ -467,136 +475,142 @@ lv_obj_t *Panel::build(lv_obj_t *parent)
 void Panel::tick()
 {
     /* System app-task thread: only the thread-safe store and the AsyncBridge are
-     * touched here. lv_async_call (inside post_state) takes the GUI lock. */
+     * touched here. post_refresh takes the GUI lock only to queue lv_async_call. */
     const int room = active_room_.load();
     if (room < 0 || room >= static_cast<int>(config_.rooms.size())) {
         return;
     }
     ++tick_count_;
     for (const auto &card_cfg : config_.rooms[room].cards) {
-        EntityState state = store_.get(card_cfg.entity_id);
-        const EntityState prev = state;
-        if (card_cfg.type == "sensor") {
-            state.value += (static_cast<int>(tick_count_ % 5) - 2) * 0.1;
-            if (state.value < 0) {
-                state.value = 0;
-            }
-            state.history.push_back(state.value);
-            if (state.history.size() > 8) {
-                state.history.erase(state.history.begin());
-            }
-        }
-        else if (card_cfg.type == "media" && state.playing) {
-            state.progress = (state.progress + 2) % 100;
-        }
-        else if (card_cfg.type == "socket") {
-            if (state.on) {
-                state.value += (static_cast<int>(tick_count_ % 5) - 2) * 3.0;
+        bool post = false;
+        store_.update(card_cfg.entity_id, [&](EntityState & state) {
+            const EntityState prev = state;
+            if (card_cfg.type == "sensor") {
+                state.value += (static_cast<int>(tick_count_ % 5) - 2) * 0.1;
                 if (state.value < 0) {
                     state.value = 0;
                 }
-            } else {
-                state.value = 0;
-            }
-        }
-        else if (card_cfg.type == "energy") {
-            state.value += 0.1;
-            state.history.push_back(state.value);
-            if (state.history.size() > 8) {
-                state.history.erase(state.history.begin());
-            }
-        }
-        else if (card_cfg.type == "motion") {
-            state.on = (tick_count_ % 6) < 2;
-        }
-        else if (card_cfg.type == "illuminance") {
-            state.value += (static_cast<int>(tick_count_ % 5) - 2) * 15.0;
-            if (state.value < 0) {
-                state.value = 0;
-            } else if (state.value > 1000) {
-                state.value = 1000;
-            }
-        }
-        else if (card_cfg.type == "server") {
-            if (state.on) {
-                state.value += (static_cast<int>(tick_count_ % 5) - 2) * 4.0;
-                if (state.value < 0) {
-                    state.value = 0;
-                } else if (state.value > 100) {
-                    state.value = 100;
+                state.history.push_back(state.value);
+                if (state.history.size() > 8) {
+                    state.history.erase(state.history.begin());
                 }
-            } else {
-                state.value = 0;
-            }
-        }
-        else if (card_cfg.type == "nas") {
-            state.percent += (static_cast<int>(tick_count_ % 7) - 3);
-            if (state.percent < 0) {
-                state.percent = 0;
-            } else if (state.percent > 100) {
-                state.percent = 100;
-            }
-            state.value = state.percent * 0.08;
-        }
-        else if (card_cfg.type == "mini_player" && state.playing) {
-            state.progress = (state.progress + 3) % 100;
-        }
-        else if (card_cfg.type == "max_player" && state.playing) {
-            state.progress = (state.progress + 2) % 100;
-        }
-        else if (card_cfg.type == "electricity") {
-            state.value += (static_cast<int>(tick_count_ % 5) - 2) * 25.0;
-            if (state.value < 0) {
-                state.value = 0;
-            } else if (state.value > 3000) {
-                state.value = 3000;
-            }
-            state.voltage = 220.0 + (static_cast<int>(tick_count_ % 3) - 1) * 2.0;
-            state.current = state.voltage > 0 ? state.value / state.voltage : 0.0;
-        }
-        else if (card_cfg.type == "router") {
-            if (state.on) {
+            } else if (card_cfg.type == "media" && state.playing) {
+                state.progress = (state.progress + 2) % 100;
+            } else if (card_cfg.type == "socket") {
+                if (state.on) {
+                    state.value += (static_cast<int>(tick_count_ % 5) - 2) * 3.0;
+                    if (state.value < 0) {
+                        state.value = 0;
+                    }
+                } else {
+                    state.value = 0;
+                }
+            } else if (card_cfg.type == "energy") {
                 state.value += 0.1;
-                state.percent += (static_cast<int>(tick_count_ % 5) - 2) * 3;
+                state.history.push_back(state.value);
+                if (state.history.size() > 8) {
+                    state.history.erase(state.history.begin());
+                }
+            } else if (card_cfg.type == "motion") {
+                state.on = (tick_count_ % 6) < 2;
+            } else if (card_cfg.type == "illuminance") {
+                state.value += (static_cast<int>(tick_count_ % 5) - 2) * 15.0;
+                if (state.value < 0) {
+                    state.value = 0;
+                } else if (state.value > 1000) {
+                    state.value = 1000;
+                }
+            } else if (card_cfg.type == "server") {
+                if (state.on) {
+                    state.value += (static_cast<int>(tick_count_ % 5) - 2) * 4.0;
+                    if (state.value < 0) {
+                        state.value = 0;
+                    } else if (state.value > 100) {
+                        state.value = 100;
+                    }
+                } else {
+                    state.value = 0;
+                }
+            } else if (card_cfg.type == "nas") {
+                state.percent += (static_cast<int>(tick_count_ % 7) - 3);
                 if (state.percent < 0) {
                     state.percent = 0;
                 } else if (state.percent > 100) {
                     state.percent = 100;
                 }
+                state.value = state.percent * 0.08;
+            } else if (card_cfg.type == "mini_player" && state.playing) {
+                state.progress = (state.progress + 3) % 100;
+            } else if (card_cfg.type == "max_player" && state.playing) {
+                state.progress = (state.progress + 2) % 100;
+            } else if (card_cfg.type == "electricity") {
+                state.value += (static_cast<int>(tick_count_ % 5) - 2) * 25.0;
+                if (state.value < 0) {
+                    state.value = 0;
+                } else if (state.value > 3000) {
+                    state.value = 3000;
+                }
+                state.voltage = 220.0 + (static_cast<int>(tick_count_ % 3) - 1) * 2.0;
+                state.current = state.voltage > 0 ? state.value / state.voltage : 0.0;
+            } else if (card_cfg.type == "router") {
+                if (state.on) {
+                    state.value += 0.1;
+                    state.percent += (static_cast<int>(tick_count_ % 5) - 2) * 3;
+                    if (state.percent < 0) {
+                        state.percent = 0;
+                    } else if (state.percent > 100) {
+                        state.percent = 100;
+                    }
+                }
+            } else if (card_cfg.type == "water_purifier") {
+                state.value += (static_cast<int>(tick_count_ % 5) - 2) * 2.0;
+                if (state.value < 0) {
+                    state.value = 0;
+                }
+                if (tick_count_ % 10 == 0 && state.percent > 0) {
+                    --state.percent;
+                }
             }
+            /* Change-driven refresh: only marshal a redraw when the simulated state
+             * actually changed, avoiding a redundant store write + lv_async_call +
+             * LVGL repaint per idle card every tick. The clock is exempt because it
+             * recomputes from the system wall clock in on_state and needs the
+             * periodic kick even though its seeded state never changes. */
+            post = card_cfg.type == "time" || state != prev;
+        });
+        if (post) {
+            bridge_.post_refresh(card_cfg.entity_id);
         }
-        else if (card_cfg.type == "water_purifier") {
-            state.value += (static_cast<int>(tick_count_ % 5) - 2) * 2.0;
-            if (state.value < 0) {
-                state.value = 0;
-            }
-            if (tick_count_ % 10 == 0 && state.percent > 0) {
-                --state.percent;
-            }
-        }
-        /* Change-driven refresh: only marshal a redraw when the simulated state
-         * actually changed, avoiding a redundant store write + lv_async_call +
-         * LVGL repaint per idle card every tick. The clock is exempt because it
-         * recomputes from the system wall clock in on_state and needs the
-         * periodic kick even though its seeded state never changes. */
-        if (card_cfg.type == "time" || state != prev) {
-            bridge_.post_state(card_cfg.entity_id, state);
-        }
+    }
+}
+
+void Panel::page_delete_cb(lv_event_t *e)
+{
+    auto *self = static_cast<Panel *>(lv_event_get_user_data(e));
+    /* LV_EVENT_DELETE runs before children are freed. Stop the clock and drop
+     * subscriptions here so a queued timer or feed callback cannot touch them.
+     * Styles stay alive until teardown(), after the object tree is gone. */
+    close_active_modal();
+    self->deactivate();
+}
+
+void Panel::deactivate()
+{
+    if (clock_timer_ != nullptr) {
+        lv_timer_delete(clock_timer_);
+        clock_timer_ = nullptr;
+    }
+    clock_ = nullptr;
+    if (registry_) {
+        registry_->active.store(false);
+        registry_->clear();
     }
 }
 
 void Panel::teardown()
 {
-    /* Stop the header clock before any page object is freed so its callback can
-     * never reach a destroyed label. */
-    if (clock_timer_) {
-        lv_timer_delete(clock_timer_);
-        clock_timer_ = nullptr;
-    }
-    clock_ = nullptr;
+    deactivate();
     online_ = nullptr;
-    registry_->active.store(false);
-    registry_->clear();
     cards_.clear();
     theme_.reset_styles();
     root_ = nullptr;

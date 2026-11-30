@@ -30,6 +30,9 @@ public:
 
     lv_obj_t *build(lv_obj_t *parent);
     void tick();
+    /* Stop timers and drop card subscriptions. Safe to call from the page
+     * delete callback and again from on_stop. */
+    void deactivate();
     void teardown();
 
     /* Wi-Fi link indicator input, safe to call from the service thread: only an
@@ -40,6 +43,7 @@ private:
     static void nav_cb(lv_event_t *e);
     static void tab_cb(lv_event_t *e);
     static void clock_timer_cb(lv_timer_t *timer);
+    static void page_delete_cb(lv_event_t *e);
     void rebuild_tabs();
     void rebuild_grid();
     void style_nav(lv_obj_t *btn, bool active);

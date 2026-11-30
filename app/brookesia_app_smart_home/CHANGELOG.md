@@ -11,3 +11,6 @@
 - feat(assets): add a 92x92 JPEG launcher icon with an imageSet index and manifest icon wiring.
 - feat(super): wire the app into the System Super example with a gated device test (`CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST`), kept out of delivery configs by default.
 - fix(consistency): read the SNTP-synced system wall clock for the header time and mirror the launcher Wi-Fi visibility mapping for the Online/Offline link indicator.
+- fix(state): merge GUI field updates under the entity-store lock so a tick's newer media progress is not replaced by a stale card snapshot.
+- fix(modal): keep the dialog backdrop floating on the page and close it before a room rebuild drops the card it captured.
+- fix(deps): require System Core `>=0.8.9,<0.9`, the release that adds `AppGuiRuntime::screen_registry()`.

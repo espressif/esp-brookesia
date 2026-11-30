@@ -5,8 +5,32 @@
  */
 #include "modal.hpp"
 
+#include <cstdint>
+
 namespace esp_brookesia::app::smart_home {
 namespace {
+
+/* Only one modal is open at a time (the backdrop blocks input to the cards
+ * beneath). Track it so the app lifecycle can close it on pause/stop. */
+constexpr uintptr_t kModalPageTag = 0x53485031u;
+lv_obj_t *s_active_backdrop = nullptr;
+
+lv_obj_t *modal_page(lv_obj_t *anchor)
+{
+    for (lv_obj_t *obj = anchor; obj != nullptr; obj = lv_obj_get_parent(obj)) {
+        if (reinterpret_cast<uintptr_t>(lv_obj_get_user_data(obj)) == kModalPageTag) {
+            return obj;
+        }
+    }
+    return nullptr;
+}
+
+void backdrop_delete_cb(lv_event_t *e)
+{
+    if (lv_event_get_target_obj(e) == s_active_backdrop) {
+        s_active_backdrop = nullptr;
+    }
+}
 
 void backdrop_cb(lv_event_t *e)
 {
@@ -24,11 +48,39 @@ void close_cb(lv_event_t *e)
 
 } // namespace
 
-Modal open_modal_dialog(Theme &theme, const char *title, int width, int height)
+void mark_modal_page(lv_obj_t *page)
 {
+    if (page != nullptr) {
+        lv_obj_set_user_data(page, reinterpret_cast<void *>(kModalPageTag));
+    }
+}
+
+void close_active_modal()
+{
+    if (s_active_backdrop != nullptr && lv_obj_is_valid(s_active_backdrop)) {
+        lv_obj_delete(s_active_backdrop);
+    }
+    s_active_backdrop = nullptr;
+}
+
+Modal open_modal_dialog(Theme &theme, lv_obj_t *anchor, const char *title, int width, int height)
+{
+    close_active_modal();
     Modal modal;
-    modal.backdrop = lv_obj_create(lv_layer_top());
+    lv_obj_t *page = modal_page(anchor);
+    if (page == nullptr) {
+        page = lv_layer_top();
+    }
+    modal.backdrop = lv_obj_create(page);
+    /* The page root is a row flex. A normal child would be laid out after the
+     * sidebar and shrink the content. FLOATING keeps the page geometry and
+     * covers the sidebar, so the first tap on a room only dismisses the modal. */
+    lv_obj_add_flag(modal.backdrop, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_size(modal.backdrop, LV_PCT(100), LV_PCT(100));
+    lv_obj_align(modal.backdrop, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_move_foreground(modal.backdrop);
+    s_active_backdrop = modal.backdrop;
+    lv_obj_add_event_cb(modal.backdrop, backdrop_delete_cb, LV_EVENT_DELETE, nullptr);
     lv_obj_set_style_bg_color(modal.backdrop, theme.color(theme.bg), 0);
     lv_obj_set_style_bg_opa(modal.backdrop, LV_OPA_70, 0);
     lv_obj_set_style_border_width(modal.backdrop, 0, 0);
@@ -58,7 +110,7 @@ Modal open_modal_dialog(Theme &theme, const char *title, int width, int height)
     lv_obj_set_layout(header, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                         LV_FLEX_ALIGN_CENTER);
+                          LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *label = lv_label_create(header);
     lv_label_set_text(label, title);

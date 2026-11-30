@@ -81,13 +81,16 @@ void LightOverviewCard::row_click_cb(lv_event_t *e)
         return;
     }
     const auto &row = self->rows_[index];
-    EntityState st = self->store_.get(row.entity_id);
-    st.on = !st.on;
-    self->store_.set(row.entity_id, st);
+    const auto updated = self->store_.update(row.entity_id, [](EntityState & state) {
+        state.on = !state.on;
+    });
+    if (!updated) {
+        return;
+    }
     /* Already on the LVGL thread: refresh every card subscribed to this light so
      * the overview and the light's own card stay in sync. */
     for (BaseCard *card : self->registry_.find(row.entity_id)) {
-        card->apply_state(st);
+        card->apply_state(*updated);
     }
 }
 
