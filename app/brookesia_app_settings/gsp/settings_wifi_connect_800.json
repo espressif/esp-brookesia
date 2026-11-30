@@ -1,0 +1,277 @@
+{
+  "screen": "settings_wifi_connect",
+  "w": 800,
+  "h": 480,
+  "screen_bg": "#F4F5F7",
+  "font": "brookesia_gui_gsp/DejaVuSans.ttf",
+  "default_font_size": 24,
+  "objects": [
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "page_background",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "bg_color": {
+        "theme": "page_bg"
+      }
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "header_bar",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 59,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "radius": 14
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "header_back",
+      "bind": "header_back",
+      "x": 12,
+      "y": 7,
+      "w": 69,
+      "h": 45,
+      "text": "Back",
+      "font_size": 18,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 11,
+      "callback": "header_back",
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "header_title",
+      "bind": "header_title",
+      "x": 94,
+      "y": 13,
+      "w": 664,
+      "h": 34,
+      "text": "Connect to Wi-Fi",
+      "font_size": 26,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "network_card",
+      "x": 42,
+      "y": 82,
+      "w": 716,
+      "h": 90,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "radius": 14
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "ssid",
+      "bind": "ssid",
+      "x": 61,
+      "y": 91,
+      "w": 678,
+      "h": 35,
+      "text": "",
+      "font_size": 24,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+      "font_charset_file": "fonts/ssid_latin_greek_cyrillic.txt"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "detail",
+      "bind": "detail",
+      "x": 61,
+      "y": 134,
+      "w": 678,
+      "h": 24,
+      "text": "",
+      "font_size": 16,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "password_caption",
+      "bind": "password_caption",
+      "x": 42,
+      "y": 191,
+      "w": 716,
+      "h": 24,
+      "text": "Network password",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "container",
+      "parent": -1,
+      "name": "password_card",
+      "x": 42,
+      "y": 224,
+      "w": 716,
+      "h": 80,
+      "bg_color": {
+        "theme": "surface"
+      },
+      "radius": 14
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "password_value",
+      "bind": "password_value",
+      "x": 61,
+      "y": 249,
+      "w": 492,
+      "h": 34,
+      "text": "Enter password",
+      "font_size": 21,
+      "fg_color": {
+        "theme": "text"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "edit_password",
+      "bind": "edit_password",
+      "x": 577,
+      "y": 239,
+      "w": 164,
+      "h": 48,
+      "text": "Edit password",
+      "font_size": 18,
+      "bg_color": {
+        "theme": "control"
+      },
+      "fg_color": {
+        "theme": "text"
+      },
+      "radius": 11,
+      "callback": "edit_password",
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "status",
+      "bind": "status",
+      "x": 42,
+      "y": 323,
+      "w": 716,
+      "h": 45,
+      "text": "Enter the network password, then tap Connect.",
+      "font_size": 18,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "button",
+      "parent": -1,
+      "name": "connect",
+      "bind": "connect",
+      "x": 550,
+      "y": 386,
+      "w": 208,
+      "h": 51,
+      "text": "Connect",
+      "font_size": 18,
+      "bg_color": {
+        "theme": "accent"
+      },
+      "fg_color": {
+        "theme": "on_accent"
+      },
+      "radius": 11,
+      "callback": "connect",
+      "enabled": true,
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    },
+    {
+      "type": "label",
+      "parent": -1,
+      "name": "hint",
+      "bind": "hint",
+      "x": 42,
+      "y": 454,
+      "w": 716,
+      "h": 20,
+      "text": "Passwords are saved by the Wi-Fi service only after a successful connection.",
+      "font_size": 14,
+      "fg_color": {
+        "theme": "muted"
+      },
+      "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    }
+  ],
+  "themes": {
+    "accent": {
+      "type": "color",
+      "default": "#0A84FF",
+      "dynamic": true
+    },
+    "control": {
+      "type": "color",
+      "default": "#E8E8EA",
+      "dynamic": true
+    },
+    "muted": {
+      "type": "color",
+      "default": "#636366",
+      "dynamic": true
+    },
+    "on_accent": {
+      "type": "color",
+      "default": "#FFFFFF",
+      "dynamic": true
+    },
+    "page_bg": {
+      "type": "color",
+      "default": "#F4F5F7",
+      "dynamic": true
+    },
+    "surface": {
+      "type": "color",
+      "default": "#FFFFFF",
+      "dynamic": true
+    },
+    "text": {
+      "type": "color",
+      "default": "#1C1C1E",
+      "dynamic": true
+    }
+  }
+}

@@ -35,7 +35,7 @@ class ScenarioApplicabilityTest(unittest.TestCase):
     def test_static_scenarios_do_not_grade_fps(self):
         """A screen that stops redrawing reports fps 0 without being a failure."""
         row = load_thresholds()["fps"]
-        for scenario in ("steady_state", "screen_cycle"):
+        for scenario in ("steady_state", "screen_cycle", "scene_cycle"):
             self.assertTrue(
                 scenario_row(row, scenario).get("record"),
                 "%s must not be graded against the sustained-load fps floor" % scenario,

@@ -8,6 +8,7 @@ from brookesia_gui_perf.report import build_report, validate_report
 from brookesia_gui_perf.parser import RunRecords
 from brookesia_gui_perf.spec_coverage import (
     COLLECTED,
+    PENDING,
     assess_coverage,
     assess_dimensions,
     canonical_fields,
@@ -66,6 +67,56 @@ class TestSpecCoverage(unittest.TestCase):
             self.assertIn(entry["status"], {"collected", "not_applicable", "pending_instrumentation"})
             if entry["status"] != COLLECTED:
                 self.assertTrue(entry.get("reason"))
+
+    def test_oom_events_distinguishes_placeholder_zero_from_a_real_observation(self):
+        pending = assess_coverage({"scenarios": {}})
+        self.assertEqual(pending["oom_events"]["status"], PENDING)
+
+        placeholder = assess_coverage({
+            "scenarios": {
+                "steady_state": {"metrics": {"oom_events": {"mean": 0.0, "n": 290}}},
+            },
+        })
+        self.assertEqual(placeholder["oom_events"]["status"], PENDING)
+
+        counted_zero = assess_coverage({
+            "scenarios": {
+                "steady_state": {
+                    "metrics": {
+                        "oom_events": {
+                            "mean": 0.0,
+                            "n": 30,
+                            "collection": "failed_alloc_counter",
+                        },
+                    },
+                },
+            },
+        })
+        self.assertEqual(counted_zero["oom_events"]["status"], COLLECTED)
+
+        observed = assess_coverage({
+            "scenarios": {
+                "steady_state": {"metrics": {"oom_events": {"mean": 2.0, "n": 30}}},
+            },
+        })
+        self.assertEqual(observed["oom_events"]["status"], COLLECTED)
+
+    def test_aggregate_tags_placeholder_and_observed_oom_events(self):
+        records = _records()
+        for sample in records.samples:
+            sample["metrics"]["oom_events"] = 0.0
+        report = build_report(records, warmup=0)
+        block = report["scenarios"]["composite_stress"]["metrics"]["oom_events"]
+        self.assertEqual(block["collection"], "placeholder")
+        self.assertEqual(report["metadata"]["acceptance"]["oom_events"]["status"], PENDING)
+
+        records = _records()
+        for sample in records.samples:
+            sample["metrics"]["oom_events"] = 1.0
+        report = build_report(records, warmup=0)
+        block = report["scenarios"]["composite_stress"]["metrics"]["oom_events"]
+        self.assertEqual(block["collection"], "failed_alloc_counter")
+        self.assertEqual(report["metadata"]["acceptance"]["oom_events"]["status"], COLLECTED)
 
     def test_present_metric_marks_field_collected(self):
         report = {"scenarios": {"s": {"metrics": {"fps": {"mean": 48.0}, "sram_free_kb": {}}}}}

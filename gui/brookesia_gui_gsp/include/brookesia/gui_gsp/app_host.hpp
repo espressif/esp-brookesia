@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <span>
@@ -54,4 +55,20 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// One published session instance. identity 0 means nothing is borrowable.
+// stop() clears the identity before Session::stop frees the object. The next
+// successful start publishes a new identity, including when the address is reused.
+struct SessionBorrowTicket {
+    void *handle = nullptr;
+    uint64_t identity = 0;
+};
+
+SessionBorrowTicket session_borrow_ticket();
+
+// publish runs after a session exists. release runs before that object is freed
+// and must revoke the identity publish created. copy snapshots the current
+// ticket. Null hooks leave the host unchanged.
+void set_session_probe(void (*publish)(void *handle), void (*release)(void *handle),
+                       void (*copy)(void **handle, uint64_t *identity));
 } // namespace esp_brookesia::gui::gsp

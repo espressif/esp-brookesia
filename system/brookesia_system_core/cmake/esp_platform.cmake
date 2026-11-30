@@ -33,10 +33,20 @@ if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
         message(FATAL_ERROR "brookesia_gui_gsp bundle helper is unavailable")
     endif()
     gsp_enable_freetype()
+    # Scene resolution follows the board, mirroring the perf_eval carrier's
+    # corpus switch: the S31 Korvo1 board runs the 800x480 rescaled copies
+    # (generated from these same sources by perf_eval's gen_s31_scenes.py), so
+    # the framework shell session renders at the panel's native size instead of
+    # crashing on out-of-bounds geometry.
+    if(CONFIG_ESP_BOARD_ESP32_S31_KORVO1)
+        set(super_shell_suffix "_800")
+    else()
+        set(super_shell_suffix "_1024")
+    endif()
     set(super_shell_scenes
-        "${COMPONENT_DIR}/gsp/super_launcher_1024.json"
-        "${COMPONENT_DIR}/gsp/super_keyboard_1024.json"
-        "${COMPONENT_DIR}/gsp/super_dialog_1024.json"
+        "${COMPONENT_DIR}/gsp/super_launcher${super_shell_suffix}.json"
+        "${COMPONENT_DIR}/gsp/super_keyboard${super_shell_suffix}.json"
+        "${COMPONENT_DIR}/gsp/super_dialog${super_shell_suffix}.json"
     )
     brookesia_gsp_prepare_theme(super_shell_light_scenes light ${super_shell_scenes})
     brookesia_gsp_prepare_theme(super_shell_dark_scenes dark ${super_shell_scenes})

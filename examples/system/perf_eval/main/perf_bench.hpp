@@ -108,6 +108,15 @@ public:
     // takes it as a C string purely to avoid a redundant copy.
     void metadata(const char *metadata_json);
 
+    // The runtime_type field of the metadata record header. The LVGL carrier
+    // keeps the "JSON_UI" default; the GSP carrier sets "GSP_BUNDLE" before its
+    // metadata call. Only literal strings are accepted: the value is inserted
+    // into the JSON record unescaped, and callers pass compile-time constants.
+    void set_runtime_type(const char *type) noexcept
+    {
+        runtime_type_ = type;
+    }
+
     std::int32_t sample_count() const noexcept
     {
         return sample_count_;
@@ -128,6 +137,7 @@ private:
     char buffer_[kBufferSize] {};
     std::size_t used_ = 0;
     std::int32_t sample_count_ = 0;
+    const char *runtime_type_ = "JSON_UI";
     const char *avg_scenario_ = nullptr;
     std::uint32_t avg_factor_ = 1;
     std::uint32_t avg_count_ = 0;

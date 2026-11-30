@@ -59,6 +59,54 @@ class GateTests(unittest.TestCase):
         violations = check_validity(meta)
         self.assertTrue(any("draw_buf_ratio" in v for v in violations))
 
+    def test_non_mapping_benchmark_validity_does_not_raise(self):
+        meta = copy.deepcopy(self.base["metadata"])
+        meta["benchmark_validity"] = True
+        violations = check_validity(meta)
+        self.assertEqual(
+            violations,
+            ["benchmark_validity must be a mapping, got bool"],
+        )
+
+    def test_non_finite_draw_buf_ratio_is_rejected(self):
+        # JSON 1e309 loads as inf. A lower-bound compare is false for inf, so
+        # both sides used to pass validity and cross would grade them.
+        meta = copy.deepcopy(self.base["metadata"])
+        meta["benchmark_validity"]["draw_buf_ratio"] = float("inf")
+        violations = check_validity(meta)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("not a finite value", violations[0])
+        self.assertNotIn("<", violations[0])
+        other = copy.deepcopy(self.base)
+        other["metadata"]["benchmark_validity"]["draw_buf_ratio"] = float("inf")
+        paired = check_gate(self.base, other)
+        self.assertTrue(any("not a finite value" in item for item in paired))
+
+    def test_oversized_integer_draw_buf_ratio_does_not_raise(self):
+        # JSON without a decimal point stays an int. float() of 1 followed
+        # by 309 zeros raises OverflowError, which used to abort cross
+        # before any diagnostic file was written. 1e309 is the float-inf case.
+        huge = 10 ** 309
+        meta = copy.deepcopy(self.base["metadata"])
+        meta["benchmark_validity"]["draw_buf_ratio"] = huge
+        violations = check_validity(meta)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("not a finite value", violations[0])
+        self.assertNotIn("<", violations[0])
+        other = copy.deepcopy(self.base)
+        other["metadata"]["benchmark_validity"]["draw_buf_ratio"] = huge
+        paired = check_gate(self.base, other)
+        self.assertTrue(any("not a finite value" in item for item in paired))
+
+    def test_non_string_log_level_does_not_raise(self):
+        meta = copy.deepcopy(self.base["metadata"])
+        meta["benchmark_validity"]["log_level"] = ["WARN"]
+        violations = check_validity(meta)
+        self.assertEqual(
+            violations,
+            ["benchmark_validity.log_level must be a string, got ['WARN']"],
+        )
+
 
 class WorktreeGateTests(unittest.TestCase):
     """A dirty-tree baseline must not be paired with a clean-tree run.

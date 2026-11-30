@@ -84,8 +84,14 @@ def run_test(dut: Dut) -> None:
         f'{json_line.group(1)}/{json_line.group(2)}'
     )
 
-    # section 1.3 probes. Without these lines doc-load has nothing to segment.
+    # The profile line is logged inside the parser, before load_json returns.
+    # The marker is printed only after that return. Default sdkconfig enables
+    # PROFILE and boots at INFO, so both must appear. A capture that keeps
+    # the marker but drops stage(parse_root_json) fails here; doc-load reads
+    # the profile line and cannot recover the stage from the marker. A WARN
+    # boot still prints the marker, but this default test is the INFO image.
     dut.expect(r'profile: .*stage\(parse_root_json\)', timeout=EXPECT_TIMEOUT_S)
+    dut.expect(r'PerfEval: root document parsed', timeout=EXPECT_TIMEOUT_S)
 
     mounted = dut.expect(
         r'PerfEval: mounted (\d+) screens over the whole Golden Case \((\d+) failed\)',
@@ -142,4 +148,20 @@ def test_esp32_p4_function_ev(dut: Dut) -> None:
 )
 @pytest.mark.timeout(BENCH_TIMEOUT_S)
 def test_esp32_p4x_function_ev(dut: Dut) -> None:
+    run_test(dut)
+
+
+@pytest.mark.target('esp32s31')
+@pytest.mark.env('esp32_s31_korvo1_board')
+@pytest.mark.parametrize(
+    'target, config',
+    [
+        ('esp32s31', 'esp32_s31_korvo1'),
+    ],
+)
+@pytest.mark.timeout(BENCH_TIMEOUT_S)
+def test_esp32_s31_korvo1(dut: Dut) -> None:
+    # The Golden Case run_test is board-agnostic: the embedded corpus and the
+    # screen/object gates do not depend on the panel (the constants profiles
+    # carry the 800x480 geometry).
     run_test(dut)

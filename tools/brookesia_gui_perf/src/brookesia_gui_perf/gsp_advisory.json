@@ -1,0 +1,179 @@
+{
+  "_doc": "GSP advisory bands, per contract cell (scenario/metric), non-gating. Consumed only by the cross command to annotate comparable GSP cells whose judged value breaches a band derived from the observed GSP captures of the 20261112 and 20261113 evidence sets (v1 r1/r2 + v3 r1/r2, comparable cells only). Direction higher_better breaches below advisory_below; lower_better breaches above advisory_above. Regenerate from new capture generations as they accumulate.",
+  "advisory": {
+    "feedback_delay/event_dispatch_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 2.29,
+      "basis": "max observed 1.8302 over 2 GSP captures x 1.25"
+    },
+    "lifecycle_leak/psram_free_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 14856.16,
+      "basis": "min observed 19808.2231 over 2 GSP captures x 0.75"
+    },
+    "lifecycle_leak/psram_leak_kb": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.01,
+      "basis": "max observed 0.0015 over 2 GSP captures x 1.25"
+    },
+    "lifecycle_leak/psram_peak_kb": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.04,
+      "basis": "max observed 0.0279 over 2 GSP captures x 1.25"
+    },
+    "lifecycle_leak/sram_free_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 239.26,
+      "basis": "min observed 319.0201 over 2 GSP captures x 0.75"
+    },
+    "lifecycle_leak/sram_leak_kb": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.01,
+      "basis": "max observed 0.0004 over 2 GSP captures x 1.25"
+    },
+    "lifecycle_leak/sram_peak_kb": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.01,
+      "basis": "max observed 0.0059 over 2 GSP captures x 1.25"
+    },
+    "mixed_load/event_dispatch_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.87,
+      "basis": "max observed 0.6954 over 2 GSP captures x 1.25"
+    },
+    "mixed_load/fps": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 38.23,
+      "basis": "min observed 50.9831 over 2 GSP captures x 0.75"
+    },
+    "mixed_load/submit_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.11,
+      "basis": "max observed 0.0801 over 2 GSP captures x 1.25"
+    },
+    "open_fixed/submit_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.01,
+      "basis": "max observed 0.0034 over 2 GSP captures x 1.25"
+    },
+    "push_ladder/fps": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 44.09,
+      "basis": "min observed 58.7968 over 2 GSP captures x 0.75"
+    },
+    "push_ladder/saturated_updates_per_s": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 4397.82,
+      "basis": "min observed 5863.7625 over 2 GSP captures x 0.75"
+    },
+    "push_ladder/submit_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.06,
+      "basis": "max observed 0.0466 over 2 GSP captures x 1.25"
+    },
+    "push_load/flush_rate": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 44.51,
+      "basis": "min observed 59.3551 over 2 GSP captures x 0.75"
+    },
+    "push_load/fps": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 44.51,
+      "basis": "min observed 59.3551 over 2 GSP captures x 0.75"
+    },
+    "push_load/sram_free_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 239.26,
+      "basis": "min observed 319.0260 over 2 GSP captures x 0.75"
+    },
+    "push_load/submit_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.08,
+      "basis": "max observed 0.0601 over 2 GSP captures x 1.25"
+    },
+    "push_load/updates_per_s": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 227.2,
+      "basis": "min observed 302.9348 over 2 GSP captures x 0.75"
+    },
+    "scene_cycle/fps": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 0.0,
+      "basis": "min observed 0.0000 over 2 GSP captures x 0.75"
+    },
+    "scene_cycle/submit_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 0.03,
+      "basis": "max observed 0.0189 over 2 GSP captures x 1.25"
+    },
+    "startup/submit_ms": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 676.44,
+      "basis": "max observed 541.1486 over 2 GSP captures x 1.25"
+    },
+    "steady_state/psram_frag_rate_pct": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 2.24,
+      "basis": "max observed 1.7871 over 2 GSP captures x 1.25"
+    },
+    "steady_state/psram_free_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 14856.14,
+      "basis": "min observed 19808.1869 over 2 GSP captures x 0.75"
+    },
+    "steady_state/psram_largest_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 14592.0,
+      "basis": "min observed 19456.0000 over 2 GSP captures x 0.75"
+    },
+    "steady_state/sram_frag_rate_pct": {
+      "direction": "lower_better",
+      "judge": "mean",
+      "advisory_above": 18.45,
+      "basis": "max observed 14.7577 over 2 GSP captures x 1.25"
+    },
+    "steady_state/sram_free_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 239.26,
+      "basis": "min observed 319.0208 over 2 GSP captures x 0.75"
+    },
+    "steady_state/sram_largest_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 204.0,
+      "basis": "min observed 272.0000 over 2 GSP captures x 0.75"
+    },
+    "steady_state/stack_hwm_worker0_kb": {
+      "direction": "higher_better",
+      "judge": "mean",
+      "advisory_below": 9.06,
+      "basis": "min observed 12.0820 over 2 GSP captures x 0.75"
+    }
+  }
+}

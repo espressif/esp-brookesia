@@ -125,6 +125,26 @@ std::expected<ExpandedBundle, std::string> expand_compiled_bundle(std::span<cons
 }
 #endif
 
+using PublishHook = void (*)(void *);
+using ReleaseHook = void (*)(void *);
+using CopyHook = void (*)(void **, uint64_t *);
+
+std::atomic<PublishHook> s_publish{nullptr};
+std::atomic<ReleaseHook> s_release{nullptr};
+std::atomic<CopyHook> s_copy{nullptr};
+
+void publish_borrow(Session &session)
+{
+    if (!session.running()) {
+        return;
+    }
+    void *handle = session.handle();
+    const PublishHook publish = s_publish.load(std::memory_order_acquire);
+    if (handle != nullptr && publish != nullptr) {
+        publish(handle);
+    }
+}
+
 } // namespace
 
 class AppHost::Impl {
@@ -142,6 +162,19 @@ AppHost::AppHost()
 
 AppHost::~AppHost()
 {
+    // Session cleanup frees the object after this destructor returns. Revoke
+    // the borrow first, including when the caller destroyed the host without
+    // an explicit stop().
+    void *borrowed = nullptr;
+    if ((impl_ != nullptr) && impl_->session.running()) {
+        borrowed = impl_->session.handle();
+    }
+    if (borrowed != nullptr) {
+        const auto release = s_release.load(std::memory_order_acquire);
+        if (release != nullptr) {
+            release(borrowed);
+        }
+    }
     clear_current(this);
 }
 
@@ -185,6 +218,7 @@ std::expected<void, std::string> AppHost::start(
         impl_->event_user_ctx = nullptr;
         return std::unexpected("Failed to start GSP session");
     }
+    publish_borrow(impl_->session);
     return {};
 }
 
@@ -232,6 +266,7 @@ std::expected<void, std::string> AppHost::start(
             impl_->event_user_ctx = nullptr;
             return std::unexpected("Failed to start GSP session with expanded compiler bundle");
         }
+        publish_borrow(impl_->session);
         return {};
     }
 #endif
@@ -259,12 +294,41 @@ std::expected<void, std::string> AppHost::start(
         impl_->event_user_ctx = nullptr;
         return std::unexpected("Failed to start GSP session");
     }
+    publish_borrow(impl_->session);
     return {};
 #endif
 }
 
+SessionBorrowTicket session_borrow_ticket()
+{
+    SessionBorrowTicket ticket;
+    const CopyHook copy = s_copy.load(std::memory_order_acquire);
+    if (copy != nullptr) {
+        copy(&ticket.handle, &ticket.identity);
+    }
+    return ticket;
+}
+
+void set_session_probe(void (*publish)(void *handle), void (*release)(void *handle),
+                       void (*copy)(void **handle, uint64_t *identity))
+{
+    s_publish.store(publish, std::memory_order_release);
+    s_release.store(release, std::memory_order_release);
+    s_copy.store(copy, std::memory_order_release);
+}
+
 std::expected<void, std::string> AppHost::stop()
 {
+    void *borrowed = nullptr;
+    if (impl_->session.running()) {
+        borrowed = impl_->session.handle();
+    }
+    if (borrowed != nullptr) {
+        const auto release = s_release.load(std::memory_order_acquire);
+        if (release != nullptr) {
+            release(borrowed);
+        }
+    }
     if (!impl_->session.stop()) {
         return std::unexpected("Failed to stop GSP session");
     }

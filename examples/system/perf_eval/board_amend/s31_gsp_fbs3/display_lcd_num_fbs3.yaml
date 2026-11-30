@@ -1,0 +1,11 @@
+# Devices fragment for the s31_gsp_fbs3 amend (esp_board_manager merges a
+# fragment's devices into the selected board's board_devices.yaml by name,
+# deep-merging the config maps - num_fbs replaces, every other field of the
+# display_lcd rgb_panel_config is kept). Applies only to the S31 Korvo1 GSP
+# perf_eval build; see board_amend.yaml in this directory.
+version: 1.0.0
+devices:
+  - name: display_lcd
+    config:
+      rgb_panel_config:
+        num_fbs: 3

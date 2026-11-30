@@ -4,6 +4,18 @@ config PERF_EVAL_NOTE
     bool
     default n
 
+config PERF_EVAL_BENCH_VALIDITY
+    bool "Declare benchmark validity from the compiled log level and asserts"
+    default n
+    help
+        Off, the carrier emits the archived P4X validity block and the
+        sdkconfig hash stays comparable with that baseline. On, together
+        with CONFIG_LOG_DEFAULT_LEVEL_WARN and
+        CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE in
+        sdkconfig.defaults.bench_validity, the declaration is taken from
+        this build and the hash identifies a different generation. The
+        default chain does not set this symbol.
+
 config PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT
     bool "Allow reformatting the benchmark data partition on boot"
     default n
@@ -14,6 +26,22 @@ config PERF_EVAL_ALLOW_DESTRUCTIVE_FORMAT
         Only boards dedicated to benchmarking may enable this; the CI board
         configs do so explicitly.
 
+config PERF_EVAL_DISPLAY_WIDTH
+    int
+    default 800 if ESP_BOARD_ESP32_S31_KORVO1
+    default 1024
+    help
+        Panel width of the benchmark target. The P4 Golden Case boards are
+        1024x600; the S31 Korvo1 board's RGB panel is 800x480. Used by the
+        metadata and the carrier's panel sanity check.
+
+config PERF_EVAL_DISPLAY_HEIGHT
+    int
+    default 480 if ESP_BOARD_ESP32_S31_KORVO1
+    default 600
+    help
+        Panel height counterpart of PERF_EVAL_DISPLAY_WIDTH.
+
 config PERF_EVAL_BOARD_ID
     string "Board id recorded in the [BENCH] metadata"
     default ""
@@ -21,6 +49,20 @@ config PERF_EVAL_BOARD_ID
         Set by each board config file. The CI build does not pass BOARD and hands
         the component a generated sdkconfig path, so the id has to come from the
         config the job selected.
+
+config PERF_EVAL_GSP_CARRIER
+    bool "Build the perf_eval carrier for the GSP backend"
+    default n
+    select BROOKESIA_SYSTEM_CORE_ENABLE_GSP_BACKEND
+    help
+        Set from sdkconfig.ci.backend_gsp. Selecting the system-core gate is
+        what reveals the GSP member of the BROOKESIA_GUI_BACKEND choice, which
+        the same fragment then selects. The gate itself is promptless, and
+        defaults files cannot assign promptless symbols, so it has to be
+        reached through this select — the pattern
+        examples/system/gsp_app/main/Kconfig.projbuild uses. LVGL builds keep
+        this unset; its "is not set" line is a comment and does not enter the
+        sdkconfig hash.
 
 endmenu
 

@@ -152,8 +152,9 @@ target_test_examples_system_perf_eval:
     - .rules:build:examples_system_perf_eval
   # Advisory on purpose: this is the first hardware run. Section 3.1's gates
   # (all screens mounted, object count, completion marker) are structural and
-  # board-independent, but give the serial path a few green cycles on the
-  # tagged runner before flipping this to false to make them blocking.
+  # board-independent. Flip allow_failure to false after three consecutive
+  # green runs of this job on the tagged runner. Until that bar is met, a
+  # red job stays advisory and must not block the pipeline.
   allow_failure: true
   needs:
     - job: "build_examples_system_perf_eval"
@@ -171,5 +172,44 @@ target_test_examples_system_perf_eval:
     - longtime
   variables:
     TEST_TARGET: ${IDF_TARGET}
-    TEST_FOLDER: examples/system/perf_eval
+    # This file only: a folder-wide run would also collect the GSP test, whose
+    # binary its own build job puts under the IDF version pinned below; the
+    # root conftest resolves build dirs under $IDF_VERSION, and both backends
+    # keep their own versioned tree.
+    TEST_FOLDER: examples/system/perf_eval/pytest_perf_eval.py
+    TEST_ENV: ${ENV_TAG}
+# system/perf_eval GSP backend
+target_test_examples_system_perf_eval_gsp:
+  extends:
+    - .target_test_template
+    - .rules:build:examples_system_perf_eval
+  # Advisory on purpose, same posture as the LVGL job above: this is the first
+  # hardware run for the GSP carrier. The asserts are structural (backend named
+  # on the carrier line, GSP_BUNDLE runtime type, scenario markers, completed
+  # record). Flip allow_failure to false after three consecutive green runs
+  # of this job on the tagged runner. Until that bar is met, a red job stays
+  # advisory and must not block the pipeline.
+  allow_failure: true
+  needs:
+    - job: "build_examples_system_perf_eval_gsp"
+      artifacts: true
+      optional: true
+  parallel:
+    # Keep matrix values literal. GitLab shows raw variable names in matrix job names instead of expanded values.
+    matrix:
+      - IDF_TARGET: esp32p4
+        IDF_VERSION: "6.2"
+        ENV_TAG: "esp32p4x_function_ev_board"
+  tags:
+    - ${IDF_TARGET}
+    - ${ENV_TAG}
+    - longtime
+  variables:
+    TEST_TARGET: ${IDF_TARGET}
+    # This file only, and IDF_VERSION "6.2" to match the GSP build job's image:
+    # the pytest file parametrizes config='gsp', so the root conftest resolves
+    # 6.2/build_esp32p4_gsp — exactly the directory the wrapper's GSP branch
+    # produces. A folder-wide run would re-run the LVGL test here against the
+    # 6.2 tree this job does not have.
+    TEST_FOLDER: examples/system/perf_eval/pytest_perf_eval_gsp.py
     TEST_ENV: ${ENV_TAG}

@@ -10,6 +10,7 @@ import unittest
 
 from brookesia_gui_perf.cli import main
 from brookesia_gui_perf.report import validate_report
+from tests.synthetic_logs import coldboot_noise
 from tests.test_report import make_records
 
 
@@ -96,21 +97,21 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(main(["aggregate", str(opt_log), "-o", str(opt_json)]), 0)
             self.assertEqual(main(["gate", str(base_json), str(opt_json)]), 1)
 
-    def test_e2e_real_p4_fixture_does_not_crash(self):
-        """The genuine P4 serial stream must flow through the whole CLI.
+    def test_e2e_coldboot_noise_fails_cleanly(self):
+        """A genuine P4 serial stream's shapes must flow through the whole CLI.
 
-        The real log carries no [BENCH] records because the device-side emitter
-        is out of scope for this phase, so aggregate is expected to fail
-        cleanly rather than emit a malformed report or raise.
+        The synthetic cold-boot stream reproduces a real boot's line shapes
+        and carries no [BENCH] records, so aggregate is expected to fail
+        cleanly (exit 1, no report) rather than emit a malformed report or
+        raise.
         """
-        path = pathlib.Path(__file__).parent / "fixtures" / "real_p4_coldboot.log"
-        self.assertTrue(path.is_file(), f"missing real fixture: {path}")
         with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp) / "coldboot_noise.log"
+            log.write_text(coldboot_noise(), encoding="utf-8")
             out = pathlib.Path(tmp) / "out.json"
-            rc = main(["aggregate", str(path), "-o", str(out)])
-            self.assertIn(rc, (0, 1), f"unexpected rc={rc}")
-            if rc == 0 and out.is_file():
-                self.assertEqual(validate_report(json.loads(out.read_text(encoding="utf-8"))), [])
+            rc = main(["aggregate", str(log), "-o", str(out)])
+            self.assertEqual(rc, 1, "noise-only stream must fail cleanly")
+            self.assertFalse(out.is_file(), "no report may be written for a noise-only stream")
 
 
 if __name__ == "__main__":

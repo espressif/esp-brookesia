@@ -140,6 +140,14 @@ devices:
         data_width: 16
         in_color_format: LCD_COLOR_FMT_RGB565
         out_color_format: LCD_COLOR_FMT_RGB565
+        # 2 framebuffers (the master/LVGL budget): the shared board stays at
+        # the LVGL image's budget. The GSP build, whose display-present RGB
+        # path borrows 3, requests the third buffer through its own
+        # gen-bmgr-config amend (examples/system/perf_eval/board_amend/
+        # s31_gsp_fbs3), so the extra 768 KiB PSRAM buffer is only spent on
+        # the GSP image. 2 makes esp_lcd_rgb_panel_get_frame_buffer reject
+        # the GSP session's 3-buffer request with "invalid frame buffer
+        # number" - the amend exists exactly for that path.
         num_fbs: 2
         bounce_buffer_size_px: 0
         dma_burst_size: 128

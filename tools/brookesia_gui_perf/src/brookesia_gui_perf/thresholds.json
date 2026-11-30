@@ -64,6 +64,9 @@
       "screen_cycle": {
         "record": true
       },
+      "scene_cycle": {
+        "record": true
+      },
       "binding_push": {
         "pass_a_min": 30,
         "pass_b_min": 20,
@@ -147,6 +150,11 @@
     "direction": "lower_better",
     "judge": "mean",
     "budget": "psram"
+  },
+  "oom_events": {
+    "direction": "lower_better",
+    "judge": "mean",
+    "record_only": true
   },
   "doc_load_transient_kb": {
     "direction": "lower_better",
