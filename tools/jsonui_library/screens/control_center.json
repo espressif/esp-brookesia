@@ -1,0 +1,140 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "control_center",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "Column",
+        "gap": "12dp"
+      },
+      "placement": {
+        "width": "800dp",
+        "height": "480dp"
+      },
+      "style": {
+        "bgColor": "#0F172A",
+        "padding": "16dp"
+      },
+      "frontmatter": {
+        "title": "Control Center",
+        "category": "scenes",
+        "description": "中控模板；来源 feat/jsonui-editor-toolchain@30577d38 tools/jsonui_library/screens/home.json sha256=e61b3e56eb600335ee3d6f4d943f42ca83ba53134dbbfdf5b502018203443d23，适配为仅用 button/card/climate_tile 三个组件"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "title",
+          "labelProps": {
+            "text": "Control Center"
+          },
+          "style": {
+            "textColor": "#F8FAFC",
+            "fontSize": "20sp"
+          }
+        },
+        {
+          "type": "templateRef",
+          "id": "climate_living",
+          "templateId": "climate_tile",
+          "overrides": {
+            "title": {
+              "labelProps": {
+                "text": "Living room"
+              }
+            },
+            "temperature": {
+              "labelProps": {
+                "text": "22°C"
+              }
+            },
+            "setpoint": {
+              "rangeProps": {
+                "value": 22
+              }
+            }
+          }
+        },
+        {
+          "type": "templateRef",
+          "id": "climate_bedroom",
+          "templateId": "climate_tile",
+          "overrides": {
+            "title": {
+              "labelProps": {
+                "text": "Bedroom"
+              }
+            },
+            "temperature": {
+              "labelProps": {
+                "text": "19°C"
+              }
+            },
+            "setpoint": {
+              "rangeProps": {
+                "value": 19
+              }
+            }
+          }
+        },
+        {
+          "type": "container",
+          "id": "actions",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "Row",
+            "gap": "12dp"
+          },
+          "placement": {
+            "width": "wrap",
+            "height": "wrap"
+          },
+          "children": [
+            {
+              "type": "templateRef",
+              "id": "all_off",
+              "templateId": "button",
+              "overrides": {
+                "label": {
+                  "labelProps": {
+                    "text": "All off"
+                  }
+                }
+              }
+            },
+            {
+              "type": "templateRef",
+              "id": "scenes",
+              "templateId": "button",
+              "overrides": {
+                "label": {
+                  "labelProps": {
+                    "text": "Scenes"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "templateRef",
+          "id": "summary",
+          "templateId": "card",
+          "overrides": {
+            "title": {
+              "labelProps": {
+                "text": "Home"
+              }
+            },
+            "body": {
+              "labelProps": {
+                "text": "2 zones · all devices reachable"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

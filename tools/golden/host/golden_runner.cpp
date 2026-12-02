@@ -16,6 +16,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "boost/json.hpp"
 #include "lvgl.h"
@@ -38,10 +39,12 @@ extern "C" const lv_image_dsc_t jsonui_image_icon_ok __attribute__((weak));
 
 namespace {
 
-constexpr int32_t kWidth = 320;
-constexpr int32_t kHeight = 480;
+constexpr int32_t kDefaultWidth = 320;
+constexpr int32_t kDefaultHeight = 480;
 
-lv_color_t g_frame[kWidth * kHeight];
+int32_t g_width = kDefaultWidth;
+int32_t g_height = kDefaultHeight;
+std::vector<uint16_t> g_frame;
 lv_display_t *g_display = nullptr;
 
 void ensure_storage_service()
@@ -105,6 +108,8 @@ struct Options {
     std::string out;
     std::string env = "width=320,height=480,density=1.0,font_scale=1.0,language=en,theme=default";
     std::string asset_path;
+    int32_t width = 0;
+    int32_t height = 0;
 };
 
 uint32_t tick_ms()
@@ -122,17 +127,21 @@ void flush_cb(lv_display_t *display, const lv_area_t *, uint8_t *)
     lv_display_flush_ready(display);
 }
 
-void ensure_display()
+void ensure_display(int32_t width, int32_t height)
 {
     if (g_display != nullptr) {
         return;
     }
+    g_width = width > 0 ? width : kDefaultWidth;
+    g_height = height > 0 ? height : kDefaultHeight;
+    g_frame.assign(static_cast<size_t>(g_width) * static_cast<size_t>(g_height), 0);
     lv_init();
     lv_tick_set_cb(tick_ms);
-    g_display = lv_display_create(kWidth, kHeight);
+    g_display = lv_display_create(g_width, g_height);
     lv_display_set_color_format(g_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(
-        g_display, g_frame, nullptr, sizeof(g_frame), LV_DISPLAY_RENDER_MODE_FULL
+        g_display, g_frame.data(), nullptr,
+        g_frame.size() * sizeof(uint16_t), LV_DISPLAY_RENDER_MODE_FULL
     );
     lv_display_set_flush_cb(g_display, flush_cb);
     lv_display_set_default(g_display);
@@ -191,6 +200,18 @@ Options parse_options(int argc, char **argv)
             next(options.out);
         } else if (key == "--env") {
             next(options.env);
+        } else if (key == "--width") {
+            std::string raw;
+            next(raw);
+            if (!raw.empty()) {
+                options.width = std::stoi(raw);
+            }
+        } else if (key == "--height") {
+            std::string raw;
+            next(raw);
+            if (!raw.empty()) {
+                options.height = std::stoi(raw);
+            }
         } else if (key == "--asset-path") {
             next(options.asset_path);
         } else if (key == "--help" || key == "-h") {
@@ -309,21 +330,51 @@ boost::json::object dump_object(lv_obj_t *obj)
 
 bool write_outputs(const std::string &prefix, lv_obj_t *root)
 {
+    const size_t expected_pixels = static_cast<size_t>(g_width) * static_cast<size_t>(g_height);
+    if (g_width <= 0 || g_height <= 0 || g_frame.size() != expected_pixels) {
+        std::cerr << "invalid framebuffer size: got " << g_frame.size()
+                  << " pixels, expected " << expected_pixels << '\n';
+        return false;
+    }
+
     std::ofstream json(prefix + ".json", std::ios::binary | std::ios::trunc);
     if (!json) {
         std::cerr << "cannot open " << prefix << ".json\n";
         return false;
     }
     json << boost::json::serialize(dump_object(root)) << '\n';
+    json.flush();
+    if (!json.good()) {
+        std::cerr << "write failed for " << prefix << ".json\n";
+        return false;
+    }
 
     std::ofstream meta(prefix + ".meta", std::ios::binary | std::ios::trunc);
-    meta << "width=" << kWidth << "\nheight=" << kHeight << "\nformat=rgb565\n";
+    if (!meta) {
+        std::cerr << "cannot open " << prefix << ".meta\n";
+        return false;
+    }
+    meta << "width=" << g_width << "\nheight=" << g_height << "\nformat=rgb565\n";
+    meta.flush();
+    if (!meta.good()) {
+        std::cerr << "write failed for " << prefix << ".meta\n";
+        return false;
+    }
 
     std::ofstream raw(prefix + ".raw", std::ios::binary | std::ios::trunc);
+    if (!raw) {
+        std::cerr << "cannot open " << prefix << ".raw\n";
+        return false;
+    }
     raw.write(
-        reinterpret_cast<const char *>(g_frame),
-        static_cast<std::streamsize>(sizeof(g_frame))
+        reinterpret_cast<const char *>(g_frame.data()),
+        static_cast<std::streamsize>(g_frame.size() * sizeof(uint16_t))
     );
+    raw.flush();
+    if (!raw.good()) {
+        std::cerr << "write failed for " << prefix << ".raw\n";
+        return false;
+    }
     return true;
 }
 
@@ -337,9 +388,20 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    const auto environment = parse_environment(options.env);
+    auto environment = parse_environment(options.env);
+    if (options.width > 0) {
+        environment.width_px = options.width;
+    }
+    if (options.height > 0) {
+        environment.height_px = options.height;
+    }
+    if (environment.width_px <= 0 || environment.height_px <= 0) {
+        std::cerr << "invalid display dimensions: "
+                  << environment.width_px << "x" << environment.height_px << '\n';
+        return 1;
+    }
     ensure_storage_service();
-    ensure_display();
+    ensure_display(environment.width_px, environment.height_px);
 
     lv_obj_t *root = nullptr;
     std::unique_ptr<esp_brookesia::gui::Runtime> runtime_holder;

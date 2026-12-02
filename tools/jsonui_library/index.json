@@ -1,0 +1,39 @@
+{
+  "version": "jsonui-library/1",
+  "name": "ESP-Brookesia JSON UI component library (MVP: 1 template + 3 components)",
+  "categories": {
+    "actions": [
+      "button"
+    ],
+    "content": [
+      "card"
+    ],
+    "scenes": [
+      "climate_tile"
+    ]
+  },
+  "components": {
+    "button": {
+      "path": "components/button/root.json",
+      "category": "actions"
+    },
+    "card": {
+      "path": "components/card/root.json",
+      "category": "content"
+    },
+    "climate_tile": {
+      "path": "components/climate_tile/root.json",
+      "category": "scenes"
+    }
+  },
+  "screens": {
+    "control_center": {
+      "path": "screens/control_center.json"
+    }
+  },
+  "flows": {
+    "main": {
+      "path": "flows/main.json"
+    }
+  }
+}

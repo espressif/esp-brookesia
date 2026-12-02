@@ -1,0 +1,9 @@
+{
+  "type": "screenFlow",
+  "id": "main",
+  "screens": [
+    "control_center"
+  ],
+  "initial": "control_center",
+  "transitions": []
+}

@@ -13,6 +13,7 @@ exclude: |
     | .*/squareline_ui/.*
     | .*.wasm
     | .*.elf
+    | .*.raw
     | service/agent/brookesia_agent_coze/coze/.*
     | service/agent/brookesia_agent_openai/openai/.*
     | service/agent/brookesia_agent_xiaozhi/xiaozhi/.*

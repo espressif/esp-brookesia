@@ -1,0 +1,270 @@
+{
+  "schema": "jsonui-d-to-e-contract/1",
+  "owner": "Agent D / MARS-7 (T4 · Templates / Components)",
+  "baseline_commit": "e01c914620a5f4e7e62c797b6d490fb748931c61",
+  "scope": {
+    "templates": [
+      "control_center"
+    ],
+    "components": [
+      "button",
+      "card",
+      "climate_tile"
+    ],
+    "flows": [
+      "main"
+    ],
+    "excluded_v2": [
+      "full 32-component library",
+      "128 examples",
+      "Figma bridge",
+      "TemplatePackage/ComponentDescriptor",
+      "brookesia create scaffold"
+    ]
+  },
+  "artifacts": [
+    {
+      "id": "screen.control_center",
+      "path": "tools/jsonui_library/screens/control_center.json",
+      "sha256": "46123f8075ebad61f43c112554f6d6c5a0978aa19965cb7f0fd44dda213babbb"
+    },
+    {
+      "id": "component.button",
+      "path": "tools/jsonui_library/components/button/root.json",
+      "sha256": "26150096bc664698b4db6834609eaa7a262f9754ec97c1915278f198393bff57"
+    },
+    {
+      "id": "component.card",
+      "path": "tools/jsonui_library/components/card/root.json",
+      "sha256": "421e4a2566cf6251e3c86cc0b4cff8ffdc1de136df881b542328c7a068fcbe9f"
+    },
+    {
+      "id": "component.climate_tile",
+      "path": "tools/jsonui_library/components/climate_tile/root.json",
+      "sha256": "3a37ff4c2b10ad7e1dc7e485ff1e194cadf35884fbe36700bbcc3a29bf595709"
+    },
+    {
+      "id": "flow.main",
+      "path": "tools/jsonui_library/flows/main.json",
+      "sha256": "f79da05aef7f7c8c5dcda0006f177bcde9861b85b69131163345050155576c34"
+    },
+    {
+      "id": "library.index",
+      "path": "tools/jsonui_library/index.json",
+      "sha256": "dbe2d9b0c291cf61f6f951f36762f62cd8b4c9e712be415ddf4ee488c80ff39f"
+    },
+    {
+      "id": "library.validate",
+      "path": "tools/jsonui_library/validate.py",
+      "sha256": "5a34b0241082840c3ac59a0054331cdc0ade494b0d6ca5553b51d26fdffbbed0"
+    },
+    {
+      "id": "golden.tree_ir",
+      "path": "tools/jsonui_library/golden/tree_control_center_ir.json",
+      "sha256": "103ab08e821a5bf340a178fe40ce53bbfec3b8484aac7e1f72392965b9eb1de4"
+    },
+    {
+      "id": "golden.tree_rendered",
+      "path": "tools/jsonui_library/golden/tree_control_center_rendered.json",
+      "sha256": "66dc7b2ffd401379c2017859053da34d28a5f513be89e031e3bb0e90c2dffe24"
+    },
+    {
+      "id": "golden.pixel_rgb565",
+      "path": "tools/jsonui_library/golden/pixel_control_center.raw",
+      "sha256": "db2f97b8733850b797a5440facea4376bcc09fc9b9cd4078f0cc120ff43d70c1"
+    },
+    {
+      "id": "gate.tree_pixel",
+      "path": "tools/jsonui_library/check_golden.py",
+      "sha256": "c5131a8309f28210d0e4e0ae60fe4cc782198b68d9cf6cfbf661ce2e00605f7f"
+    },
+    {
+      "id": "gate.lifecycle",
+      "path": "tools/jsonui_library/run_lifecycle.py",
+      "sha256": "faa4ffbbc228f58e41c4a7ff235941763a365f7dbcd7d746778454b7259342b9"
+    },
+    {
+      "id": "gate.idf_build",
+      "path": "tools/jsonui_library/check_idf_build.py",
+      "sha256": "e29e0895e297ae32c0f81ee82c615ce09ed19add6e738805207d9b507c6031c4"
+    },
+    {
+      "id": "gate.contract",
+      "path": "tools/jsonui_library/check_contract.py",
+      "sha256": "795d4d68a7565d8225a0b95bd19285f730ea17424753aad18fcdfe53e42bb844"
+    },
+    {
+      "id": "gate.it_acceptance",
+      "path": "tools/jsonui_library/acceptance/run_it_acceptance.py",
+      "sha256": "57ed355b5abddc35c08aac0f5eb08bc5a0e5a2bd67a0d3b0e98226689fa3c5e0"
+    },
+    {
+      "id": "gate.runtime_dispatch",
+      "path": "tools/jsonui_library/host/dispatch_test.cpp",
+      "sha256": "062216fde7a774272da443e20f7dee7e0001eb0e93d430a511c0e5e542f86ed2"
+    },
+    {
+      "id": "gate.runtime_dispatch_cmake",
+      "path": "tools/jsonui_library/host/CMakeLists.txt",
+      "sha256": "21bb50733a48c13312ebce8a525fa6ae487d36c61080b359b80792c2c4e164ab"
+    },
+    {
+      "id": "tests.component_library",
+      "path": "tools/jsonui_codegen/tests/test_component_library.py",
+      "sha256": "c863cf07c2b2f2a9e53d86b393381967c9f2adb8e50f6864586389d2d1cbb005"
+    }
+  ],
+  "structure": {
+    "index": {
+      "components": [
+        "button",
+        "card",
+        "climate_tile"
+      ],
+      "screens": [
+        "control_center"
+      ],
+      "flows": [
+        "main"
+      ]
+    },
+    "control_center": {
+      "root_type": "viewScreen",
+      "template_refs": {
+        "button": 2,
+        "card": 1,
+        "climate_tile": 2
+      },
+      "template_refs_total": 5
+    },
+    "flow_main": {
+      "id": "main",
+      "initial": "control_center",
+      "screens": [
+        "control_center"
+      ],
+      "transitions": 0
+    },
+    "aot_entry": "lv_obj_t *control_center_page_create(lv_obj_t *parent)",
+    "runtime_actions": [
+      "library.button.clicked",
+      "library.climate_tile.power_toggled",
+      "library.climate_tile.setpoint_changed"
+    ],
+    "runtime_actions_note": "Dispatched from the event's emitAction effect (per-instance data, handler receives the source object). events[].action stays empty: a non-empty action on a shared template is rejected once instantiated twice (Document action must be unique). card is content-only and dispatches nothing."
+  },
+  "gates": [
+    {
+      "id": "component_library_tests",
+      "command": "python3 -m unittest tools.jsonui_codegen.tests.test_component_library",
+      "requires": [
+        "build/tools/jsonui_codegen_host/jsonui_ir_dump",
+        "build/tools/jsonui_library_lifecycle_asan/jsonui_control_center_lifecycle"
+      ],
+      "criteria": "28 passed, 0 skipped",
+      "covers": [
+        "IT-01",
+        "IT-07"
+      ]
+    },
+    {
+      "id": "library_build",
+      "command": "python3 tools/jsonui_library/validate.py --out build/t4-validate",
+      "requires": [
+        "build/tools/jsonui_codegen_host/jsonui_ir_dump"
+      ],
+      "criteria": "exit code 0 and generated/playground flows present",
+      "covers": [
+        "IT-01",
+        "IT-07"
+      ]
+    },
+    {
+      "id": "tree_pixel_golden",
+      "command": "python3 tools/jsonui_library/check_golden.py --build-dir build/golden/host2 --generated-root build/generated --ir-dump build/tools/jsonui_codegen_host/jsonui_ir_dump",
+      "requires": [
+        "build/golden/host2 configured with -DBROOKESIA_GOLDEN_SAMPLES=control_center"
+      ],
+      "criteria": "4/4 PASS, tree diff <= 1px, pixel diff <= 0.001",
+      "covers": [
+        "IT-01",
+        "IT-07"
+      ]
+    },
+    {
+      "id": "it_acceptance",
+      "command": "python3 tools/jsonui_library/acceptance/run_it_acceptance.py --build-dir build/golden/host2 --lvgl-dir <toolkit>/simulator/components/lvgl",
+      "requires": [
+        "build/tools/jsonui_codegen_host/jsonui_ir_dump",
+        "golden host configured with -DBROOKESIA_GOLDEN_SAMPLES=control_center_mut;component_subset",
+        "exported-host build prerequisites: gcc-13/g++-13, Boost 1.87 CMake configs, SDL2, Freetype, LVGL tree, lv_conf.h"
+      ],
+      "criteria": "32/32 PASS: IT-07 modify->codegen->run (IR delta confined, mutated page runtime vs AOT tree/pixel = 0), IT-07 ui-studio Runtime ZIP -> import-runtime -> export -> exported host project builds and runs the mutated page, IT-01 3 components x 2 instances runtime vs AOT tree/pixel = 0, IT-01 runtime dispatch + bindings (6 instances, 3 action names, distinct targets, slider value at dispatch, content-only card silent, subject write hides/restores the bound label); negative control (undeclared edit) must fail",
+      "covers": [
+        "IT-01",
+        "IT-07"
+      ]
+    },
+    {
+      "id": "it_runtime_dispatch",
+      "command": "cmake -S tools/jsonui_library/host -B build/tools/jsonui_library_dispatch -DBROOKESIA_LIFECYCLE_GENERATED_DIR=build/generated/control_center -DBROOKESIA_DISPATCH_GENERATED_DIR=build/generated/component_subset ... && cmake --build build/tools/jsonui_library_dispatch --target jsonui_component_subset_dispatch && build/tools/jsonui_library_dispatch/jsonui_component_subset_dispatch",
+      "requires": [
+        "build/generated/component_subset (run_it_acceptance.py generates it)",
+        "LVGL tree, lv_conf.h, gcc-13/g++-13, Boost 1.87 CMake configs"
+      ],
+      "criteria": "exit code 0 and 16 [PASS] lines: 6 instances located, 3 action names dispatched per instance, distinct targets, slider value at dispatch, content-only card silent, subject write hides/restores the bound label on both instances, page deleted cleanly. Removing one emitAction effect must make 3 checks FAIL.",
+      "covers": [
+        "IT-01"
+      ]
+    },
+    {
+      "id": "lifecycle_asan_lsan",
+      "command": "python3 tools/jsonui_library/run_lifecycle.py --lvgl-dir <toolkit>/simulator/components/lvgl",
+      "requires": [
+        "LVGL tree",
+        "build/tools/jsonui_codegen_host/jsonui_ir_dump"
+      ],
+      "criteria": "10 rounds, active screen children 0, live heap unchanged, no LeakSanitizer report",
+      "covers": [
+        "IT-01",
+        "IT-07"
+      ]
+    },
+    {
+      "id": "idf_build_p4",
+      "command": "python3 tools/jsonui_library/check_idf_build.py --idf-path <esp-idf> --board esp32_p4x_function_ev",
+      "requires": [
+        "ESP-IDF export.sh"
+      ],
+      "criteria": "compile-only PASS, control_center.elf produced (NOT a device run)",
+      "covers": [
+        "IT-01"
+      ]
+    },
+    {
+      "id": "idf_build_s31",
+      "command": "python3 tools/jsonui_library/check_idf_build.py --idf-path <esp-idf> --board esp32_s31_korvo1 --out build/t4_idf_s31",
+      "requires": [
+        "ESP-IDF export.sh with esp32s31 target support"
+      ],
+      "criteria": "compile-only PASS, control_center.elf produced (NOT a device run)",
+      "covers": [
+        "IT-01"
+      ]
+    }
+  ],
+  "boundaries": {
+    "incomplete": [
+      "real-board P4 /dev/ttyACM0 (esp32-p4-function-ev) tree/pixel, real trigger, destroy-without-leak: no flash authorization, no device attached",
+      "real-board S31 /dev/ttyUSB0 (esp32_s31_korvo1) tree/pixel, real trigger, destroy-without-leak: no flash authorization, no device attached"
+    ],
+    "not_closable_by_d": [
+      "MARS-8 IT-01 / IT-07: E-side run_poc.py / fixtures.yaml integration lives in Agent E files",
+      "MARS-7 final PASS: blocked by MARS-4 (in_review) and MARS-6 (blocked) not PASS"
+    ],
+    "rules": [
+      "SKIP / NO_DATA is INCOMPLETE, never PASS",
+      "compile success is not device success"
+    ]
+  }
+}
