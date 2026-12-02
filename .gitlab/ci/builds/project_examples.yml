@@ -136,9 +136,19 @@ build_examples_system_perf_eval:
     - .build_template
     # Every perf_eval board config is a sdkconfig.ci.board.* file, so the board
     # has to reach the build through that glob; a bare EXAMPLE_CONFIG would
-    # build the carrier against the wrong display pipeline.
+    # build the carrier against the wrong display pipeline. The P4 wildcard
+    # also matches esp32_p4_function_ev. Both images were archived together,
+    # and job 107930716 then failed the upload with HTTP 413. The target test
+    # only flashes esp32_p4x_function_ev. before_script and script share one
+    # shell, so the export below is what the template build command uses.
     - .build_idf_release_version_with_board
     - .rules:build:examples_system_perf_eval
+  before_script:
+    - |
+      if [ "${EXAMPLE_TARGET}" = "esp32p4" ]; then
+        export EXAMPLE_CONFIG="sdkconfig.ci.board.esp32_p4x_function_ev="
+      fi
+      echo "perf_eval: target=${EXAMPLE_TARGET} config=${EXAMPLE_CONFIG}"
   timeout: 3 hour
   variables:
     EXAMPLE_DIR: examples/system/perf_eval
