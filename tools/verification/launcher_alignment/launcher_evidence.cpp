@@ -290,18 +290,20 @@ bool run_probe(const std::filesystem::path &out_path, int rounds, const std::str
     }
 
     // Duplicate the probe lines into the log file; stdout stays observable.
-    auto emit = [&log, &task](const char *context) {
+    auto emit = [&log, &task](const char *context, int round_id) {
         const unsigned stack_words = host_stack_usage_words();
         const probe::MemoryProbeSample sample = probe::memory_probe_sample();
         if (sample.monitor == nullptr) {
             return sample;
         }
-        std::printf("LVGL_PROBE v=1 monitor=%s context=%s heap_used=%zu heap_peak=%zu "
+        std::printf("LVGL_PROBE v=1 monitor=%s round=%d context=%s heap_used=%zu heap_peak=%zu "
                     "objects=%u task=%s stack_hwm=%u\n",
-                    sample.monitor, context, sample.heap_used, sample.heap_peak, sample.objects,
+                    sample.monitor, round_id, context, sample.heap_used, sample.heap_peak, sample.objects,
                     task.c_str(), stack_words);
         std::fflush(stdout);
-        log << "LVGL_PROBE v=1 monitor=" << sample.monitor << " context=" << context
+        log << "LVGL_PROBE v=1 monitor=" << sample.monitor
+            << " round=" << round_id
+            << " context=" << context
             << " heap_used=" << sample.heap_used
             << " heap_peak=" << sample.heap_peak
             << " objects=" << sample.objects
@@ -337,8 +339,8 @@ bool run_probe(const std::filesystem::path &out_path, int rounds, const std::str
         require(system.stop_app(launcher_id).has_value(), "warmup stop_app");
     }
 
-    emit("before");
-    for (int round = 0; round < rounds; ++round) {
+    for (int round = 1; round <= rounds; ++round) {
+        emit("before", round);
         const auto start = system.start_app(launcher_id);
         require(start.has_value(), "round start_app");
         const auto stop = system.stop_app(launcher_id);
@@ -346,8 +348,8 @@ bool run_probe(const std::filesystem::path &out_path, int rounds, const std::str
         if (!start || !stop) {
             break;
         }
+        emit("after", round);
     }
-    emit("after");
 
     system.stop();
     return g_failures == 0;
@@ -467,6 +469,31 @@ bool run_allocator_selftest(const std::filesystem::path &out_path)
                     base.used_blocks + 1, base.used_bytes + 2048);
     lv_free(block);
     expect_counters(check, log, "free-after-realloc-null", read_alloc_counters(),
+                    base.used_blocks, base.used_bytes);
+
+    // Overflow guard: malloc/realloc with size near SIZE_MAX must fail cleanly
+    // without wrapping header + size or corrupting existing blocks/counters.
+    const std::size_t overflow_size = std::numeric_limits<std::size_t>::max();
+    void *overflow_alloc = lv_malloc(overflow_size);
+    ++check.cases;
+    if (overflow_alloc != nullptr) {
+        ++check.failures;
+        lv_free(overflow_alloc);
+    }
+    expect_counters(check, log, "malloc-overflow-rejected", read_alloc_counters(),
+                    base.used_blocks, base.used_bytes);
+
+    void *guarded = lv_malloc(64);
+    void *overflow_realloc = lv_realloc(guarded, overflow_size);
+    ++check.cases;
+    if (overflow_realloc != nullptr) {
+        ++check.failures;
+        guarded = overflow_realloc;
+    }
+    expect_counters(check, log, "realloc-overflow-preserves-block", read_alloc_counters(),
+                    base.used_blocks + 1, base.used_bytes + 64);
+    lv_free(guarded);
+    expect_counters(check, log, "free-after-realloc-overflow", read_alloc_counters(),
                     base.used_blocks, base.used_bytes);
 
     // Steady state: repeated grow cycles must not accumulate phantom blocks.

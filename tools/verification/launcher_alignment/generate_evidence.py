@@ -12,8 +12,8 @@ Produces, inside the evidence directory:
     tree at that geometry (LVGL, host);
   * ``<target>.build_config.txt`` — the build config the dump was generated with;
   * ``probe/lvgl-probe.log`` + ``probe/lvgl-probe-report.json`` — the
-    ``LVGL_PROBE ... monitor=counting`` before/after snapshots around a 10-round
-    start/stop life cycle and the fail-closed judge report;
+    ``LVGL_PROBE ... monitor=counting round=<n>`` per-round before/after
+    snapshots across the start/stop life cycle and the fail-closed judge report;
   * ``allocator-selftest/selftest.log`` — the counting allocator's own contract
     test (``malloc -> realloc grow/shrink -> free`` returns ``used_cnt`` and the
     byte counters to baseline).
@@ -191,7 +191,12 @@ def main(argv: list[str] | None = None) -> int:
         logdir / "lvgl-probe.log",
     )
     result = subprocess.run(
-        [sys.executable, str(judge), "--log", str(probe_log), "--report", str(probe_report)],
+        [
+            sys.executable, str(judge),
+            "--log", str(probe_log),
+            "--report", str(probe_report),
+            "--expected-rounds", str(args.probe_rounds),
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

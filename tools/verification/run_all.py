@@ -1273,6 +1273,8 @@ def build_steps(
         ]
         if getattr(args, "probe_log", None):
             command += ["--log", args.probe_log]
+        if getattr(args, "probe_expected_rounds", None) is not None:
+            command += ["--expected-rounds", str(args.probe_expected_rounds)]
         steps.append(make_step("resource-no-growth", command, env=env))
 
     if "perf" in args.layers:
@@ -1458,6 +1460,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--probe-log", help="serial log with LVGL_PROBE lines for numeric no-growth judging",
+    )
+    parser.add_argument(
+        "--probe-expected-rounds",
+        type=int,
+        default=None,
+        help="minimum complete probe rounds required when judging --probe-log",
     )
     parser.add_argument(
         "--expected-commit", help="expected commit for performance evidence (default: HEAD)",

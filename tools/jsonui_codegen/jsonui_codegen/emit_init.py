@@ -165,7 +165,7 @@ def render_init(doc_name: str, ir: dict[str, Any], subject_types: dict[str, str]
         lines.extend(_i18n_lines(doc_name, i18n))
         lines.append("")
 
-    lines.append(f"void {doc_name}_init(const char *asset_path)")
+    lines.append(f"bool {doc_name}_init(const char *asset_path)")
     lines.append("{")
     lines.append(f"    s_{doc_name}_asset_path = asset_path;")
     if plan["eager_lines"]:
@@ -180,9 +180,9 @@ def render_init(doc_name: str, ir: dict[str, Any], subject_types: dict[str, str]
         lines.append("    /* Data subjects */")
         for key in sorted(subject_types):
             if subject_types[key] == "string":
-                lines.append(f"    jsonui_subject_register_string({c_string(key)}, \"\");")
+                lines.append(f"    if (!jsonui_subject_register_string({c_string(key)}, \"\")) {{ return false; }}")
             else:
-                lines.append(f"    jsonui_subject_register_int({c_string(key)}, 0);")
+                lines.append(f"    if (!jsonui_subject_register_int({c_string(key)}, 0)) {{ return false; }}")
 
     lines.append("    /* Screen descriptors */")
     lines.append("    static const jsonui_screen_desc_t screens[] = {")
@@ -224,6 +224,7 @@ def render_init(doc_name: str, ir: dict[str, Any], subject_types: dict[str, str]
                 )
             else:
                 lines.append(f"    jsonui_screen_bind_action({c_string(action)}, {c_string(target)});")
+    lines.append("    return true;")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -239,7 +240,7 @@ def render_header(doc_name: str, ir: dict[str, Any]) -> str:
         'extern "C" {',
         "#endif",
         "",
-        f"void {doc_name}_init(const char *asset_path);",
+        f"bool {doc_name}_init(const char *asset_path);",
         f"bool {doc_name}_resource_load(const char *id);",
         f"void {doc_name}_set_language(const char *language);",
         "",
@@ -282,7 +283,7 @@ def render_test_adapter(doc_name: str, ir: dict[str, Any]) -> str:
         "#include <string.h>",
         f'#include "jsonui_{doc_name}.h"',
         "",
-        f"void jsonui_golden_test_init(const char *asset_path) {{ {doc_name}_init(asset_path); }}",
+        f"void jsonui_golden_test_init(const char *asset_path) {{ (void){doc_name}_init(asset_path); }}",
         "",
         "lv_obj_t *jsonui_golden_test_create(const char *screen, lv_obj_t *parent)",
         "{",
@@ -322,7 +323,7 @@ def render_facade(doc_name: str, ir: dict[str, Any]) -> tuple[str, str]:
             'extern "C" {',
             "#endif",
             "",
-            f"void {init_symbol}(const char *asset_path);",
+            f"bool {init_symbol}(const char *asset_path);",
             f"const char *{screen_symbol}(void);",
             "",
             "#ifndef JSONUI_APP_FACADE_NO_ALIAS",
@@ -342,7 +343,7 @@ def render_facade(doc_name: str, ir: dict[str, Any]) -> tuple[str, str]:
             '#include "jsonui_app_facade.h"',
             f'#include "jsonui_{doc_name}.h"',
             "",
-            f"void {init_symbol}(const char *asset_path) {{ {doc_name}_init(asset_path); }}",
+            f"bool {init_symbol}(const char *asset_path) {{ return {doc_name}_init(asset_path); }}",
             f"const char *{screen_symbol}(void) {{ return {c_string(first_screen)}; }}",
             "",
         ]

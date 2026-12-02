@@ -55,25 +55,25 @@ void jsonui_i18n_refresh(void);
 /* Data subjects                                                              */
 /* ------------------------------------------------------------------------- */
 
-void jsonui_subject_register_int(const char *key, int32_t initial);
-void jsonui_subject_register_string(const char *key, const char *initial);
-void jsonui_subject_set_int(const char *key, int32_t value);
-void jsonui_subject_set_string(const char *key, const char *value);
+bool jsonui_subject_register_int(const char *key, int32_t initial);
+bool jsonui_subject_register_string(const char *key, const char *initial);
+bool jsonui_subject_set_int(const char *key, int32_t value);
+bool jsonui_subject_set_string(const char *key, const char *value);
 int32_t jsonui_subject_get_int(const char *key);
 const char *jsonui_subject_get_string(const char *key);
 bool jsonui_subject_has(const char *key);
 void jsonui_subject_reset(void);
 
-void jsonui_bind_label_text(lv_obj_t *obj, const char *key);
-void jsonui_bind_text_input(lv_obj_t *obj, const char *key);
-void jsonui_bind_placeholder(lv_obj_t *obj, const char *key);
-void jsonui_bind_value(lv_obj_t *obj, const char *key);
-void jsonui_bind_checked(lv_obj_t *obj, const char *key);
-void jsonui_bind_selected(lv_obj_t *obj, const char *key);
-void jsonui_bind_hidden(lv_obj_t *obj, const char *key);
-void jsonui_bind_disabled(lv_obj_t *obj, const char *key);
-void jsonui_bind_click_area(lv_obj_t *obj, const char *key);
-void jsonui_bind_step(lv_obj_t *obj, const char *key);
+bool jsonui_bind_label_text(lv_obj_t *obj, const char *key);
+bool jsonui_bind_text_input(lv_obj_t *obj, const char *key);
+bool jsonui_bind_placeholder(lv_obj_t *obj, const char *key);
+bool jsonui_bind_value(lv_obj_t *obj, const char *key);
+bool jsonui_bind_checked(lv_obj_t *obj, const char *key);
+bool jsonui_bind_selected(lv_obj_t *obj, const char *key);
+bool jsonui_bind_hidden(lv_obj_t *obj, const char *key);
+bool jsonui_bind_disabled(lv_obj_t *obj, const char *key);
+bool jsonui_bind_click_area(lv_obj_t *obj, const char *key);
+bool jsonui_bind_step(lv_obj_t *obj, const char *key);
 
 /* ------------------------------------------------------------------------- */
 /* Range stepping: LVGL 9.5 widgets have no native step. The AOT side emits   */

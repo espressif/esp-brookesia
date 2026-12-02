@@ -516,6 +516,10 @@ static jsonui_subject_entry_t *subject_create(const char *key, int type)
     }
     memset(entry, 0, sizeof(*entry));
     entry->key = dup_string(key);
+    if (entry->key == NULL) {
+        lv_free(entry);
+        return NULL;
+    }
     entry->type = type;
     if (type == 0) {
         lv_subject_init_int(&entry->subject, 0);
@@ -530,68 +534,78 @@ static jsonui_subject_entry_t *subject_create(const char *key, int type)
 
 static jsonui_subject_entry_t *subject_get_or_create(const char *key, int type)
 {
-    jsonui_subject_entry_t *entry = subject_find(key);
-    if (entry == NULL) {
-        entry = subject_create(key, type);
+    if (key == NULL || *key == '\0') {
+        return NULL;
     }
-    return entry;
+    jsonui_subject_entry_t *entry = subject_find(key);
+    if (entry != NULL) {
+        if (entry->type != type) {
+            return NULL;
+        }
+        return entry;
+    }
+    return subject_create(key, type);
 }
 
-void jsonui_subject_register_int(const char *key, int32_t initial)
+bool jsonui_subject_register_int(const char *key, int32_t initial)
 {
     if (key == NULL || *key == '\0') {
-        return;
+        return false;
     }
     jsonui_subject_entry_t *entry = subject_find(key);
-    if (entry == NULL || entry->type != 0) {
-        if (entry != NULL) {
-            lv_subject_deinit(&entry->subject);
-            entry->type = 0;
-        } else {
-            entry = subject_create(key, 0);
+    if (entry != NULL) {
+        if (entry->type != 0) {
+            return false;
         }
-        if (entry == NULL) {
-            return;
-        }
-        lv_subject_init_int(&entry->subject, initial);
+        lv_subject_set_int(&entry->subject, initial);
         entry->has_value = false;
-        return;
+        return true;
+    }
+    entry = subject_create(key, 0);
+    if (entry == NULL) {
+        return false;
     }
     lv_subject_set_int(&entry->subject, initial);
     entry->has_value = false;
+    return true;
 }
 
-void jsonui_subject_register_string(const char *key, const char *initial)
+bool jsonui_subject_register_string(const char *key, const char *initial)
 {
     if (key == NULL || *key == '\0') {
-        return;
+        return false;
     }
     jsonui_subject_entry_t *entry = subject_find(key);
-    if (entry == NULL || entry->type != 1) {
-        if (entry != NULL) {
-            lv_subject_deinit(&entry->subject);
-            entry->type = 1;
-        } else {
-            entry = subject_create(key, 1);
+    if (entry != NULL) {
+        if (entry->type != 1) {
+            return false;
         }
-        if (entry == NULL) {
-            return;
-        }
-        entry->buffer[0] = '\0';
-        lv_subject_init_string(&entry->subject, entry->buffer, NULL, sizeof(entry->buffer),
-                               initial != NULL ? initial : "");
+        lv_subject_copy_string(&entry->subject, initial != NULL ? initial : "");
         entry->has_value = false;
-        return;
+        return true;
+    }
+    entry = subject_create(key, 1);
+    if (entry == NULL) {
+        return false;
     }
     lv_subject_copy_string(&entry->subject, initial != NULL ? initial : "");
     entry->has_value = false;
+    return true;
 }
 
-void jsonui_subject_set_int(const char *key, int32_t value)
+bool jsonui_subject_set_int(const char *key, int32_t value)
 {
-    jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
+    if (key == NULL || *key == '\0') {
+        return false;
+    }
+    jsonui_subject_entry_t *entry = subject_find(key);
     if (entry == NULL) {
-        return;
+        entry = subject_create(key, 0);
+        if (entry == NULL) {
+            return false;
+        }
+    } else if (entry->type != 0) {
+        return false;
     }
     /* An unwritten int subject is already 0. LVGL skips the observer when the
      * stored value does not change, so an explicit write of 0 has to notify
@@ -600,18 +614,29 @@ void jsonui_subject_set_int(const char *key, int32_t value)
     entry->has_value = true;
     if (first_write && lv_subject_get_int(&entry->subject) == value) {
         lv_subject_notify(&entry->subject);
-        return;
+        return true;
     }
     lv_subject_set_int(&entry->subject, value);
+    return true;
 }
 
-void jsonui_subject_set_string(const char *key, const char *value)
+bool jsonui_subject_set_string(const char *key, const char *value)
 {
-    jsonui_subject_entry_t *entry = subject_get_or_create(key, 1);
-    if (entry != NULL) {
-        entry->has_value = true;
-        lv_subject_copy_string(&entry->subject, value != NULL ? value : "");
+    if (key == NULL || *key == '\0') {
+        return false;
     }
+    jsonui_subject_entry_t *entry = subject_find(key);
+    if (entry == NULL) {
+        entry = subject_create(key, 1);
+        if (entry == NULL) {
+            return false;
+        }
+    } else if (entry->type != 1) {
+        return false;
+    }
+    entry->has_value = true;
+    lv_subject_copy_string(&entry->subject, value != NULL ? value : "");
+    return true;
 }
 
 int32_t jsonui_subject_get_int(const char *key)
@@ -631,8 +656,11 @@ bool jsonui_subject_has(const char *key)
     return subject_find(key) != NULL;
 }
 
+static void observer_nodes_clear_all(void);
+
 void jsonui_subject_reset(void)
 {
+    observer_nodes_clear_all();
     jsonui_subject_entry_t *entry = s_subjects;
     while (entry != NULL) {
         jsonui_subject_entry_t *next = entry->next;
@@ -754,6 +782,111 @@ static jsonui_range_snap_ctx_t *range_snap_find(lv_obj_t *obj)
     return NULL;
 }
 
+static void range_snap_unlink_and_free(lv_obj_t *obj, jsonui_range_snap_ctx_t *ctx)
+{
+    jsonui_range_snap_node_t **link = &s_range_snaps;
+    while (*link != NULL) {
+        if ((*link)->ctx == ctx || (obj != NULL && (*link)->obj == obj)) {
+            jsonui_range_snap_node_t *doomed = *link;
+            *link = doomed->next;
+            lv_free(doomed);
+            break;
+        }
+        link = &(*link)->next;
+    }
+    lv_free(ctx);
+}
+
+/* LVGL 9.5 lv_event_add() ignores lv_array_push_back() failure and still
+ * returns the allocated descriptor. Verify the event list actually grew and
+ * release any orphaned descriptor when insertion failed. */
+static bool obj_add_event_cb_checked(lv_obj_t *obj, lv_event_cb_t cb,
+                                     lv_event_code_t filter, void *user_data)
+{
+    const uint32_t events_before = lv_obj_get_event_count(obj);
+    lv_event_dsc_t *dsc = lv_obj_add_event_cb(obj, cb, filter, user_data);
+    const uint32_t events_after = lv_obj_get_event_count(obj);
+    if (dsc != NULL && events_after > events_before) {
+        return true;
+    }
+    if (dsc != NULL && events_after == events_before) {
+        lv_free(dsc);
+    }
+    return false;
+}
+
+typedef struct jsonui_observer_node {
+    lv_obj_t *obj;
+    lv_observer_t *observer;
+    struct jsonui_observer_node *next;
+} jsonui_observer_node_t;
+
+static jsonui_observer_node_t *s_observer_nodes;
+
+static void observer_delete_handler(lv_event_t *event)
+{
+    jsonui_observer_node_t *node = (jsonui_observer_node_t *)lv_event_get_user_data(event);
+    if (node == NULL) {
+        return;
+    }
+    jsonui_observer_node_t **link = &s_observer_nodes;
+    while (*link != NULL) {
+        if (*link == node) {
+            *link = node->next;
+            break;
+        }
+        link = &(*link)->next;
+    }
+    if (node->observer != NULL) {
+        lv_observer_remove(node->observer);
+    }
+    lv_free(node);
+}
+
+static void observer_nodes_clear_all(void)
+{
+    jsonui_observer_node_t *node = s_observer_nodes;
+    s_observer_nodes = NULL;
+    while (node != NULL) {
+        jsonui_observer_node_t *next = node->next;
+        if (node->obj != NULL && lv_obj_is_valid(node->obj)) {
+            lv_obj_remove_event_cb_with_user_data(node->obj, observer_delete_handler, node);
+        }
+        if (node->observer != NULL) {
+            lv_observer_remove(node->observer);
+        }
+        lv_free(node);
+        node = next;
+    }
+}
+
+/* Own the LV_EVENT_DELETE unsubscribe hook directly instead of relying on
+ * lv_subject_add_observer_obj(), which discards the lv_event_dsc_t* returned
+ * by lv_event_add() and leaks it when lv_array_push_back() fails in LVGL 9.5. */
+static bool subject_add_observer_obj_checked(lv_subject_t *subject, lv_observer_cb_t cb,
+        lv_obj_t *obj, void *user_data)
+{
+    jsonui_observer_node_t *node = (jsonui_observer_node_t *)lv_malloc(sizeof(*node));
+    if (node == NULL) {
+        return false;
+    }
+    lv_observer_t *observer = lv_subject_add_observer_with_target(subject, cb, obj, user_data);
+    if (observer == NULL) {
+        lv_free(node);
+        return false;
+    }
+    node->obj = obj;
+    node->observer = observer;
+    if (!obj_add_event_cb_checked(obj, observer_delete_handler, LV_EVENT_DELETE, node)) {
+        lv_observer_remove(observer);
+        lv_free(node);
+        return false;
+    }
+    node->next = s_observer_nodes;
+    s_observer_nodes = node;
+    return true;
+}
+
 static jsonui_range_snap_ctx_t *range_snap_attach(lv_obj_t *obj, int32_t min, int32_t max, int32_t step)
 {
     jsonui_range_snap_ctx_t *existing = range_snap_find(obj);
@@ -779,8 +912,13 @@ static jsonui_range_snap_ctx_t *range_snap_attach(lv_obj_t *obj, int32_t min, in
     node->ctx = ctx;
     node->next = s_range_snaps;
     s_range_snaps = node;
-    lv_obj_add_event_cb(obj, range_snap_handler, LV_EVENT_VALUE_CHANGED, ctx);
-    lv_obj_add_event_cb(obj, range_snap_delete_handler, LV_EVENT_DELETE, ctx);
+    if (!obj_add_event_cb_checked(obj, range_snap_handler, LV_EVENT_VALUE_CHANGED, ctx) ||
+            !obj_add_event_cb_checked(obj, range_snap_delete_handler, LV_EVENT_DELETE, ctx)) {
+        lv_obj_remove_event_cb_with_user_data(obj, range_snap_handler, ctx);
+        lv_obj_remove_event_cb_with_user_data(obj, range_snap_delete_handler, ctx);
+        range_snap_unlink_and_free(obj, ctx);
+        return NULL;
+    }
     return ctx;
 }
 
@@ -788,17 +926,7 @@ static void range_snap_delete_handler(lv_event_t *event)
 {
     jsonui_range_snap_ctx_t *ctx = (jsonui_range_snap_ctx_t *)lv_event_get_user_data(event);
     lv_obj_t *obj = lv_event_get_target(event);
-    jsonui_range_snap_node_t **link = &s_range_snaps;
-    while (*link != NULL) {
-        if ((*link)->ctx == ctx || (*link)->obj == obj) {
-            jsonui_range_snap_node_t *doomed = *link;
-            *link = doomed->next;
-            lv_free(doomed);
-            break;
-        }
-        link = &(*link)->next;
-    }
-    lv_free(ctx);
+    range_snap_unlink_and_free(obj, ctx);
 }
 
 void jsonui_range_snap_register(lv_obj_t *obj, int32_t min, int32_t max, int32_t step)
@@ -936,11 +1064,14 @@ static int32_t current_range_value(lv_obj_t *obj)
     return 0;
 }
 
-void jsonui_bind_label_text(lv_obj_t *obj, const char *key)
+bool jsonui_bind_label_text(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 1);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         lv_label_set_text(obj, lv_subject_get_string(&entry->subject));
@@ -948,14 +1079,17 @@ void jsonui_bind_label_text(lv_obj_t *obj, const char *key)
         const char *current = lv_label_get_text(obj);
         lv_subject_copy_string(&entry->subject, current != NULL ? current : "");
     }
-    lv_subject_add_observer_obj(&entry->subject, label_text_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, label_text_observer, obj, NULL);
 }
 
-void jsonui_bind_text_input(lv_obj_t *obj, const char *key)
+bool jsonui_bind_text_input(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 1);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         lv_textarea_set_text(obj, lv_subject_get_string(&entry->subject));
@@ -963,14 +1097,17 @@ void jsonui_bind_text_input(lv_obj_t *obj, const char *key)
         const char *current = lv_textarea_get_text(obj);
         lv_subject_copy_string(&entry->subject, current != NULL ? current : "");
     }
-    lv_subject_add_observer_obj(&entry->subject, text_input_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, text_input_observer, obj, NULL);
 }
 
-void jsonui_bind_placeholder(lv_obj_t *obj, const char *key)
+bool jsonui_bind_placeholder(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 1);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         lv_textarea_set_placeholder_text(obj, lv_subject_get_string(&entry->subject));
@@ -978,14 +1115,17 @@ void jsonui_bind_placeholder(lv_obj_t *obj, const char *key)
         const char *current = lv_textarea_get_placeholder_text(obj);
         lv_subject_copy_string(&entry->subject, current != NULL ? current : "");
     }
-    lv_subject_add_observer_obj(&entry->subject, placeholder_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, placeholder_observer, obj, NULL);
 }
 
-void jsonui_bind_value(lv_obj_t *obj, const char *key)
+bool jsonui_bind_value(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         const int32_t value = lv_subject_get_int(&entry->subject);
@@ -999,14 +1139,17 @@ void jsonui_bind_value(lv_obj_t *obj, const char *key)
     } else {
         lv_subject_set_int(&entry->subject, current_range_value(obj));
     }
-    lv_subject_add_observer_obj(&entry->subject, value_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, value_observer, obj, NULL);
 }
 
-void jsonui_bind_checked(lv_obj_t *obj, const char *key)
+bool jsonui_bind_checked(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         if (lv_subject_get_int(&entry->subject) != 0) {
@@ -1017,28 +1160,34 @@ void jsonui_bind_checked(lv_obj_t *obj, const char *key)
     } else {
         lv_subject_set_int(&entry->subject, lv_obj_has_state(obj, LV_STATE_CHECKED) ? 1 : 0);
     }
-    lv_subject_add_observer_obj(&entry->subject, checked_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, checked_observer, obj, NULL);
 }
 
-void jsonui_bind_selected(lv_obj_t *obj, const char *key)
+bool jsonui_bind_selected(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         lv_dropdown_set_selected(obj, (uint32_t)lv_subject_get_int(&entry->subject));
     } else {
         lv_subject_set_int(&entry->subject, (int32_t)lv_dropdown_get_selected(obj));
     }
-    lv_subject_add_observer_obj(&entry->subject, selected_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, selected_observer, obj, NULL);
 }
 
-void jsonui_bind_hidden(lv_obj_t *obj, const char *key)
+bool jsonui_bind_hidden(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         if (lv_subject_get_int(&entry->subject) != 0) {
@@ -1049,14 +1198,17 @@ void jsonui_bind_hidden(lv_obj_t *obj, const char *key)
     } else {
         lv_subject_set_int(&entry->subject, lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) ? 1 : 0);
     }
-    lv_subject_add_observer_obj(&entry->subject, hidden_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, hidden_observer, obj, NULL);
 }
 
-void jsonui_bind_disabled(lv_obj_t *obj, const char *key)
+bool jsonui_bind_disabled(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         if (lv_subject_get_int(&entry->subject) != 0) {
@@ -1067,14 +1219,17 @@ void jsonui_bind_disabled(lv_obj_t *obj, const char *key)
     } else {
         lv_subject_set_int(&entry->subject, lv_obj_has_state(obj, LV_STATE_DISABLED) ? 1 : 0);
     }
-    lv_subject_add_observer_obj(&entry->subject, disabled_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, disabled_observer, obj, NULL);
 }
 
-void jsonui_bind_click_area(lv_obj_t *obj, const char *key)
+bool jsonui_bind_click_area(lv_obj_t *obj, const char *key)
 {
+    if (obj == NULL) {
+        return false;
+    }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     if (entry->has_value) {
         const int32_t area = lv_subject_get_int(&entry->subject);
@@ -1082,13 +1237,13 @@ void jsonui_bind_click_area(lv_obj_t *obj, const char *key)
             lv_obj_set_ext_click_area(obj, area);
         }
     }
-    lv_subject_add_observer_obj(&entry->subject, click_area_observer, obj, NULL);
+    return subject_add_observer_obj_checked(&entry->subject, click_area_observer, obj, NULL);
 }
 
-void jsonui_bind_step(lv_obj_t *obj, const char *key)
+bool jsonui_bind_step(lv_obj_t *obj, const char *key)
 {
     if (obj == NULL) {
-        return;
+        return false;
     }
     int32_t min = 0;
     int32_t max = 100;
@@ -1102,15 +1257,17 @@ void jsonui_bind_step(lv_obj_t *obj, const char *key)
         min = lv_arc_get_min_value(obj);
         max = lv_arc_get_max_value(obj);
     } else {
-        return;
+        return false;
     }
     jsonui_subject_entry_t *entry = subject_get_or_create(key, 0);
     if (entry == NULL) {
-        return;
+        return false;
     }
     /* Reuse the static snap context so one VALUE_CHANGED callback remains.
      * A subject that has not been written keeps that static step. */
     jsonui_range_snap_ctx_t *ctx = range_snap_find(obj);
+    bool created_ctx = false;
+    int32_t prev_step = 1;
     if (ctx == NULL) {
         int32_t step = 1;
         if (entry->has_value) {
@@ -1118,13 +1275,27 @@ void jsonui_bind_step(lv_obj_t *obj, const char *key)
         }
         ctx = range_snap_attach(obj, min, max, step < 1 ? 1 : step);
         if (ctx == NULL) {
-            return;
+            return false;
         }
-    } else if (entry->has_value) {
-        const int32_t step = lv_subject_get_int(&entry->subject);
-        ctx->step = step < 1 ? 1 : step;
+        created_ctx = true;
+    } else {
+        prev_step = ctx->step;
+        if (entry->has_value) {
+            const int32_t step = lv_subject_get_int(&entry->subject);
+            ctx->step = step < 1 ? 1 : step;
+        }
     }
-    lv_subject_add_observer_obj(&entry->subject, step_observer, obj, ctx);
+    if (!subject_add_observer_obj_checked(&entry->subject, step_observer, obj, ctx)) {
+        if (created_ctx) {
+            lv_obj_remove_event_cb_with_user_data(obj, range_snap_handler, ctx);
+            lv_obj_remove_event_cb_with_user_data(obj, range_snap_delete_handler, ctx);
+            range_snap_unlink_and_free(obj, ctx);
+        } else {
+            ctx->step = prev_step;
+        }
+        return false;
+    }
+    return true;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1823,14 +1994,23 @@ void jsonui_bind_event(lv_obj_t *obj, jsonui_view_registry_t *registry, const js
         if (press_ctx != NULL) {
             press_ctx->registry = registry;
             press_ctx->self = obj;
-            lv_obj_add_event_cb(obj, press_state_handler, LV_EVENT_PRESSED, press_ctx);
-            lv_obj_add_event_cb(obj, press_state_handler, LV_EVENT_PRESS_LOST, press_ctx);
-            lv_obj_add_event_cb(obj, press_ctx_delete, LV_EVENT_DELETE, press_ctx);
-            item->press_tracking = true;
+            if (obj_add_event_cb_checked(obj, press_state_handler, LV_EVENT_PRESSED, press_ctx) &&
+                    obj_add_event_cb_checked(obj, press_state_handler, LV_EVENT_PRESS_LOST, press_ctx) &&
+                    obj_add_event_cb_checked(obj, press_ctx_delete, LV_EVENT_DELETE, press_ctx)) {
+                item->press_tracking = true;
+            } else {
+                lv_obj_remove_event_cb_with_user_data(obj, press_state_handler, press_ctx);
+                lv_obj_remove_event_cb_with_user_data(obj, press_ctx_delete, press_ctx);
+                lv_free(press_ctx);
+            }
         }
     }
-    lv_obj_add_event_cb(obj, event_handler, (lv_event_code_t)binding->event_code, ctx);
-    lv_obj_add_event_cb(obj, event_ctx_delete, LV_EVENT_DELETE, ctx);
+    if (!obj_add_event_cb_checked(obj, event_handler, (lv_event_code_t)binding->event_code, ctx) ||
+            !obj_add_event_cb_checked(obj, event_ctx_delete, LV_EVENT_DELETE, ctx)) {
+        lv_obj_remove_event_cb_with_user_data(obj, event_handler, ctx);
+        lv_obj_remove_event_cb_with_user_data(obj, event_ctx_delete, ctx);
+        lv_free(ctx);
+    }
     jsonui_profile_add_event(profile_now_us() - start);
 }
 
