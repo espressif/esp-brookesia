@@ -44,8 +44,22 @@
  * - LV_STDLIB_MICROPYTHON: MicroPython implementation
  * - LV_STDLIB_RTTHREAD:    RT-Thread implementation
  * - LV_STDLIB_CUSTOM:      Implement the functions externally
- */
+ *
+ * The golden Host harness (tools/golden/host/CMakeLists.txt) defines
+ * BROOKESIA_GOLDEN_LVGL_COUNTING_ALLOCATOR so the resource-lifecycle gate runs
+ * on a real counting allocator: brookesia_gui_lvgl/src/memory_probe.cpp then
+ * provides lv_malloc_core/lv_free_core/... and lv_mem_monitor() publishes
+ * used/peak bytes (judged by tools/verification/lvgl_counting_probe.py and
+ * tools/golden/host/resource_test.cpp).
+ *
+ * Every other consumer of this file (the exported IDF project, the T4
+ * tools/jsonui_library lifecycle harness, device builds) keeps LVGL's CLIB
+ * default and never inherits the counting allocator's link requirements. */
+#ifdef BROOKESIA_GOLDEN_LVGL_COUNTING_ALLOCATOR
+#define LV_USE_STDLIB_MALLOC    LV_STDLIB_CUSTOM
+#else
 #define LV_USE_STDLIB_MALLOC    LV_STDLIB_CLIB
+#endif
 
 /** Possible values
  * - LV_STDLIB_BUILTIN:     LVGL's built in implementation

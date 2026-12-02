@@ -33,6 +33,12 @@ set(LV_BUILD_CONF_PATH "${BROOKESIA_GOLDEN_LV_CONF}" CACHE FILEPATH "" FORCE)
 set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
+# The Host gate judges resource no-growth from real allocator numbers, so this
+# build (and only this build) selects LV_STDLIB_CUSTOM in lv_conf.h. The switch
+# must be visible to the lvgl target and to every consumer compiled here, so it
+# is set before the first add_subdirectory().
+add_compile_definitions(BROOKESIA_GOLDEN_LVGL_COUNTING_ALLOCATOR=1)
+
 find_package(SDL2 REQUIRED)
 find_package(Freetype REQUIRED)
 add_subdirectory(${BROOKESIA_GOLDEN_LVGL_DIR} ${CMAKE_BINARY_DIR}/lvgl)
@@ -47,6 +53,23 @@ if(TARGET SDL2::SDL2)
 else()
     target_link_libraries(lvgl PUBLIC ${SDL2_LIBRARIES})
 endif()
+
+# LV_STDLIB_CUSTOM has no allocator inside lvgl: the core symbols come from
+# brookesia_gui_lvgl/src/memory_probe.cpp (byte-accurate counting allocator).
+# Targets that link brookesia::gui_lvgl inherit them; the object library below
+# covers targets that link lvgl directly, so the link never fails with
+# undefined lv_mem_init/lv_malloc_core.
+add_library(brookesia_golden_lvgl_allocator OBJECT
+    ${BROOKESIA_ROOT}/gui/brookesia_gui_lvgl/src/memory_probe.cpp)
+target_include_directories(brookesia_golden_lvgl_allocator PRIVATE
+    ${BROOKESIA_ROOT}/gui/brookesia_gui_lvgl/include)
+target_link_libraries(brookesia_golden_lvgl_allocator PRIVATE lvgl)
+target_compile_features(brookesia_golden_lvgl_allocator PRIVATE cxx_std_23)
+
+function(brookesia_golden_link_counting_allocator target)
+    target_sources(${target} PRIVATE
+        $<TARGET_OBJECTS:brookesia_golden_lvgl_allocator>)
+endfunction()
 
 # Deterministic, headless display: stub every Linux HAL backend that would
 # otherwise open an SDL window or touch a device.
@@ -80,6 +103,7 @@ add_subdirectory(${BROOKESIA_ROOT} ${CMAKE_BINARY_DIR}/esp-brookesia)
 add_executable(jsonui_screen_manager_test screen_manager_test.cpp)
 target_link_libraries(jsonui_screen_manager_test PRIVATE brookesia::jsonui_aot lvgl)
 target_compile_features(jsonui_screen_manager_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(jsonui_screen_manager_test)
 
 add_executable(jsonui_screen_registry_test screen_registry_test.cpp)
 target_include_directories(jsonui_screen_registry_test PRIVATE
@@ -95,6 +119,7 @@ target_include_directories(app_model_test PRIVATE
     ${BROOKESIA_ROOT}/system/brookesia_system_super/include)
 target_link_libraries(app_model_test PRIVATE brookesia::system_core)
 target_compile_features(app_model_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(app_model_test)
 
 # NativeAppPage degraded-build contract: system_core built without the AOT
 # runtime must report the helper unavailable instead of growing a second
@@ -124,6 +149,7 @@ target_link_libraries(app_model_no_aot_test PRIVATE
     $<TARGET_OBJECTS:native_page_no_aot_helper>
     brookesia::system_core)
 target_compile_features(app_model_no_aot_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(app_model_no_aot_test)
 
 # Real Super startup runtime test: builds brookesia_system_super, initializes
 # the Super system and runs its actual on_start() (not just the pure decision).
@@ -140,6 +166,7 @@ if(TARGET brookesia::system_super)
         brookesia::gui_lvgl
         lvgl)
     target_compile_features(super_startup_runtime_test PRIVATE cxx_std_23)
+    brookesia_golden_link_counting_allocator(super_startup_runtime_test)
 endif()
 
 set(jsonui_form_dir "${BROOKESIA_GOLDEN_GENERATED_ROOT}/form")
@@ -159,6 +186,7 @@ if(EXISTS "${jsonui_form_dir}/jsonui_form_pages.c" AND EXISTS "${jsonui_list_dir
     )
     target_link_libraries(jsonui_interaction_test PRIVATE brookesia::jsonui_aot lvgl)
     target_compile_features(jsonui_interaction_test PRIVATE cxx_std_23)
+    brookesia_golden_link_counting_allocator(jsonui_interaction_test)
 endif()
 
 add_executable(jsonui_live_preview_test live_preview_test.cpp)
@@ -169,24 +197,29 @@ target_link_libraries(jsonui_live_preview_test
         lvgl
 )
 target_compile_features(jsonui_live_preview_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(jsonui_live_preview_test)
 
 add_executable(jsonui_frame_view_test frame_view_test.cpp)
 target_link_libraries(jsonui_frame_view_test PRIVATE brookesia::jsonui_aot lvgl)
 target_compile_features(jsonui_frame_view_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(jsonui_frame_view_test)
 
 add_executable(jsonui_keyboard_image_test keyboard_image_test.cpp)
 target_link_libraries(jsonui_keyboard_image_test PRIVATE brookesia::jsonui_aot lvgl)
 target_compile_features(jsonui_keyboard_image_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(jsonui_keyboard_image_test)
 
 add_executable(jsonui_range_snap_test range_snap_test.cpp)
 target_link_libraries(jsonui_range_snap_test PRIVATE
     brookesia::gui_lvgl brookesia::gui_interface brookesia::jsonui_aot lvgl)
 target_compile_features(jsonui_range_snap_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(jsonui_range_snap_test)
 
 add_executable(jsonui_binding_parity_test binding_parity_test.cpp)
 target_link_libraries(jsonui_binding_parity_test PRIVATE
     brookesia::gui_lvgl brookesia::gui_interface brookesia::jsonui_aot lvgl)
 target_compile_features(jsonui_binding_parity_test PRIVATE cxx_std_23)
+brookesia_golden_link_counting_allocator(jsonui_binding_parity_test)
 
 foreach(sample IN LISTS BROOKESIA_GOLDEN_SAMPLES)
     set(generated_dir "${BROOKESIA_GOLDEN_GENERATED_ROOT}/${sample}")
@@ -212,6 +245,7 @@ foreach(sample IN LISTS BROOKESIA_GOLDEN_SAMPLES)
             lvgl
     )
     target_compile_features(jsonui_golden_${sample} PRIVATE cxx_std_23)
+    brookesia_golden_link_counting_allocator(jsonui_golden_${sample})
 
     # Observational performance bench (built on demand by the perf layer/CI).
     add_executable(jsonui_bench_${sample} EXCLUDE_FROM_ALL
@@ -229,6 +263,7 @@ foreach(sample IN LISTS BROOKESIA_GOLDEN_SAMPLES)
             lvgl
     )
     target_compile_features(jsonui_bench_${sample} PRIVATE cxx_std_23)
+    brookesia_golden_link_counting_allocator(jsonui_bench_${sample})
 
     # AOT-only archive used by the symbol assertion (no gui_interface/runtime).
     add_library(jsonui_aot_only_${sample} STATIC EXCLUDE_FROM_ALL
@@ -255,30 +290,22 @@ if(EXISTS "${JSONUI_MULTIPLE_GENERATED}/file_list_gen.cmake")
     target_include_directories(jsonui_multiple_test PRIVATE ${JSONUI_MULTIPLE_GENERATED})
     target_link_libraries(jsonui_multiple_test PRIVATE brookesia::jsonui_aot lvgl)
     target_compile_features(jsonui_multiple_test PRIVATE cxx_std_23)
+    brookesia_golden_link_counting_allocator(jsonui_multiple_test)
 endif()
 
-# Resource-lifecycle host test: links the generated image resources so
-# image_resource_load() is exercised alongside the AOT image registry.
-# Linking brookesia::gui_lvgl keeps the target compatible with both the
-# default CLIB host lv_conf.h (returns INCOMPLETE / rc=2 when no monitor data
-# is published) and LV_STDLIB_CUSTOM builds (runs with the counting allocator).
-set(JSONUI_RESOURCE_GENERATED "${BROOKESIA_GOLDEN_GENERATED_ROOT}/image")
-if(EXISTS "${JSONUI_RESOURCE_GENERATED}/file_list_gen.cmake")
-    include(${JSONUI_RESOURCE_GENERATED}/file_list_gen.cmake)
-    add_executable(jsonui_resource_test
-        resource_test.cpp
-        ${JSONUI_GENERATED_SOURCES}
-    )
-    target_include_directories(jsonui_resource_test PRIVATE
-        ${CMAKE_CURRENT_LIST_DIR}
-        ${JSONUI_RESOURCE_GENERATED}
-    )
-    target_link_libraries(jsonui_resource_test PRIVATE
-        brookesia::jsonui_aot
-        lvgl
-        brookesia::gui_lvgl
-        brookesia::gui_interface
-        lvgl
-    )
+# Resource-lifecycle host test (resource_test.cpp) on the AOT-only image sample.
+if(TARGET jsonui_aot_only_image)
+    add_executable(jsonui_resource_test resource_test.cpp)
     target_compile_features(jsonui_resource_test PRIVATE cxx_std_23)
+    target_include_directories(jsonui_resource_test PRIVATE ${CMAKE_CURRENT_LIST_DIR})
+    # LV_STDLIB_CUSTOM has no allocator inside lvgl: compile the counting core in.
+    brookesia_golden_link_counting_allocator(jsonui_resource_test)
+    target_link_libraries(jsonui_resource_test PRIVATE jsonui_aot_only_image brookesia::jsonui_aot lvgl)
+    add_dependencies(jsonui_resource_test jsonui_aot_only_image)
 endif()
+
+# The resource-lifecycle judgement itself (tools/golden/host/heap_metric_criteria.hpp)
+# must be exercised by the gate, not only by a manual g++ invocation:
+# a broken criterion would otherwise silently turn NO_DATA into PASS.
+add_executable(heap_metric_criteria_test heap_metric_criteria_test.cpp)
+target_compile_features(heap_metric_criteria_test PRIVATE cxx_std_23)
