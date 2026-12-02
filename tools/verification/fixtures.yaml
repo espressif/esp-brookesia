@@ -1,0 +1,476 @@
+{
+  "schema": "jsonui-fixtures/1",
+  "fixtures": [
+    {
+      "id": "sample-hello",
+      "path": "tools/jsonui_codegen/samples/hello/root.json",
+      "sha256": "097a236b40cf084911b521f7c850f8a13f8be3d9637a898c327ffe755c9dd47d",
+      "locked": true,
+      "cases": [
+        "POC-BASE",
+        "POC-UI-EXPORT",
+        "POC-DATA-TARGET",
+        "IT-01",
+        "IT-05"
+      ],
+      "source": "aot-core 451b62ee; rehashed after T0-T3 integration"
+    },
+    {
+      "id": "sample-image",
+      "path": "tools/jsonui_codegen/samples/image/root.json",
+      "sha256": "932af59b598d538c769a3dc844d704c88818a8662f4b5952dcc4a4c67171c7fd",
+      "locked": true,
+      "cases": [
+        "POC-BASE",
+        "POC-DATA-TARGET",
+        "IT-05"
+      ],
+      "source": "aot-core 451b62ee; resource lifecycle fixture"
+    },
+    {
+      "id": "sample-font",
+      "path": "tools/jsonui_codegen/samples/font/root.json",
+      "sha256": "82fded5dc61477134227960f0356bd1e33353fdf10b4afc2353ec8a34523dd7c",
+      "locked": true,
+      "cases": [
+        "POC-BASE",
+        "POC-UI-EXPORT",
+        "IT-01"
+      ],
+      "source": "aot-core 451b62ee; fontSet golden fixture"
+    },
+    {
+      "id": "sample-font-set",
+      "path": "tools/jsonui_codegen/samples/font/fontSet.json",
+      "sha256": "60af507cd7ec5e6c14920ddb76d7c789a71fa11d60e5cdfaee324a53145bf2af",
+      "locked": true,
+      "cases": [
+        "POC-UI-EXPORT",
+        "IT-01"
+      ],
+      "source": "aot-core 451b62ee; fontSet mapping"
+    },
+    {
+      "id": "sample-mixed",
+      "path": "tools/jsonui_codegen/samples/mixed/root.json",
+      "sha256": "74f50f915828a6e4ed1a50b7efe16e303bfdaaa1150d50424520b1df55db48eb",
+      "locked": true,
+      "cases": [
+        "POC-NATIVE-MIXED",
+        "IT-04"
+      ],
+      "source": "merged host golden sample"
+    },
+    {
+      "id": "ui-studio-runtime-zip",
+      "path": "tools/jsonui_codegen/samples/ui_studio_golden/golden-climate-hub-runtime.zip",
+      "sha256": "b0f567326522411145693a260e7cf878b23b90e813fcdecfea92fed61d8dd64e",
+      "locked": true,
+      "cases": [
+        "POC-UI-EXPORT",
+        "IT-01"
+      ],
+      "source": "ui-studio feat/ui-studio 65aeab0"
+    },
+    {
+      "id": "font-telex",
+      "path": "system/brookesia_system_super/resource/fonts/Telex-Regular.ttf",
+      "sha256": "4a5868766918974d0c56d53f4c8e70eac271dc47fd47584033d2305469a1635d",
+      "locked": true,
+      "cases": [
+        "POC-UI-EXPORT",
+        "IT-01"
+      ],
+      "source": "system super resource baseline"
+    },
+    {
+      "id": "font-noto-sans-sc",
+      "path": "system/brookesia_system_super/resource/fonts/NotoSansSC-Regular.subset.ttf",
+      "sha256": "0f8774d017db6788a6375d8ad08eb639df6e074f330e740f77fc33acbd01992e",
+      "locked": true,
+      "cases": [
+        "POC-UI-EXPORT",
+        "IT-01"
+      ],
+      "source": "system super resource baseline"
+    },
+    {
+      "id": "wasm-kernel",
+      "path": "tools/wasm/web/jsonui_wasm.wasm",
+      "sha256": "977181b05a83735da4855827be93e534311601706cda3b9c57e2dfae7029568f",
+      "locked": true,
+      "cases": [
+        "POC-UI-EXPORT",
+        "IT-01"
+      ],
+      "source": "T2 migrated prebuilt kernel; build/wasm staging remains generated"
+    },
+    {
+      "id": "smarthome-layout",
+      "path": "app/brookesia_app_smart_home/package/res/layout.json",
+      "sha256": "71000c63d0ebe4f3f04f0660ff428908478ad43b0b7d2bb1deb910bd005a420c",
+      "locked": true,
+      "cases": [
+        "POC-LAUNCHER",
+        "IT-02"
+      ],
+      "source": "smart-home 12e46bf3 app-layer baseline"
+    },
+    {
+      "id": "target-480",
+      "path": "tools/jsonui_codegen/targets/480x480.env",
+      "sha256": "2c1185aa8415d344ff47a8fe35ea5ad7df54d376ec246165d00262ce77520b69",
+      "locked": true,
+      "cases": [
+        "POC-DATA-TARGET",
+        "IT-05"
+      ],
+      "source": "T3 80d3fb0c"
+    },
+    {
+      "id": "target-800",
+      "path": "tools/jsonui_codegen/targets/800x480.env",
+      "sha256": "5b69abbf41b754a053dbc3eda18ba23fe74942c2e7222804e62eea70d9788fd1",
+      "locked": true,
+      "cases": [
+        "POC-DATA-TARGET",
+        "IT-05"
+      ],
+      "source": "T3 80d3fb0c"
+    },
+    {
+      "id": "target-1024",
+      "path": "tools/jsonui_codegen/targets/1024x600.env",
+      "sha256": "01619342cb9a16dd75b3d42b0464069c72307291bc8c5f7a882fcb37827ed165",
+      "locked": true,
+      "cases": [
+        "POC-DATA-TARGET",
+        "IT-05"
+      ],
+      "source": "T3 80d3fb0c"
+    },
+    {
+      "id": "gsp-basic-home",
+      "path": "examples/gui/gsp_basic/main/scenes/home.json",
+      "sha256": "76c345908880aed725958486e51e57229d4f0e4a9bfd945ef06e00d092900fe5",
+      "locked": true,
+      "cases": [
+        "Should/GSP"
+      ],
+      "source": "Should-only adapter fixture; excluded from MVP aggregation"
+    },
+    {
+      "id": "squareline-settings",
+      "path": "examples/agent/chatbot/main/modules/display/squareline_ui/screens/ui_ScreenSettings.c",
+      "sha256": "9cee3971b61256f9e232a13b6ed7f691ce249940e2c4a5e194fab11f690eada0",
+      "locked": true,
+      "cases": [
+        "Should/SquareLine"
+      ],
+      "source": "Should-only adapter fixture; excluded from MVP aggregation"
+    },
+    {
+      "id": "launcher-mock-ab",
+      "path": "tools/verification/evidence/fixtures/launcher_mock_ab",
+      "sha256": "6ba5379d0bfc4f3b803d100fc03f1b45c217a3e6c53709528c353a4ffc393c73",
+      "locked": true,
+      "cases": [
+        "POC-LAUNCHER",
+        "IT-02"
+      ],
+      "source": "T5 fixture: two interchangeable Launcher documents + shared app document"
+    },
+    {
+      "id": "aot-launcher-fixture",
+      "path": "tools/verification/evidence/fixtures/aot_launcher",
+      "sha256": "e2d1961ccfeef72d67c3c5d93672fa8fe8bbd8915c80a222b8c9126b5aeed10e",
+      "locked": true,
+      "cases": [
+        "IT-03"
+      ],
+      "source": "T5 fixture: AOT viewScreen generated for 480x480 / 800x480 / 1024x600"
+    },
+    {
+      "id": "native-mixed-page-fixture",
+      "path": "tools/verification/evidence/fixtures/native_mixed",
+      "sha256": "54637133c481c896df6f25c14d44c2401741622962a428a140fbddcda1dc1fb3",
+      "locked": true,
+      "cases": [
+        "POC-NATIVE-MIXED",
+        "IT-04"
+      ],
+      "source": "T5 fixture: runtime page + AOT page generated together; native page covered by app_model_test"
+    },
+    {
+      "id": "template-golden-tree",
+      "path": "tools/jsonui_library/golden/tree_control_center_rendered.json",
+      "sha256": "66dc7b2ffd401379c2017859053da34d28a5f513be89e031e3bb0e90c2dffe24",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-07"
+      ],
+      "source": "T4 control_center rendered tree baseline"
+    },
+    {
+      "id": "template-golden-pixel",
+      "path": "tools/jsonui_library/golden/pixel_control_center.raw",
+      "sha256": "db2f97b8733850b797a5440facea4376bcc09fc9b9cd4078f0cc120ff43d70c1",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-07"
+      ],
+      "source": "T4 control_center RGB565 pixel baseline"
+    },
+    {
+      "id": "template-golden-ir-tree",
+      "path": "tools/jsonui_library/golden/tree_control_center_ir.json",
+      "sha256": "103ab08e821a5bf340a178fe40ce53bbfec3b8484aac7e1f72392965b9eb1de4",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-07"
+      ],
+      "source": "T4 control_center IR tree baseline; re-baselined 2026-12-01 after integrating agent/fallback-qwen/mars-7-6b4df90370b8 (59282fdc0) D-side library"
+    },
+    {
+      "id": "template-control-center",
+      "path": "tools/jsonui_library/screens/control_center.json",
+      "sha256": "46123f8075ebad61f43c112554f6d6c5a0978aa19965cb7f0fd44dda213babbb",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-05",
+        "IT-07"
+      ],
+      "source": "T4 agent/fallback-opencode-go/mars-7@4c95c55a control-center template"
+    },
+    {
+      "id": "component-button",
+      "path": "tools/jsonui_library/components/button",
+      "sha256": "9fca7c7843c43fd94ae447451d92b70afb4b6b4cf394490c31eee6b069ed30e9",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-07"
+      ],
+      "source": "T4 directory tree hash; re-baselined 2026-12-01 to 59282fdc0 emitAction component"
+    },
+    {
+      "id": "component-card",
+      "path": "tools/jsonui_library/components/card",
+      "sha256": "90d7765a5eeff07891cc2f91f91f4b69e31b53b1262eff36d3f12ade418f57a5",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-07"
+      ],
+      "source": "T4 directory tree hash; re-baselined 2026-12-01 to 59282fdc0 emitAction component"
+    },
+    {
+      "id": "component-climate-tile",
+      "path": "tools/jsonui_library/components/climate_tile",
+      "sha256": "de5dc0d23e0b17fe961c2b9fb9c8399cc5c877bc241fe166a5658282abc85f2b",
+      "locked": true,
+      "cases": [
+        "IT-01",
+        "IT-07"
+      ],
+      "source": "T4 directory tree hash; re-baselined 2026-12-01 to 59282fdc0 emitAction component"
+    },
+    {
+      "id": "perf-p4-raw",
+      "path": "tools/verification/evidence/fixtures/perf/esp32_p4x_function_ev.json",
+      "sha256": null,
+      "locked": false,
+      "cases": [
+        "POC-PERF-NM",
+        "IT-06"
+      ],
+      "source": "pending current P4 structured performance samples"
+    },
+    {
+      "id": "perf-s31-raw",
+      "path": "tools/verification/evidence/fixtures/perf/esp32_s31_korvo1.json",
+      "sha256": null,
+      "locked": false,
+      "cases": [
+        "POC-PERF-NM",
+        "IT-06"
+      ],
+      "source": "pending current S31 structured performance samples"
+    },
+    {
+      "id": "lifecycle-p4-raw",
+      "path": "tools/verification/evidence/fixtures/lifecycle/esp32_p4x_function_ev.json",
+      "sha256": null,
+      "locked": false,
+      "cases": [
+        "IT-08"
+      ],
+      "source": "pending current P4 10-round lifecycle evidence"
+    },
+    {
+      "id": "lifecycle-s31-raw",
+      "path": "tools/verification/evidence/fixtures/lifecycle/esp32_s31_korvo1.json",
+      "sha256": null,
+      "locked": false,
+      "cases": [
+        "IT-08"
+      ],
+      "source": "pending current S31 10-round lifecycle evidence"
+    }
+  ],
+  "migration_closure": [
+    {
+      "id": "t0-baseline",
+      "owner": "0",
+      "cases": [
+        "POC-BASE"
+      ],
+      "files": [
+        "tools/golden/host/CMakeLists.txt"
+      ],
+      "tests": [
+        "tools/verification/evidence/tests/test_run_all_gates.py"
+      ],
+      "fixtures": [
+        "sample-hello"
+      ],
+      "source": "T0 63de92d: interface freeze, docs and Host golden harness"
+    },
+    {
+      "id": "t1-launcher",
+      "owner": "A",
+      "cases": [
+        "POC-LAUNCHER",
+        "POC-NATIVE-MIXED",
+        "IT-02",
+        "IT-03",
+        "IT-04",
+        "IT-08"
+      ],
+      "files": [
+        "system/brookesia_system_core/include/brookesia/system_core/app/page_helper.hpp",
+        "system/brookesia_system_core/src/app/page_helper.cpp",
+        "gui/brookesia_jsonui_aot/include/brookesia/jsonui_aot/screen_manager.hpp",
+        "gui/brookesia_jsonui_aot/src/screen_manager.cpp"
+      ],
+      "tests": [
+        "tools/golden/host/app_model_test.cpp",
+        "tools/golden/host/screen_manager_test.cpp",
+        "tools/golden/host/screen_registry_test.cpp"
+      ],
+      "fixtures": [
+        "smarthome-layout",
+        "sample-mixed",
+        "launcher-mock-ab",
+        "aot-launcher-fixture",
+        "native-mixed-page-fixture"
+      ],
+      "source": "T1 5bb84fd3: AppRole/LauncherProvider, native App and mode B Launcher"
+    },
+    {
+      "id": "t2-toolchain",
+      "owner": "B",
+      "cases": [
+        "POC-UI-EXPORT",
+        "IT-01",
+        "IT-07"
+      ],
+      "files": [
+        "tools/jsonui_codegen/jsonui_codegen/cli.py",
+        "tools/jsonui_codegen/jsonui_codegen/export_project.py",
+        "tools/jsonui_codegen/jsonui_codegen/importer.py",
+        "tools/wasm/CMakeLists.txt",
+        "tools/wasm/main.cpp",
+        "tools/wasm/jsonui_wasm_api.h",
+        "tools/wasm/build.sh",
+        "tools/wasm/check_three_way.py",
+        "tools/wasm/serve.py",
+        "tools/wasm/web/dump.html",
+        "tools/verification/device_dump.py",
+        "tools/golden/compare_screenshot.py",
+        "tools/golden/run_device_interactions.py"
+      ],
+      "tests": [
+        "tools/jsonui_codegen/tests/test_importer.py",
+        "tools/jsonui_codegen/tests/test_export_assets.py",
+        "tools/jsonui_codegen/tests/test_ui_studio_golden.py",
+        "tools/jsonui_codegen/tests/test_three_way_device.py",
+        "tools/jsonui_codegen/tests/test_wasm_dump_entry.py"
+      ],
+      "fixtures": [
+        "ui-studio-runtime-zip",
+        "wasm-kernel",
+        "sample-hello",
+        "sample-font",
+        "sample-font-set"
+      ],
+      "source": "T2 f20b4b86: import-runtime, export assets and WASM dependency closure"
+    },
+    {
+      "id": "t3-data-perf",
+      "owner": "C",
+      "cases": [
+        "POC-DATA-TARGET",
+        "POC-PERF-NM",
+        "IT-05",
+        "IT-06"
+      ],
+      "files": [
+        "tools/jsonui_codegen/rules/rules.json",
+        "tools/golden/check_perf_acceptance.py",
+        "tools/golden/host/binding_parity_test.cpp",
+        "tools/golden/host/resource_test.cpp",
+        "tools/verification/collect_p5_log.py",
+        "tools/verification/run_all.py",
+        "tools/verification/lvgl_counting_probe.py"
+      ],
+      "tests": [
+        "tools/jsonui_codegen/tests/test_perf_acceptance.py",
+        "tools/jsonui_codegen/tests/test_collect_p5_log.py",
+        "tools/verification/test_run_all.py",
+        "tools/verification/test_lvgl_counting_probe.py"
+      ],
+      "fixtures": [
+        "target-480",
+        "target-800",
+        "target-1024",
+        "sample-image"
+      ],
+      "source": "T3 6835148b: subject/resource/target/perf and nm dependency closure"
+    },
+    {
+      "id": "t4-templates",
+      "owner": "D",
+      "cases": [
+        "IT-01",
+        "IT-05",
+        "IT-07"
+      ],
+      "files": [
+        "tools/jsonui_library/index.json",
+        "tools/jsonui_library/validate.py",
+        "tools/jsonui_library/screens/control_center.json",
+        "tools/jsonui_library/components/button",
+        "tools/jsonui_library/components/card",
+        "tools/jsonui_library/components/climate_tile"
+      ],
+      "tests": [
+        "tools/jsonui_codegen/tests/test_component_library.py"
+      ],
+      "fixtures": [
+        "template-control-center",
+        "component-button",
+        "component-card",
+        "component-climate-tile",
+        "template-golden-tree",
+        "template-golden-pixel",
+        "template-golden-ir-tree"
+      ],
+      "source": "T4 c816acaa: control_center template and three representative components"
+    }
+  ]
+}
