@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.golden.run_all_gates import HOST_BINARIES, SUPER_BUILD_DIR  # noqa: E402
+from tools.verification.archive_evidence import validate_archive  # noqa: E402
 
 CASE_IDS = (
     "POC-BASE", "POC-LAUNCHER", "POC-UI-EXPORT", "POC-NATIVE-MIXED",
@@ -77,6 +78,7 @@ EXPECTED_HOST_ARTIFACTS = {
         *(HOST_BIN + f"jsonui_golden_{sample}" for sample in (
             "hello", "free_layout", "form", "list", "widgets", "mixed",
         )),
+        "tools/wasm/web/jsonui_wasm.js",
         "tools/wasm/web/jsonui_wasm.wasm",
     ),
     "POC-NATIVE-MIXED": MIXED_ARTIFACTS,
@@ -87,6 +89,7 @@ EXPECTED_HOST_ARTIFACTS = {
         *(HOST_BIN + f"jsonui_golden_{sample}" for sample in (
             "hello", "free_layout", "form", "list", "widgets", "mixed",
         )),
+        "tools/wasm/web/jsonui_wasm.js",
         "tools/wasm/web/jsonui_wasm.wasm",
     ),
     "IT-02": LAUNCHER_ARTIFACTS,
@@ -161,12 +164,18 @@ def _repo_relative(path: Path, repo: Path) -> str:
 
 def expected_host_artifacts(case_id: str, args: argparse.Namespace) -> tuple[str, ...]:
     """Repo-relative Host artifacts whose provenance a case must prove."""
+    defaults = EXPECTED_HOST_ARTIFACTS[case_id]
+    if not defaults and case_id != "POC-BASE":
+        return ()
     repo = Path(args.repo)
-    host_build = _repo_relative(Path(args.host_build), repo)
-    ir_dump = _repo_relative(Path(args.ir_dump), repo)
-    wasm_dir = _repo_relative(Path(args.wasm_dir), repo)
+    needs_host_build = case_id == "POC-BASE" or any(item.startswith(HOST_BIN) for item in defaults)
+    needs_ir_dump = case_id == "POC-BASE" or any(item == IR_DUMP for item in defaults)
+    needs_wasm_dir = any(item.startswith("tools/wasm/web/") for item in defaults)
+    host_build = _repo_relative(Path(args.host_build), repo) if needs_host_build else ""
+    ir_dump = _repo_relative(Path(args.ir_dump), repo) if needs_ir_dump else ""
+    wasm_dir = _repo_relative(Path(args.wasm_dir), repo) if needs_wasm_dir else ""
     paths: set[str] = set()
-    for default in EXPECTED_HOST_ARTIFACTS[case_id]:
+    for default in defaults:
         # The SUPER=ON binary is declared with its own repo-relative build dir
         # (see _t1_host_steps) and is passed through untouched; only HOST_BIN
         # defaults are rebased onto the configurable --host-build.
@@ -241,13 +250,21 @@ def _target_env(board: str, target: str) -> str:
     return f"width={width},height={height},density=1.0,font_scale=1.0,language=zh_CN,theme=default"
 
 
-def _step(name: str, command: list[str] | None = None, *, reason: str = "", env: dict[str, str] | None = None) -> dict:
+def _step(
+    name: str,
+    command: list[str] | None = None,
+    *,
+    reason: str = "",
+    env: dict[str, str] | None = None,
+    output_dirs: list[Path] | None = None,
+) -> dict:
     return {
         "step": name,
         "command": [str(item) for item in command] if command else [],
         "status": "READY" if command else "INCOMPLETE",
         "reason": reason,
         "env": env or {},
+        "output_dirs": [str(item) for item in (output_dirs or [])],
     }
 
 
@@ -272,12 +289,28 @@ def _device_step(args: argparse.Namespace, case_id: str) -> dict:
                 "archive_evidence.py (no flashing is performed)"
             ),
         )
-    return _step("device-evidence", _python(ROOT / "tools/verification/run_poc.py", "--internal-device-check", "--device-report", args.device_report, "--case", case_id, "--commit", current_commit(args.repo), "--board", args.board, "--target", args.target, "--build-id", args.build_id))
+    command = _python(
+        ROOT / "tools/verification/run_poc.py", "--internal-device-check",
+        "--device-report", args.device_report, "--case", case_id,
+        "--commit", current_commit(args.repo), "--board", args.board,
+        "--target", args.target, "--build-id", args.build_id,
+    )
+    if getattr(args, "fixture_manifest", None):
+        command += ["--fixture-manifest", str(args.fixture_manifest)]
+    return _step("device-evidence", command)
 
 
-def wasm_provenance_status(wasm_dir: Path) -> tuple[str, str]:
-    """A pinned prebuilt kernel cannot prove the host parity of this run."""
-    path = Path(wasm_dir) / "build-provenance.json"
+def wasm_provenance_status(
+    wasm_dir: Path,
+    *,
+    expected_commit: str | None = None,
+    expected_tree: str | None = None,
+) -> tuple[str, str]:
+    """Verify staged WASM kernel provenance, commit/tree binding, and JS/WASM hashes."""
+    wasm_root = Path(wasm_dir)
+    path = wasm_root / "build-provenance.json"
+    if path.is_symlink():
+        return "FAIL", "WASM build provenance is a symlink"
     if not path.is_file():
         return "INCOMPLETE", (
             "WASM dump site has no build provenance; host three-way parity cannot be "
@@ -294,6 +327,54 @@ def wasm_provenance_status(wasm_dir: Path) -> tuple[str, str]:
             f"WASM kernel provenance is source={data.get('source')!r} "
             f"status={data.get('status')!r}; pinned prebuilt output cannot prove this run's kernel"
         )
+    commit = data.get("commit")
+    if not isinstance(commit, str) or not COMMIT_RE.fullmatch(commit):
+        return "INCOMPLETE", (
+            f"WASM build provenance is missing a full 40-char commit (got {commit!r})"
+        )
+    if expected_commit and COMMIT_RE.fullmatch(expected_commit) and commit != expected_commit:
+        return "FAIL", (
+            f"WASM build provenance commit {commit} does not match current commit {expected_commit}"
+        )
+    if expected_tree and COMMIT_RE.fullmatch(expected_tree):
+        tree = data.get("tree")
+        if not isinstance(tree, str) or not COMMIT_RE.fullmatch(tree):
+            return "INCOMPLETE", (
+                f"WASM build provenance is missing a full 40-char tree hash (got {tree!r})"
+            )
+        if tree != expected_tree:
+            return "FAIL", (
+                f"WASM build provenance tree {tree} does not match current tree {expected_tree}"
+            )
+    # A kernel compiled from a dirty worktree contains source changes that are
+    # not in HEAD^{tree}.  build.sh refuses to sign such a build as fresh-build;
+    # require the clean-tree binding here as well so stale/missing provenance
+    # can never be upgraded to PASS by hand.
+    if data.get("worktree_dirty") is not False:
+        return "INCOMPLETE", (
+            "WASM build provenance cannot prove a clean-tree build "
+            "(worktree_dirty is not false)"
+        )
+    fingerprint = data.get("source_fingerprint")
+    if not isinstance(fingerprint, str) or not SHA256_RE.fullmatch(fingerprint):
+        return "INCOMPLETE", "WASM build provenance is missing a source-input fingerprint"
+    artifact_hashes = data.get("artifact_hashes")
+    if not isinstance(artifact_hashes, dict):
+        return "INCOMPLETE", "WASM build provenance is missing JS/WASM artifact_hashes"
+    for name in ("jsonui_wasm.js", "jsonui_wasm.wasm"):
+        recorded = artifact_hashes.get(name)
+        if recorded is None or recorded == "":
+            return "INCOMPLETE", f"WASM build provenance is missing sha256 for {name}"
+        if not isinstance(recorded, str) or not SHA256_RE.fullmatch(recorded):
+            return "FAIL", f"WASM build provenance has malformed sha256 for {name}: {recorded!r}"
+        artifact = wasm_root / name
+        if artifact.is_symlink():
+            return "FAIL", f"staged WASM artifact is a symlink: {name}"
+        if not artifact.is_file():
+            return "INCOMPLETE", f"staged WASM artifact missing: {name}"
+        actual = _sha256_file(artifact)
+        if actual != recorded:
+            return "FAIL", f"staged WASM artifact hash mismatch for {name}"
     return "PASS", ""
 
 
@@ -524,18 +605,25 @@ def perf_input_scope(
 
 def _perf_steps(args: argparse.Namespace, out: Path) -> list[dict]:
     steps: list[dict] = []
+    identity_ok = False
     if args.perf_input:
         scope = perf_input_scope(
             Path(args.perf_input), commit=current_commit(args.repo), board=args.board,
             target=args.target, build_id=getattr(args, "build_id", current_commit(args.repo)),
         )
         if scope["status"] != "PASS":
-            steps.append(_step("perf-input-scope", reason=scope["reason"]))
+            # Preserve FAIL (mismatched commit/board build) instead of letting a
+            # status-less _step() downgrade a real input error to INCOMPLETE.
+            steps.append(_status_step("perf-input-scope", scope["status"], scope["reason"]))
+        else:
+            identity_ok = True
     command = _python(
         ROOT / "tools/golden/check_perf_acceptance.py",
         "--report", out / "perf" / "perf-acceptance.json",
     )
-    if args.perf_input:
+    # Only an input that passed the identity check may feed the numeric gate;
+    # a stale/foreign sample must never be able to show PASS there.
+    if args.perf_input and identity_ok:
         command += ["--input", args.perf_input]
     steps.extend([
         _step("no-json-runtime-symbols", _python(
@@ -619,7 +707,7 @@ def _t1_host_steps(args: argparse.Namespace) -> list[dict]:
     super_startup_runtime_test is only produced by the separate SUPER=ON build
     variant, so it lives in SUPER_BUILD_DIR rather than the default host build.
     """
-    super_binary = str(ROOT / SUPER_BUILD_DIR / "super_startup_runtime_test")
+    super_binary = str(Path(args.repo) / SUPER_BUILD_DIR / "super_startup_runtime_test")
     return [
         _step("app-model-no-aot", _host(args, "app_model_no_aot_test")),
         _step("super-startup-runtime", [super_binary]),
@@ -636,9 +724,13 @@ def _template_golden_step(args: argparse.Namespace, out: Path) -> dict:
     library = Path(args.repo) / "tools/jsonui_library"
     if not (library / "check_golden.py").is_file():
         return _step("template-golden", reason="T4 tree/pixel golden entry point is not integrated")
+    # check_golden.py needs the jsonui_golden_control_center target, which is
+    # not part of the default gate's SAMPLES.  It is produced by a dedicated
+    # build variant so the aggregate host gate's configure cannot remove it.
+    golden_build = getattr(args, "t4_golden_build_dir", args.host_build)
     return _step("template-golden", _python(
         library / "check_golden.py",
-        "--build-dir", args.host_build,
+        "--build-dir", golden_build,
         "--generated-root", args.generated_root,
         "--work-dir", out / "work" / "t4_golden",
         "--ir-dump", args.ir_dump,
@@ -649,17 +741,39 @@ def _d_side_acceptance_step(args: argparse.Namespace, out: Path) -> dict:
     """Consume T4's executable D-side IT-01/IT-07 acceptance on the E side.
 
     The orchestrator must run the real D-side acceptance, not just the template
-    ``validate.py`` compile leg.  A missing runner or prerequisite stays
-    INCOMPLETE; the D-side report written by the runner is the consumed artifact.
+    ``validate.py`` compile leg.  The caller's actual LVGL/Boost configuration
+    is forwarded: a reduced CI runner only has ``.deps/lvgl`` and system Boost,
+    while the runner's defaults point at an out-of-repo toolkit and a custom
+    Boost root that forces ``Boost_NO_SYSTEM_PATHS=ON``.
     """
     runner = Path(args.repo) / "tools/jsonui_library/acceptance/run_it_acceptance.py"
     if not runner.is_file():
         return _step("d-side-it-acceptance", reason="T4 D-side IT-01/IT-07 acceptance runner is not integrated")
-    return _step("d-side-it-acceptance", _python(
+    # Isolate the golden build directory by the exact toolchain inputs, so a
+    # reused CMakeCache can never keep consuming a previous LVGL/Boost config.
+    config_key = hashlib.sha256("|".join((
+        str(args.lvgl_dir), str(args.lv_conf), str(args.boost_root),
+        str(bool(args.system_boost)), str(args.cc), str(args.cxx),
+    )).encode("utf-8")).hexdigest()[:12]
+    golden_build_dir = out / "work" / "d_side" / f"golden-{config_key}"
+    command = _python(
         runner,
         "--ir-dump", args.ir_dump,
         "--work-dir", out / "work" / "d_side",
-    ))
+        "--build-dir", golden_build_dir,
+        "--generated-root", args.generated_root,
+        "--lvgl-dir", args.lvgl_dir,
+        "--lv-conf", args.lv_conf,
+        "--boost-root", args.boost_root,
+        "--cc", args.cc,
+        "--cxx", args.cxx,
+    )
+    if args.system_boost:
+        command.append("--system-boost")
+    # This --build-dir is an OUTPUT directory the runner will create.  It must
+    # not be treated as a pre-existing input by _missing_inputs(), otherwise
+    # the very first IT-01/IT-07 run is marked INCOMPLETE before configuring.
+    return _step("d-side-it-acceptance", command, output_dirs=[golden_build_dir])
 
 
 def build_steps(case_id: str, args: argparse.Namespace, out: Path) -> list[dict]:
@@ -675,15 +789,17 @@ def build_steps(case_id: str, args: argparse.Namespace, out: Path) -> list[dict]
     steps.append(_status_step("defect-ledger", ledger["status"], ledger["reason"]))
     try:
         artifact_paths = set(expected_host_artifacts(case_id, args))
-    except ValueError:
-        # A scratch repo has no checkout-relative artifact paths; the manifest
-        # step still fails closed below instead of crashing the plan builder.
-        artifact_paths = set()
-    artifact = host_artifact_manifest_status(
-        getattr(args, "host_artifact_manifest", None), commit=commit,
-        tree=current_tree(args.repo), repo=Path(args.repo), case_id=case_id,
-        expected_paths=artifact_paths,
-    )
+    except ValueError as error:
+        artifact = {
+            "status": "INCOMPLETE",
+            "reason": f"Host artifact path outside repository cannot be bound to source tree: {error}",
+        }
+    else:
+        artifact = host_artifact_manifest_status(
+            getattr(args, "host_artifact_manifest", None), commit=commit,
+            tree=current_tree(args.repo), repo=Path(args.repo), case_id=case_id,
+            expected_paths=artifact_paths,
+        )
     steps.append(_status_step("host-artifact-provenance", artifact["status"], artifact["reason"]))
     if case_id == "POC-BASE":
         command = _python(ROOT / "tools/golden/run_all_gates.py")
@@ -695,6 +811,10 @@ def build_steps(case_id: str, args: argparse.Namespace, out: Path) -> list[dict]
         else:
             command.append(f"--boost-root={args.boost_root}")
         command += ["--lvgl-dir", args.lvgl_dir, "--lv-conf", args.lv_conf]
+        # POC-BASE re-runs the Host gate; it must use the same explicit commit
+        # subject baseline as the preparation stage instead of falling back to
+        # a (possibly absent) local master on a detached PR checkout.
+        command += ["--subject-base", str(getattr(args, "subject_base", "master"))]
         steps.append(_step("host-gates", command))
     elif case_id == "POC-LAUNCHER":
         steps.extend(_launcher_steps(args, out))
@@ -703,7 +823,13 @@ def build_steps(case_id: str, args: argparse.Namespace, out: Path) -> list[dict]
         steps.extend(_ui_steps(args, out))
     elif case_id == "POC-NATIVE-MIXED":
         steps.extend([
-            _step("mixed-golden", _python(ROOT / "tools/golden/run_golden.py", "--samples", "mixed")),
+            _step("mixed-golden", _python(
+                ROOT / "tools/golden/run_golden.py",
+                "--samples", "mixed",
+                "--build-dir", args.host_build,
+                "--generated-root", args.generated_root,
+                "--out", out / "work" / "mixed-golden",
+            )),
             _scene_fixture_step(args, "native-mixed", out),
             _step("app-model", _host(args, "app_model_test")),
             _step("screen-manager", _host(args, "jsonui_screen_manager_test")),
@@ -731,7 +857,13 @@ def build_steps(case_id: str, args: argparse.Namespace, out: Path) -> list[dict]
         steps.append(_device_step(args, case_id))
     elif case_id == "IT-04":
         steps.extend([
-            _step("mixed-golden", _python(ROOT / "tools/golden/run_golden.py", "--samples", "mixed")),
+            _step("mixed-golden", _python(
+                ROOT / "tools/golden/run_golden.py",
+                "--samples", "mixed",
+                "--build-dir", args.host_build,
+                "--generated-root", args.generated_root,
+                "--out", out / "work" / "mixed-golden",
+            )),
             _scene_fixture_step(args, "native-mixed", out),
             _step("app-model", _host(args, "app_model_test")),
             _step("screen-manager", _host(args, "jsonui_screen_manager_test")),
@@ -759,10 +891,15 @@ def build_steps(case_id: str, args: argparse.Namespace, out: Path) -> list[dict]
     return steps
 
 
-def _missing_inputs(command: list[str], repo: Path) -> list[str]:
+def _missing_inputs(
+    command: list[str], repo: Path, output_dirs: list[str] | None = None,
+) -> list[str]:
     missing: list[str] = []
     if not command:
         return missing
+    # Directory-valued options that are outputs to be created by this command
+    # must not be required to exist yet (e.g. the D-side golden build dir).
+    outputs = set(output_dirs or ())
     executable = Path(command[0])
     if executable.is_absolute() or "/" in command[0]:
         if not executable.is_file():
@@ -776,7 +913,8 @@ def _missing_inputs(command: list[str], repo: Path) -> list[str]:
         if option in file_options and not candidate.is_file():
             missing.append(str(candidate))
         elif option in dir_options and not candidate.is_dir():
-            missing.append(str(candidate))
+            if str(item) not in outputs and str(candidate) not in outputs:
+                missing.append(str(candidate))
         elif item.startswith("tools/") and item.endswith(".py") and not candidate.is_file():
             missing.append(str(candidate))
     return missing
@@ -790,70 +928,27 @@ def evaluate_device_report(
     board: str,
     target: str,
     build_id: str,
+    expected_fixture_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Validate a current device archive; historical or partial evidence cannot PASS."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        return {"status": "FAIL", "reason": f"invalid device report: {error}"}
-    if not isinstance(data, dict) or data.get("schema") != "jsonui-acceptance/1":
-        return {"status": "FAIL", "reason": "device report schema must be jsonui-acceptance/1"}
-    expected = {"case_id": case_id, "commit": commit, "board": board, "target": target, "build_id": build_id}
-    mismatches = [f"{key}={data.get(key)!r}, expected {value!r}" for key, value in expected.items() if data.get(key) != value]
-    if mismatches:
-        return {"status": "FAIL", "reason": "device report metadata mismatch: " + "; ".join(mismatches)}
+    """Validate a current device archive through archive_evidence.validate_archive."""
     if board not in DEVICE_BOARDS:
         return {"status": "FAIL", "reason": "core device evidence must name P4 or S31, not host"}
-    classes = data.get("evidence_classes")
-    if not isinstance(classes, list) or not classes or any(item not in EVIDENCE_CLASSES for item in classes):
-        return {"status": "FAIL", "reason": "device report must declare valid evidence_classes"}
-    if "real-finger" in classes and "probe-injected" in classes:
-        return {"status": "FAIL", "reason": "real-finger and probe-injected evidence are mutually exclusive"}
-    expected_touch = "real-finger" if "real-finger" in classes else (
-        "probe-injected" if "probe-injected" in classes else "none"
+    manifest_path = Path(path)
+    if manifest_path.is_dir():
+        manifest_path = manifest_path / "manifest.yaml"
+    checked = validate_archive(
+        manifest_path,
+        case_id=case_id,
+        commit=commit,
+        board=board,
+        target=target,
+        build_id=build_id,
+        expected_fixture_sha256=expected_fixture_sha256,
     )
-    if data.get("touch_mode") != expected_touch:
-        return {"status": "FAIL", "reason": "device report touch_mode contradicts evidence_classes"}
-    if "historical" in classes:
-        return {"status": "INCOMPLETE", "reason": "historical evidence cannot satisfy a current acceptance run"}
-    if set(classes) <= {"compile", "simulation"}:
-        return {"status": "INCOMPLETE", "reason": "compile/simulation evidence does not prove runtime behaviour"}
-    if not (set(classes) & {"device-build", "real-board", "real-finger"}):
-        return {
-            "status": "INCOMPLETE",
-            "reason": "device archive needs device-build/real-board/real-finger provenance; "
-                      "host/compile evidence cannot stand in for a device board",
-        }
-    if case_id in DEVICE_RUNTIME_CASES and not (set(classes) & RUNTIME_CLASSES):
-        return {"status": "INCOMPLETE", "reason": f"{case_id} needs real-board or real-finger runtime evidence"}
-    result = data.get("result")
-    if result == "SKIP":
-        return {"status": "INCOMPLETE", "reason": "device case is SKIP"}
-    if result != "PASS":
-        return {"status": "FAIL", "reason": f"device result is {result!r}, not PASS"}
-    evidence = data.get("evidence")
-    if not isinstance(evidence, list) or not evidence:
-        return {"status": "INCOMPLETE", "reason": "device report has no evidence"}
-    manifest_path = Path(path).resolve()
-    for item in evidence:
-        if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not SHA256_RE.fullmatch(str(item.get("sha256", ""))):
-            return {"status": "FAIL", "reason": "device evidence entry is malformed"}
-        relative = item["path"]
-        if relative.startswith("/") or "\\" in relative or any(part in ("", ".", "..") for part in relative.split("/")):
-            return {"status": "FAIL", "reason": "device evidence path is unsafe"}
-        evidence_path = manifest_path.parent / relative
-        if evidence_path.is_symlink():
-            return {"status": "FAIL", "reason": "device evidence is a symlink"}
-        evidence_path = evidence_path.resolve()
-        try:
-            evidence_path.relative_to(manifest_path.parent)
-        except ValueError:
-            return {"status": "FAIL", "reason": "device evidence path escapes archive"}
-        if not evidence_path.is_file():
-            return {"status": "INCOMPLETE", "reason": f"device evidence file missing: {relative}"}
-        digest = hashlib.sha256(evidence_path.read_bytes()).hexdigest()
-        if digest != item["sha256"]:
-            return {"status": "FAIL", "reason": f"device evidence hash mismatch: {relative}"}
+    if checked["status"] != "PASS":
+        return {"status": checked["status"], "reason": checked["reason"]}
+    report = checked.get("report") or {}
+    evidence = report.get("evidence") or []
     if case_id == "IT-08" and not any("lifecycle" in item["path"] or "stability" in item["path"] for item in evidence):
         return {"status": "INCOMPLETE", "reason": "IT-08 requires lifecycle/stability evidence"}
     return {"status": "PASS", "reason": ""}
@@ -861,13 +956,14 @@ def evaluate_device_report(
 
 def _execute_step(step: dict, repo: Path, out: Path, timeout: int) -> dict:
     result = dict(step)
+    output_dirs = result.pop("output_dirs", [])
     if step["status"] == "INCOMPLETE":
         return result
     if not step["command"]:
         # A status-only step (_status_step) carries a pre-computed verdict and
         # has no command to run; executing it would raise IndexError.
         return result
-    missing = _missing_inputs(step["command"], repo)
+    missing = _missing_inputs(step["command"], repo, output_dirs)
     if missing:
         result.update(status="INCOMPLETE", reason="missing prerequisites: " + ", ".join(missing), returncode=None)
         return result
@@ -922,27 +1018,35 @@ def _execute_step(step: dict, repo: Path, out: Path, timeout: int) -> dict:
 def run_case(case_id: str, args: argparse.Namespace, out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     steps = build_steps(case_id, args, out)
+    manifest_path = Path(
+        getattr(args, "fixture_manifest", None)
+        or (Path(args.repo) / "tools/verification/fixtures.yaml")
+    )
+    fixture_hash = (
+        _sha256_file(manifest_path)
+        if not manifest_path.is_symlink() and manifest_path.is_file() else None
+    )
+    commit = current_commit(args.repo)
+    tree = current_tree(args.repo) or None
     results = []
     for step in steps:
         if step["step"] == "device-evidence" and args.device_report:
             checked = evaluate_device_report(
-                Path(args.device_report), case_id=case_id, commit=current_commit(args.repo),
+                Path(args.device_report), case_id=case_id, commit=commit,
                 board=args.board, target=args.target, build_id=args.build_id,
+                expected_fixture_sha256=fixture_hash,
             )
             step.update(status=checked["status"], reason=checked["reason"], returncode=0 if checked["status"] == "PASS" else None)
             results.append(step)
         elif step["step"] == "wasm-provenance":
-            status, reason = wasm_provenance_status(Path(args.wasm_dir))
+            status, reason = wasm_provenance_status(
+                Path(args.wasm_dir), expected_commit=commit, expected_tree=tree,
+            )
             step.update(status=status, reason=reason, returncode=0 if status == "PASS" else None)
             results.append(step)
         else:
             results.append(_execute_step(step, Path(args.repo), out, args.timeout))
     status = overall_status([item["status"] for item in results])
-    manifest_path = Path(
-        getattr(args, "fixture_manifest", None)
-        or (Path(args.repo) / "tools/verification/fixtures.yaml")
-    )
-    commit = current_commit(args.repo)
     ledger_path = getattr(args, "defect_ledger", None)
     ledger = defect_ledger_status(ledger_path, commit)
     ledger_hash = (
@@ -1139,6 +1243,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--build-id")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--host-build", type=Path, default=ROOT / "build/golden/host2")
+    parser.add_argument(
+        "--t4-golden-build-dir", type=Path, default=ROOT / "build/golden/host2-t4",
+        help="build variant containing jsonui_golden_control_center for the T4 tree/pixel golden",
+    )
     parser.add_argument("--generated-root", type=Path, default=ROOT / "build/generated")
     parser.add_argument("--wasm-dir", type=Path, default=ROOT / "build/wasm/web")
     parser.add_argument("--ir-dump", type=Path, default=ROOT / "build/tools/jsonui_codegen_host/jsonui_ir_dump")
@@ -1165,7 +1273,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--lvgl-dir", default=os.environ.get("JSONUI_LVGL_DIR", str(Path.home() / "sdk/code/open_source_release/code/esp-brookesia-toolkit/simulator/components/lvgl")))
     parser.add_argument("--lv-conf", type=Path, default=ROOT / "tools/golden/host/lv_conf.h")
     parser.add_argument("--system-boost", action="store_true")
+    parser.add_argument(
+        "--subject-base", default="master",
+        help="explicit baseline ref/SHA forwarded to the Host gate's commit-subject check "
+             "(CI passes the PR target SHA; shallow history then fails closed)",
+    )
     parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument(
+        "--verify-device-report", action="store_true",
+        help="validate --device-report directly through the unified archive verifier and exit",
+    )
     parser.add_argument("--internal-device-check", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--commit", help=argparse.SUPPRESS)
     return parser
@@ -1182,10 +1299,19 @@ def main(argv: list[str] | None = None) -> int:
     args.build_id = args.build_id or current_commit(args.repo)
     if args.fixture_manifest is None:
         args.fixture_manifest = args.repo / "tools/verification/fixtures.yaml"
-    if args.internal_device_check:
+    if args.internal_device_check or args.verify_device_report:
+        if args.case == "all":
+            parser.error("--verify-device-report requires a specific --case")
+        if args.device_report is None:
+            parser.error("--verify-device-report requires --device-report")
+        fixture_hash = (
+            _sha256_file(args.fixture_manifest)
+            if not args.fixture_manifest.is_symlink() and args.fixture_manifest.is_file() else None
+        )
         checked = evaluate_device_report(
             args.device_report, case_id=args.case, commit=args.commit or current_commit(args.repo),
             board=args.board, target=args.target, build_id=args.build_id,
+            expected_fixture_sha256=fixture_hash,
         )
         print(f"device evidence: {checked['status']} {checked['reason']}")
         return 0 if checked["status"] == "PASS" else 1 if checked["status"] == "FAIL" else 2

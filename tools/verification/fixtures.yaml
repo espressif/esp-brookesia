@@ -97,7 +97,7 @@
     {
       "id": "wasm-kernel",
       "path": "tools/wasm/web/jsonui_wasm.wasm",
-      "sha256": "977181b05a83735da4855827be93e534311601706cda3b9c57e2dfae7029568f",
+      "sha256": "62d2b58aa0cf5dbbf731a2354dff86cc74d4ba7cd7bf55f17adc15869744129f",
       "locked": true,
       "cases": [
         "POC-UI-EXPORT",
@@ -204,7 +204,7 @@
     {
       "id": "template-golden-tree",
       "path": "tools/jsonui_library/golden/tree_control_center_rendered.json",
-      "sha256": "66dc7b2ffd401379c2017859053da34d28a5f513be89e031e3bb0e90c2dffe24",
+      "sha256": "0d44df9dde93b3755e7ad796059289ca2249d99b1a6fb105f268b71d019e839a",
       "locked": true,
       "cases": [
         "IT-01",
@@ -215,7 +215,7 @@
     {
       "id": "template-golden-pixel",
       "path": "tools/jsonui_library/golden/pixel_control_center.raw",
-      "sha256": "db2f97b8733850b797a5440facea4376bcc09fc9b9cd4078f0cc120ff43d70c1",
+      "sha256": "fe2f9e9eb5923ffb9871d4a34c918c38194217ada10df0218f771e92d6f30c2d",
       "locked": true,
       "cases": [
         "IT-01",
@@ -226,7 +226,7 @@
     {
       "id": "template-golden-ir-tree",
       "path": "tools/jsonui_library/golden/tree_control_center_ir.json",
-      "sha256": "103ab08e821a5bf340a178fe40ce53bbfec3b8484aac7e1f72392965b9eb1de4",
+      "sha256": "ddf3121a0458daec382d8a457733ee25687fc32c37752dea677d5dbb727c9450",
       "locked": true,
       "cases": [
         "IT-01",
@@ -271,7 +271,7 @@
     {
       "id": "component-climate-tile",
       "path": "tools/jsonui_library/components/climate_tile",
-      "sha256": "de5dc0d23e0b17fe961c2b9fb9c8399cc5c877bc241fe166a5658282abc85f2b",
+      "sha256": "181813b53f624961e9b77f4d1917620fc1655afc3bf8ccf8b29ff57e2511f747",
       "locked": true,
       "cases": [
         "IT-01",
@@ -304,22 +304,22 @@
     {
       "id": "lifecycle-p4-raw",
       "path": "tools/verification/evidence/fixtures/lifecycle/esp32_p4x_function_ev.json",
-      "sha256": null,
-      "locked": false,
+      "sha256": "aaac708614930198a33a436b0b73fe08a40ecc788ec3812a9cdca9868329bc17",
+      "locked": true,
       "cases": [
         "IT-08"
       ],
-      "source": "pending current P4 10-round lifecycle evidence"
+      "source": "verbatim 10-round P4 mixed-lifecycle console capture (4b1c11dd2 firmware tree); probe-injected touch"
     },
     {
       "id": "lifecycle-s31-raw",
       "path": "tools/verification/evidence/fixtures/lifecycle/esp32_s31_korvo1.json",
-      "sha256": null,
-      "locked": false,
+      "sha256": "c168248ae2480ac3a504b922e8d4fc589c78016557da46e5f73b597c83a1afe2",
+      "locked": true,
       "cases": [
         "IT-08"
       ],
-      "source": "pending current S31 10-round lifecycle evidence"
+      "source": "verbatim 10-round S31 mixed-lifecycle console capture (4b1c11dd2 firmware tree); probe-injected touch"
     }
   ],
   "migration_closure": [

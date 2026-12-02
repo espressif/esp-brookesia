@@ -55,23 +55,81 @@ stage_prebuilt_kernel() {
 EOF
 }
 
+_sha256() {
+    if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum > /dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$1"
+    fi
+}
+
+# The WASM CMakeLists does `add_subdirectory(<repo root>)` and links
+# brookesia::jsonui_aot / gui_lvgl / gui_interface, so *any* tracked source in
+# the repository is a potential build input (not just tools/wasm + two gui
+# dirs).  A fresh build may only be attributed to HEAD^{tree} when the whole
+# worktree is clean, no untracked source appears and that state is unchanged
+# across the build.  Otherwise the kernel contains code not in this commit.
+wasm_source_fingerprint() {
+    local tmp tree
+    tmp="$(mktemp)"
+    tree="$(git -C "${REPO_ROOT}" rev-parse 'HEAD^{tree}' 2>/dev/null || echo unknown)"
+    printf 'tree=%s\n' "${tree}" >> "$tmp"
+    # Full-repo status (ignored build products are excluded by git itself).
+    git -C "${REPO_ROOT}" status --porcelain=v1 --untracked-files=normal >> "$tmp"
+    _sha256 "$tmp"
+    rm -f "$tmp"
+}
+
+worktree_matches_head() {
+    # `git diff HEAD` covers staged + unstaged changes of *all* tracked files.
+    git -C "${REPO_ROOT}" diff --quiet HEAD -- || return 1
+    local untracked
+    untracked="$(git -C "${REPO_ROOT}" ls-files --others --exclude-standard)"
+    [[ -z "$untracked" ]]
+}
+
 stage_fresh_kernel() {
     # Staged AFTER stage_static_site: fresh output always wins over web/*.
+    local before_fingerprint="${1:-}"
     cp "${WASM_DIR}/build/jsonui_wasm.js" "${WASM_DIR}/build/jsonui_wasm.wasm" \
         "${STAGE_DIR}/"
     if [[ -f "${WASM_DIR}/build/jsonui_wasm.worker.js" ]]; then
         cp "${WASM_DIR}/build/jsonui_wasm.worker.js" "${STAGE_DIR}/"
     fi
-    local commit
-    commit="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    local commit tree js_sha wasm_sha after_fingerprint dirty source status note
+    commit="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)"
+    tree="$(git -C "${REPO_ROOT}" rev-parse 'HEAD^{tree}' 2>/dev/null || echo "")"
+    js_sha="$(_sha256 "${STAGE_DIR}/jsonui_wasm.js")"
+    wasm_sha="$(_sha256 "${STAGE_DIR}/jsonui_wasm.wasm")"
+    after_fingerprint="$(wasm_source_fingerprint)"
+    if worktree_matches_head && [[ -n "${before_fingerprint}" && "${before_fingerprint}" == "${after_fingerprint}" ]]; then
+        dirty="false"
+        source="fresh-build"
+        status="built"
+        note="fresh emcc output staged after static assets; source inputs match HEAD^{tree}"
+    else
+        dirty="true"
+        source="unverified-worktree"
+        status="INCOMPLETE"
+        note="working tree sources differ from HEAD or changed during the build; kernel cannot be attributed to this commit"
+    fi
     cat > "${PROVENANCE}" <<EOF
 {
   "schema": "wasm-build-provenance/1",
-  "source": "fresh-build",
+  "source": "${source}",
   "commit": "${commit}",
-  "artifacts": ["build/jsonui_wasm.js", "build/jsonui_wasm.wasm"],
-  "status": "built",
-  "note": "fresh emcc output staged after static assets; overrides web/ prebuilt fixtures"
+  "tree": "${tree}",
+  "worktree_dirty": ${dirty},
+  "source_fingerprint": "${after_fingerprint}",
+  "artifacts": ["jsonui_wasm.js", "jsonui_wasm.wasm"],
+  "artifact_hashes": {
+    "jsonui_wasm.js": "${js_sha}",
+    "jsonui_wasm.wasm": "${wasm_sha}"
+  },
+  "status": "${status}",
+  "note": "${note}"
 }
 EOF
 }
@@ -119,6 +177,10 @@ esac
 source "${HOME}/emsdk/emsdk_env.sh" > /dev/null 2>&1 || true
 command -v emcc > /dev/null || { echo "emcc not found; use --stage-dump with the prebuilt kernel" >&2; exit 1; }
 
+# Snapshot the declared source inputs BEFORE the build; stage_fresh_kernel
+# re-checks them afterwards and refuses to sign a dirty/changed worktree.
+SOURCE_FINGERPRINT_BEFORE="$(wasm_source_fingerprint)"
+
 LVGL_DIR="${BROOKESIA_WASM_LVGL_DIR:-${WASM_DIR}/../../../esp-brookesia-toolkit/simulator/components/lvgl}"
 BOOST_INCLUDE="${BROOKESIA_WASM_BOOST_INCLUDE:-/opt/boost-1.87/include}"
 emcmake cmake -S "${WASM_DIR}" -B "${WASM_DIR}/build" \
@@ -129,5 +191,5 @@ emcmake cmake -S "${WASM_DIR}" -B "${WASM_DIR}/build" \
 cmake --build "${WASM_DIR}/build" -j"$(nproc)"
 # Order matters: static site first, fresh kernel binaries last.
 stage_static_site
-stage_fresh_kernel
+stage_fresh_kernel "${SOURCE_FINGERPRINT_BEFORE}"
 check_dump_site
