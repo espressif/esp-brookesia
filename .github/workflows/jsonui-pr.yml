@@ -1,0 +1,41 @@
+name: JSON UI MVP / PR contracts
+
+on:
+  pull_request:
+    paths:
+      - 'tools/jsonui_codegen/**'
+      - 'tools/jsonui_library/**'
+      - 'tools/golden/**'
+      - 'tools/verification/**'
+      - 'tools/wasm/**'
+      - 'system/brookesia_system_core/**'
+      - 'gui/brookesia_jsonui_aot/**'
+      - 'tools/verification/**'
+      - '.github/workflows/jsonui-*.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jsonui-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: E ownership and fail-closed contracts
+        run: python3 -m unittest discover -s tools/verification/evidence/tests -v
+      - name: Locked fixture baseline (not the full MVP matrix)
+        run: >-
+          python3 tools/verification/fixture_manifest.py check
+          --manifest tools/verification/fixtures.yaml --repo .
+      - name: PoC and IT registry
+        run: python3 tools/verification/run_poc.py --list
+      - name: Python syntax
+        run: python3 -m compileall -q tools/verification tools/golden/run_all_gates.py
