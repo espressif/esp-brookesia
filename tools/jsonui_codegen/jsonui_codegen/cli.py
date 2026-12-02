@@ -19,6 +19,7 @@ from .annotations import (
     load_document_i18n,
     load_document_preload,
 )
+from .emit_images import validate_image_confinement
 from .emitter import Emitter
 from .errors import CodegenError
 from .ir import load_ir, validate_ir
@@ -51,6 +52,26 @@ def default_rules_path() -> Path:
     return Path(__file__).resolve().parent.parent / "rules" / "rules.json"
 
 
+def _root_pairs(args: argparse.Namespace) -> list[tuple[Path, Path]]:
+    raw_reads = getattr(args, "read_root", None)
+    raw_sources = getattr(args, "source_root", None)
+    if not raw_reads or not raw_sources:
+        return []
+    reads = [raw_reads] if isinstance(raw_reads, (str, Path)) else list(raw_reads)
+    sources = [raw_sources] if isinstance(raw_sources, (str, Path)) else list(raw_sources)
+    return [(Path(read), Path(source)) for read, source in zip(reads, sources)]
+
+
+def _resource_root_pairs(args: argparse.Namespace) -> list[tuple[Path, Path]]:
+    raw_reads = getattr(args, "resource_read_root", None)
+    raw_targets = getattr(args, "resource_target_root", None)
+    if not raw_reads or not raw_targets:
+        return []
+    reads = [raw_reads] if isinstance(raw_reads, (str, Path)) else list(raw_reads)
+    targets = [raw_targets] if isinstance(raw_targets, (str, Path)) else list(raw_targets)
+    return [(Path(read), Path(target)) for read, target in zip(reads, targets)]
+
+
 def _ir_dump_command(args: argparse.Namespace, output: str) -> None:
     ir_dump = args.ir_dump or os.environ.get("JSONUI_IR_DUMP") or default_ir_dump()
     if not ir_dump:
@@ -65,10 +86,10 @@ def _ir_dump_command(args: argparse.Namespace, output: str) -> None:
         command += ["--font-set", args.font_set]
     if args.image_set:
         command += ["--image-set", args.image_set]
-    read_root = getattr(args, "read_root", None)
-    source_root = getattr(args, "source_root", None)
-    if read_root and source_root:
-        command += ["--read-root", read_root, "--source-root", source_root]
+    pairs = _root_pairs(args)
+    if pairs:
+        read_root, source_root = pairs[0]
+        command += ["--read-root", str(read_root), "--source-root", str(source_root)]
     subprocess.run(command, check=True)
 
 
@@ -84,7 +105,8 @@ def _load_rules(path: str | None) -> dict:
 def _doc_name(args: argparse.Namespace) -> str:
     if args.name:
         return args.name
-    return Path(args.doc).resolve().parent.name
+    source = getattr(args, "doc", None) or getattr(args, "ir", None)
+    return Path(source).resolve().parent.name
 
 
 def cmd_ir(args: argparse.Namespace) -> int:
@@ -107,7 +129,8 @@ def _parse_target(spec: str) -> tuple[str, str]:
     return name, env
 
 
-_RESOURCE_PATH_KEYS = {"src", "primary_src"}
+_RESOURCE_PATH_KEYS = {"src", "primary_src", "doc"}
+_ASSET_RESOURCE_KEYS = {"src", "primary_src"}
 
 
 def _logical_resource_path(value: str, read_root: Path, source_root: Path) -> str:
@@ -121,41 +144,112 @@ def _logical_resource_path(value: str, read_root: Path, source_root: Path) -> st
         return value
     if not relative.parts or relative.parts[0] == "..":
         return value
-    return os.path.normpath(str(source_root / relative))
+    mapped = os.path.normpath(str(source_root / relative))
+    if not source_root.is_absolute():
+        return mapped.replace("\\", "/")
+    return mapped
 
 
-def _rewrite_saved_resource_paths(value, read_root: Path, source_root: Path):
+def _rewrite_saved_resource_paths(
+    value,
+    read_root: Path,
+    source_root: Path,
+    *,
+    keys: set[str] | frozenset[str] = _RESOURCE_PATH_KEYS,
+    list_keys: tuple[str, ...] = ("fallback_srcs", "dependencies"),
+):
     """Rewrite IR resource paths after the emitter has read the real files."""
     if isinstance(value, dict):
         rewritten = {}
         for key, item in value.items():
-            if key in _RESOURCE_PATH_KEYS and isinstance(item, str):
+            if key in keys and isinstance(item, str):
                 rewritten[key] = _logical_resource_path(item, read_root, source_root)
-            elif key == "fallback_srcs" and isinstance(item, list):
+            elif key in list_keys and isinstance(item, list):
                 rewritten[key] = [
                     _logical_resource_path(entry, read_root, source_root)
                     if isinstance(entry, str) else entry
                     for entry in item
                 ]
             else:
-                rewritten[key] = _rewrite_saved_resource_paths(item, read_root, source_root)
+                rewritten[key] = _rewrite_saved_resource_paths(
+                    item, read_root, source_root, keys=keys, list_keys=list_keys
+                )
         return rewritten
     if isinstance(value, list):
-        return [_rewrite_saved_resource_paths(item, read_root, source_root) for item in value]
+        return [
+            _rewrite_saved_resource_paths(
+                item, read_root, source_root, keys=keys, list_keys=list_keys
+            )
+            for item in value
+        ]
     return value
 
 
 def _store_ir(ir: dict, ir_path: Path, args: argparse.Namespace) -> None:
-    read_root = getattr(args, "read_root", None)
-    source_root = getattr(args, "source_root", None)
+    resource_pairs = _resource_root_pairs(args)
+    pairs = _root_pairs(args)
     stored = ir
-    if read_root and source_root:
-        stored = _rewrite_saved_resource_paths(
-            copy.deepcopy(ir), Path(read_root), Path(source_root)
-        )
+    if resource_pairs or pairs:
+        stored = copy.deepcopy(ir)
+        for read_root, target_root in resource_pairs:
+            stored = _rewrite_saved_resource_paths(
+                stored,
+                read_root,
+                target_root,
+                keys=_ASSET_RESOURCE_KEYS,
+                list_keys=("fallback_srcs",),
+            )
+        for read_root, source_root in pairs:
+            stored = _rewrite_saved_resource_paths(stored, read_root, source_root)
     ir_path.write_text(
         json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+
+
+def _confinement_roots(args: argparse.Namespace) -> list[Path] | None:
+    raw = getattr(args, "confinement_root", None)
+    if not raw:
+        return None
+    items = [raw] if isinstance(raw, (str, Path)) else list(raw)
+    return [Path(item).resolve() for item in items]
+
+
+def _validate_ir_confinement(
+    ir: dict,
+    doc_path: str | Path | None,
+    allowed_roots: list[Path] | None,
+) -> None:
+    """Enforce directory confinement on parsed IR assets before codegen reads files."""
+    if not allowed_roots:
+        return
+    validate_image_confinement(ir, doc_path, allowed_roots)
+    system_fonts = (repo_root() / "system" / "brookesia_system_super" / "resource" / "fonts").resolve()
+    font_roots = list(allowed_roots) + [system_fonts]
+    doc_dir = Path(doc_path).resolve().parent if doc_path is not None else None
+    for font in ir.get("fonts", []):
+        if not isinstance(font, dict):
+            continue
+        candidates: list[str] = []
+        primary = font.get("primary_src")
+        if isinstance(primary, str) and primary:
+            candidates.append(primary)
+        for fb in font.get("fallback_srcs") or []:
+            if isinstance(fb, str) and fb:
+                candidates.append(fb)
+        for src in candidates:
+            path = Path(src)
+            if not path.is_absolute():
+                if doc_dir is None:
+                    continue
+                path = doc_dir / path
+            resolved = path.resolve()
+            if resolved.is_file() and not any(
+                resolved.is_relative_to(root) for root in font_roots
+            ):
+                raise CodegenError(
+                    "E304",
+                    f"parsed font asset escapes allowed runtime root: {src!r} ({resolved})",
+                )
 
 
 def _load_ir(args: argparse.Namespace, ir_path: Path) -> dict:
@@ -174,6 +268,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     rules = _load_rules(args.rules)
     targets = getattr(args, "target", None) or []
+    allowed_roots = _confinement_roots(args)
     if targets:
         if args.ir:
             raise CodegenError("E101", "--target cannot be combined with --ir")
@@ -190,9 +285,10 @@ def cmd_build(args: argparse.Namespace) -> int:
             target_ir = target_dir / "ir.json"
             _ir_dump_command(target_args, str(target_ir))
             ir = _load_ir(args, target_ir)
+            _validate_ir_confinement(ir, args.doc, allowed_roots)
             emitter = Emitter(
                 _doc_name(args), ir, rules, target_dir, force=args.force,
-                doc_path=args.doc,
+                doc_path=args.doc, allowed_asset_roots=allowed_roots,
             )
             for path in emitter.write():
                 print(f"generated: {path}")
@@ -201,13 +297,16 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     if args.ir:
         ir_path = Path(args.ir)
+        asset_base: str | Path | None = ir_path
     else:
         ir_path = out_dir / "ir.json"
         _ir_dump_command(args, str(ir_path))
+        asset_base = args.doc
     ir = _load_ir(args, ir_path)
+    _validate_ir_confinement(ir, asset_base, allowed_roots)
     emitter = Emitter(
         _doc_name(args), ir, rules, out_dir, force=args.force,
-        doc_path=args.doc,
+        doc_path=asset_base, allowed_asset_roots=allowed_roots,
     )
     written = emitter.write()
     if args.ir is None:
@@ -219,7 +318,14 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 def cmd_emit(args: argparse.Namespace) -> int:
     ir = load_ir(args.ir)
-    emitter = Emitter(_doc_name(args), ir, _load_rules(args.rules), args.out, force=args.force)
+    emitter = Emitter(
+        _doc_name(args),
+        ir,
+        _load_rules(args.rules),
+        args.out,
+        force=args.force,
+        doc_path=args.ir,
+    )
     for path in emitter.write():
         print(f"generated: {path}")
     return 0
@@ -290,6 +396,33 @@ def cmd_export(args: argparse.Namespace) -> int:
         image_set=Path(args.image_set) if args.image_set else None,
     )
     print(f"exported project: {output}")
+    return 0
+
+
+def cmd_import_runtime(args: argparse.Namespace) -> int:
+    from .importer import import_runtime
+
+    result = import_runtime(
+        Path(args.archive),
+        Path(args.out),
+        name=args.name,
+        export=not args.no_export,
+        board=args.board,
+        env=args.env,
+        force=args.force,
+        repo=Path(args.repo_root) if args.repo_root else None,
+        export_out=Path(args.export_out) if args.export_out else None,
+        font_set=Path(args.font_set) if args.font_set else None,
+        theme=Path(args.theme) if args.theme else None,
+        image_set=Path(args.image_set) if args.image_set else None,
+        max_file_size=args.max_file_size,
+        max_total_size=args.max_total_size,
+        replace_out=args.replace_out,
+    )
+    print(f"imported runtime: {result.runtime_root}")
+    print(f"manifest written: {Path(args.out) / 'import-manifest.json'}")
+    if not args.no_export:
+        print(f"exported project: {result.manifest.get('exported_project')}")
     return 0
 
 
@@ -393,8 +526,11 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--theme")
     build_parser.add_argument("--font-set")
     build_parser.add_argument("--image-set")
-    build_parser.add_argument("--read-root")
-    build_parser.add_argument("--source-root")
+    build_parser.add_argument("--read-root", action="append")
+    build_parser.add_argument("--source-root", action="append")
+    build_parser.add_argument("--resource-read-root", action="append")
+    build_parser.add_argument("--resource-target-root", action="append")
+    build_parser.add_argument("--confinement-root", action="append")
     build_parser.set_defaults(func=cmd_build)
 
     emit_parser = sub.add_parser("emit", help="emit C from an existing ir.json")
@@ -438,6 +574,35 @@ def build_parser() -> argparse.ArgumentParser:
     figma_parser.add_argument("--screen", help="viewScreen id (default: frame name)")
     figma_parser.add_argument("--density", type=float, default=1.0)
     figma_parser.set_defaults(func=cmd_import_figma)
+
+    import_parser = sub.add_parser(
+        "import-runtime",
+        help="safely unpack + validate a ui-studio runtime/full ZIP, emit manifest, then export",
+    )
+    import_parser.add_argument("--archive", required=True, help="path to runtime/full project .zip")
+    import_parser.add_argument("--out", required=True, help="workdir for extracted runtime + manifest")
+    import_parser.add_argument("--name", help="app name passed to export")
+    import_parser.add_argument("--no-export", action="store_true",
+                               help="only unpack + validate + manifest; skip export")
+    import_parser.add_argument("--export-out", help="exported project output directory")
+    import_parser.add_argument("--board", default="esp32_p4x_function_ev")
+    import_parser.add_argument("--repo-root", help="ESP-Brookesia checkout root")
+    import_parser.add_argument("--env", default=DEFAULT_ENV)
+    import_parser.add_argument("--font-set")
+    import_parser.add_argument("--theme")
+    import_parser.add_argument("--image-set")
+    import_parser.add_argument(
+        "--force", action="store_true", help="regenerate output while preserving user/"
+    )
+    import_parser.add_argument(
+        "--replace-out", action="store_true",
+        help="explicitly authorize replacing a non-empty --out directory",
+    )
+    import_parser.add_argument("--max-file-size", type=int, default=256 * 1024 * 1024,
+                               help="per-file uncompressed size limit (bytes, default 256 MiB)")
+    import_parser.add_argument("--max-total-size", type=int, default=256 * 1024 * 1024,
+                               help="total uncompressed size limit (bytes, default 256 MiB)")
+    import_parser.set_defaults(func=cmd_import_runtime)
 
     export_parser = sub.add_parser(
         "export", help="export a complete native host + ESP-IDF project"
