@@ -1,0 +1,4 @@
+I (120) main: LVGL_PROBE v=1 monitor=counting round=1 context=before heap_used=40960 heap_peak=51200 objects=42 task=lv_adapter stack_hwm=1024
+I (121) main: LVGL_PROBE v=1 monitor=counting round=1 context=before heap_used=40960 heap_peak=51200 objects=42 task=gui_worker stack_hwm=2048
+I (620) main: LVGL_PROBE v=1 monitor=counting round=1 context=after heap_used=40960 heap_peak=51200 objects=42 task=lv_adapter stack_hwm=1024
+I (621) main: LVGL_PROBE v=1 monitor=counting round=1 context=after heap_used=40960 heap_peak=51200 objects=42 task=gui_worker stack_hwm=2048
