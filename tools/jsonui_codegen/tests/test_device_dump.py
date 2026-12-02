@@ -227,6 +227,63 @@ class DeviceDumpTest(unittest.TestCase):
             self.assertEqual(rc_to, 1)
             self.assertFalse(out_to.exists())
 
+    def test_rejects_missing_frame_end_marker_and_writes_no_outputs(self) -> None:
+        import tempfile
+
+        payload = bytes(range(8))
+        full_lines = frame_session(payload, sample="hello")
+        # Drop ONLY INTERACTION_FRAME_END while keeping header, complete base64
+        # bytes, and INTERACTION_PASS intact.
+        truncated_lines = [line for line in full_lines if line != FRAME_END_MARKER]
+        with self.assertRaises(ValueError) as ctx:
+            parse_session(truncated_lines)
+        self.assertIn(FRAME_END_MARKER, str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out_bad = root / "bad_dump.json"
+            frame_bad = root / "bad_frame.json"
+            rc_bad = process_session(
+                truncated_lines,
+                sample="hello",
+                out=out_bad,
+                frame_out=frame_bad,
+                require_frame=True,
+                expect_pass=True,
+            )
+            self.assertEqual(rc_bad, 1)
+            self.assertFalse(out_bad.exists())
+            self.assertFalse(frame_bad.exists())
+
+            # Restoring FRAME_END_MARKER allows the exact same payload to pass.
+            out_ok = root / "ok_dump.json"
+            frame_ok = root / "ok_frame.json"
+            rc_ok = process_session(
+                full_lines,
+                sample="hello",
+                out=out_ok,
+                frame_out=frame_ok,
+                require_frame=True,
+                expect_pass=True,
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue(out_ok.is_file())
+            self.assertTrue(frame_ok.is_file())
+
+    def test_rejects_missing_tree_end_marker_and_incomplete_frame_metadata(self) -> None:
+        payload = bytes(range(8))
+        full_lines = frame_session(payload, sample="hello")
+        no_tree_end = [line for line in full_lines if line != END_MARKER]
+        with self.assertRaises(ValueError) as ctx_tree:
+            parse_session(no_tree_end)
+        self.assertIn(END_MARKER, str(ctx_tree.exception))
+
+        missing_meta = list(full_lines)
+        missing_meta[4] = f"{FRAME_BEGIN_MARKER} width=2 height=2 format=rgb565"
+        with self.assertRaises(ValueError) as ctx_meta:
+            parse_session(missing_meta)
+        self.assertIn("metadata", str(ctx_meta.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

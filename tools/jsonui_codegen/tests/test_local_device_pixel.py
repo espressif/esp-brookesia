@@ -379,6 +379,105 @@ class LocalDevicePixelCliTests(unittest.TestCase):
             self.assertTrue(rep_ok["wasm_provenance"]["commit_matches"])
             self.assertTrue(rep_ok["wasm_provenance"]["complete"])
 
+    def test_default_samples_define_explicit_dump_tree_and_validate_capture_samples(self) -> None:
+        default_samples = [
+            item.strip()
+            for item in run_local_device_pixel.DEFAULT_SAMPLES.split(",")
+            if item.strip()
+        ]
+        # Every default sample must pass pre-build capture validation.
+        run_local_device_pixel.validate_capture_samples(default_samples)
+        # Specifically verify `form/interactions.json` dumps BEFORE mutating the screen via click.
+        form_scenario = json.loads(
+            (ROOT / "tools" / "jsonui_codegen" / "samples" / "form" / "interactions.json")
+            .read_text(encoding="utf-8")
+        )
+        step_types = [step["type"] for step in form_scenario["steps"]]
+        self.assertIn("dumpTree", step_types)
+        self.assertLess(step_types.index("dumpTree"), step_types.index("click"))
+
+        # Verify producer -> serial parser -> merge chain for all default samples:
+        # exporting each default sample emits StepType::DumpTree in interaction_scenarios.h.
+        import base64
+
+        from jsonui_codegen.export_project import export_project  # noqa: E402
+        sys.path.insert(0, str(ROOT / "tools" / "verification"))
+        import device_dump  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            capture_dir = tmp_root / "capture"
+            payload = bytes(range(8))
+            encoded = base64.b64encode(payload).decode("ascii")
+            for sample in default_samples:
+                proj = tmp_root / f"proj_{sample}"
+                export_project(
+                    ROOT / "tools" / "jsonui_codegen" / "samples" / sample / "root.json",
+                    proj,
+                    name=sample,
+                    board="esp32_s31_korvo1",
+                    repo=ROOT,
+                )
+                header = (proj / "idf" / "main" / "interaction_scenarios.h").read_text(encoding="utf-8")
+                self.assertIn("StepType::DumpTree", header, f"{sample} missing StepType::DumpTree")
+                serial_lines = [
+                    device_dump.BEGIN_MARKER,
+                    '{"type":"obj","x":0,"y":0,"w":2,"h":2,"children":[]}',
+                    device_dump.END_MARKER,
+                    f"{device_dump.FRAME_BEGIN_MARKER} width=2 height=2 format=rgb565 bytes=8",
+                    f"FRAME:{encoded}",
+                    device_dump.FRAME_END_MARKER,
+                    f"INTERACTION_PASS sample={sample}",
+                ]
+                rc = device_dump.process_session(
+                    serial_lines,
+                    sample=sample,
+                    out=capture_dir / f"{sample}_dump.json",
+                    frame_out=capture_dir / f"{sample}_frame.json",
+                    require_frame=True,
+                    expect_pass=True,
+                )
+                self.assertEqual(rc, 0)
+            trees, frames = run_local_device_pixel.merge_capture(capture_dir, default_samples)
+            self.assertEqual(sorted(trees["samples"]), sorted(default_samples))
+            self.assertEqual(sorted(frames["samples"]), sorted(default_samples))
+
+        # Validation rejects missing scenario or scenario lacking dumpTree before build/flash.
+        with tempfile.TemporaryDirectory() as tmp:
+            samples_dir = Path(tmp)
+            (samples_dir / "no_scenario").mkdir()
+            (samples_dir / "no_scenario" / "root.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                run_local_device_pixel.validate_capture_samples(["no_scenario"], samples_dir=samples_dir)
+
+            (samples_dir / "no_dump").mkdir()
+            (samples_dir / "no_dump" / "root.json").write_text("{}", encoding="utf-8")
+            (samples_dir / "no_dump" / "interactions.json").write_text(
+                json.dumps({"version": "interaction-scenario/1", "sample": "no_dump", "steps": []}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                run_local_device_pixel.validate_capture_samples(["no_dump"], samples_dir=samples_dir)
+
+    def test_rejects_empty_samples_argument_across_runners(self) -> None:
+        sys.path.insert(0, str(ROOT / "tools" / "wasm"))
+        sys.path.insert(0, str(ROOT / "tools" / "golden"))
+        import check_three_way  # noqa: E402
+        import run_device_interactions  # noqa: E402
+
+        for bad in ("", "   ", ",", " , , "):
+            with self.assertRaises(SystemExit) as ctx_pixel:
+                run_local_device_pixel.main(["--samples", bad, "--frames-only"])
+            self.assertEqual(ctx_pixel.exception.code, 2)
+
+            with self.assertRaises(SystemExit) as ctx_three:
+                check_three_way.main(["--samples", bad])
+            self.assertEqual(ctx_three.exception.code, 2)
+
+            with self.assertRaises(SystemExit) as ctx_inter:
+                run_device_interactions.main(["--samples", bad])
+            self.assertEqual(ctx_inter.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
