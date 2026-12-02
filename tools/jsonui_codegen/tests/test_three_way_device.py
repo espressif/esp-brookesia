@@ -11,7 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools" / "wasm"))
 
-from check_three_way import evaluate_three_way_sample, host_dump, pixel_diff  # noqa: E402
+from check_three_way import compare_trees, evaluate_three_way_sample, host_dump, pixel_diff  # noqa: E402
 
 
 class DevicePixelDiffTest(unittest.TestCase):
@@ -157,6 +157,61 @@ class ThreeWayHostAotParityTest(unittest.TestCase):
             cmd = run_mock.call_args[0][0]
             self.assertIn("--asset-path", cmd)
             self.assertIn(str(root / "staged_assets"), cmd)
+
+    def test_compare_trees_applies_tolerance_only_to_geometry_fields(self) -> None:
+        base = {
+            "type": "button",
+            "x": 10,
+            "y": 20,
+            "w": 100,
+            "h": 40,
+            "text": "OK",
+            "bg_color": 0x102030,
+            "bg_opa": 255,
+            "radius": 8,
+            "border_width": 0,
+            "text_color": 0xFFFFFF,
+            "opa": 255,
+            "pad_left": 4,
+            "hidden": False,
+            "ext_click_pad": 0,
+            "children": [],
+        }
+        # 1px coordinate/size difference is tolerated.
+        shifted = {**base, "x": 11, "y": 19, "w": 101, "h": 39}
+        self.assertEqual(compare_trees(base, shifted, tolerance=1), [])
+        # >1px coordinate difference fails.
+        self.assertTrue(compare_trees(base, {**base, "x": 12}, tolerance=1))
+
+        # Boolean visibility (`hidden`), interaction (`ext_click_pad`), and colors
+        # must NEVER be swallowed by pixel tolerance.
+        self.assertTrue(compare_trees(base, {**base, "hidden": True}, tolerance=1))
+        self.assertTrue(compare_trees(base, {**base, "ext_click_pad": 1}, tolerance=1))
+        self.assertTrue(compare_trees(base, {**base, "bg_color": 0x102031}, tolerance=1))
+        self.assertTrue(compare_trees(base, {**base, "text_color": 0xFFFFFE}, tolerance=1))
+        self.assertTrue(compare_trees(base, {**base, "opa": 254}, tolerance=1))
+
+        # Full evaluate_three_way_sample fails when hidden or ext_click_pad differs
+        # even when pixel frames are identical.
+        packed = bytes(range(64))
+        host_padded = packed + b"\x00" * 32
+        for field, mutated_value in (("hidden", True), ("ext_click_pad", 1)):
+            verdict = evaluate_three_way_sample(
+                host_runtime_tree=base,
+                host_aot_tree=base,
+                wasm_tree={**base, field: mutated_value},
+                host_runtime_raw=host_padded,
+                host_runtime_meta=(8, 4, "rgb565"),
+                host_aot_raw=host_padded,
+                host_aot_meta=(8, 4, "rgb565"),
+                wasm_raw=packed,
+                wasm_width=8,
+                wasm_height=4,
+                wasm_format="rgb565",
+                wasm_bytes=64,
+            )
+            self.assertFalse(verdict["ok"], f"expected failure when {field} differs")
+            self.assertTrue(verdict["runtime_diffs"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+SPDX-License-Identifier: Apache-2.0
+
+Headless dump entry for tools/wasm/check_three_way.py. Deliberately minimal:
+it loads the prebuilt WASM kernel, stages one sample document into MEMFS, and
+exposes the ABI-v1 adapter on window.JsonUiKernel. #status reads "ready" only
+after the document is mounted. No editor/Monaco/network backend is needed.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ESP-Brookesia JSON UI dump</title>
+<style>:root { color-scheme: dark; } body { margin: 12px; font: 13px monospace; background: #0b1120; color: #e2e8f0; } #status { padding: 6px 0; }</style>
+</head>
+<body>
+<div id="status">loading</div>
+<script>
+  var Module = { locateFile: function (path) { return path; } };
+</script>
+<script src="jsonui_wasm.js"></script>
+<script src="dump.js"></script>
+</body>
+</html>
