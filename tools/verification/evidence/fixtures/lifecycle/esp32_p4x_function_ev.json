@@ -1,0 +1,185 @@
+{
+  "board": "esp32_p4x_function_ev",
+  "completed": "PASS",
+  "display_output": "1024x600",
+  "evidence_class": "real-board",
+  "note": "Verbatim extraction from the final split-branch firmware console capture; probe-injected touch, not real-finger. Structured P5 performance samples are a separate, still-missing input.",
+  "round_count": 10,
+  "rounds": [
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 1,
+      "timestamp_ms": 3603,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 2,
+      "timestamp_ms": 4382,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 3,
+      "timestamp_ms": 5162,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 4,
+      "timestamp_ms": 5940,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 5,
+      "timestamp_ms": 6717,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 6,
+      "timestamp_ms": 7499,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 7,
+      "timestamp_ms": 8290,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 8,
+      "timestamp_ms": 9067,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 9,
+      "timestamp_ms": 9832,
+      "total_rounds": 10
+    },
+    {
+      "checks": {
+        "api": "true",
+        "home": "true",
+        "launcher_stable": "true",
+        "no_orphan": "true",
+        "owner_cleared": "true",
+        "owner_history": "true",
+        "owner_home": "true",
+        "owner_native": "true"
+      },
+      "result": "PASS",
+      "round": 10,
+      "timestamp_ms": 10608,
+      "total_rounds": 10
+    }
+  ],
+  "schema": "jsonui-lifecycle-raw/1",
+  "source_log": "build/device-p4-final/console.final.log",
+  "source_log_sha256": "c05c5f06de96281429333ab0d7d2de3920bfcf68a54bc6b8030dc743005a4c8d",
+  "startup_launcher": "id=1",
+  "summary": {
+    "pass_rounds": 10,
+    "result": "PASS",
+    "total_rounds": 10
+  },
+  "target": "1024x600",
+  "touch_mode": "probe-injected",
+  "verdict": {
+    "action": "PASS",
+    "lifecycle": "PASS"
+  }
+}

@@ -53,7 +53,7 @@ IR_DUMP = "build/tools/jsonui_codegen_host/jsonui_ir_dump"
 LAUNCHER_ARTIFACTS = (
     HOST_BIN + "app_model_test", HOST_BIN + "jsonui_screen_manager_test",
     HOST_BIN + "jsonui_screen_registry_test", HOST_BIN + "app_model_no_aot_test",
-    HOST_BIN + "super_startup_runtime_test",
+    SUPER_BUILD_DIR + "/super_startup_runtime_test",
 )
 DATA_ARTIFACTS = (
     HOST_BIN + "jsonui_binding_parity_test", HOST_BIN + "jsonui_resource_test", IR_DUMP,
@@ -61,7 +61,7 @@ DATA_ARTIFACTS = (
 MIXED_ARTIFACTS = (
     HOST_BIN + "app_model_test", HOST_BIN + "jsonui_screen_manager_test",
     HOST_BIN + "jsonui_golden_mixed", HOST_BIN + "app_model_no_aot_test",
-    HOST_BIN + "super_startup_runtime_test",
+    SUPER_BUILD_DIR + "/super_startup_runtime_test",
 )
 PERF_ARTIFACTS = tuple(
     HOST_BIN + f"aot_only/libjsonui_aot_only_{sample}.a" for sample in (
@@ -105,12 +105,15 @@ INCOMPLETE_MARKERS = re.compile(
 )
 
 
-# Aggregate gates already apply this same marker rule to every step they run
-# and return 2 when one of them is INCOMPLETE. Their stdout also echoes the
-# contract suites' negative cases ("[INCOMPLETE] ...", "NO_DATA"), so re-scanning
-# it here would turn a fail-closed gate that returned 0 into a false INCOMPLETE.
-# Their exit code is therefore authoritative.
-AGGREGATE_GATES = {"run_all_gates.py", "run_all.py"}
+# These gates already apply the same marker rule to every step they run and
+# return nonzero when a leg is INCOMPLETE. Their stdout also echoes contract
+# suites' negative cases ("[INCOMPLETE] ...", "NO_DATA"), so re-scanning it here
+# would turn a fail-closed gate that returned 0 into a false INCOMPLETE.
+# check_three_way.py belongs here too: it returns 0 only when all six host
+# runtime/AOT/WASM legs PASS, while its "[SKIP] device ..." lines describe the
+# OPTIONAL fourth leg that this host gate deliberately does not run. Its exit
+# code is therefore authoritative for the three-way step.
+AGGREGATE_GATES = {"run_all_gates.py", "run_all.py", "check_three_way.py"}
 
 
 def _is_unittest_runner(command: list[str]) -> bool:
@@ -164,12 +167,15 @@ def expected_host_artifacts(case_id: str, args: argparse.Namespace) -> tuple[str
     wasm_dir = _repo_relative(Path(args.wasm_dir), repo)
     paths: set[str] = set()
     for default in EXPECTED_HOST_ARTIFACTS[case_id]:
+        # The SUPER=ON binary is declared with its own repo-relative build dir
+        # (see _t1_host_steps) and is passed through untouched; only HOST_BIN
+        # defaults are rebased onto the configurable --host-build.
         if default.startswith(HOST_BIN):
             paths.add(f"{host_build}/{default[len(HOST_BIN):]}")
         elif default == IR_DUMP:
             paths.add(ir_dump)
         elif default.startswith("tools/wasm/web/"):
-            paths.add(wasm_dir + default[len("tools/wasm/web/"):])
+            paths.add(f"{wasm_dir}/{default[len('tools/wasm/web/'):]}")
         else:
             paths.add(default)
     if case_id == "POC-BASE":
@@ -189,7 +195,8 @@ def expected_host_artifacts(case_id: str, args: argparse.Namespace) -> tuple[str
             "jsonui_resource_test", "app_model_test", "app_model_no_aot_test",
             "super_startup_runtime_test",
         ):
-            paths.add(host_build + f"/{name}")
+            base = SUPER_BUILD_DIR if name == "super_startup_runtime_test" else host_build
+            paths.add(f"{base}/{name}")
     return tuple(sorted(paths))
 
 
