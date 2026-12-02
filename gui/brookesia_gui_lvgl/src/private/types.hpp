@@ -65,6 +65,16 @@ struct EventContext {
     std::string action;
 };
 
+/* LVGL 9.5 has no native step; the backend snaps range widgets on
+ * LV_EVENT_VALUE_CHANGED using this heap context (same formula as the AOT
+ * jsonui_aot.c helper). The context lives on the LVGL heap and is freed by
+ * the LV_EVENT_DELETE handler, so it survives until the widget object dies. */
+struct RangeSnapContext {
+    int32_t min = 0;
+    int32_t max = 100;
+    int32_t step = 1;
+};
+
 BROOKESIA_DESCRIBE_STRUCT(EventContext, (), (impl, handle, type, action))
 
 struct ArcGradientContext {
@@ -184,6 +194,17 @@ struct Record {
         std::vector<int32_t> rows;
     };
     std::unique_ptr<GridPayload> grid_payload;
+    struct RangePayload {
+        int32_t min = 0;
+        int32_t max = 100;
+        int32_t step = 1;
+        /* Borrowed LVGL-heap pointer; the context is registered on the widget
+         * object and released from its LV_EVENT_DELETE handler. Never
+         * dereference it after the object is deleted. */
+        RangeSnapContext *ctx = nullptr;
+    };
+    // Only range widgets (slider/progressBar/arc) carry steppable state.
+    std::unique_ptr<RangePayload> range_payload;
     struct FrameViewPayload {
         FrameViewProps props;
         std::string output_name;

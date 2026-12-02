@@ -361,6 +361,71 @@ bool Runtime::Impl::is_screen_flow_screen_mounted(const RunningScreenFlow &flow)
                mounted_ref.target.mount_mode == normalized_target->mount_mode;
     });
 }
+void Runtime::Impl::unwire_screen_flow_actions(DocumentId document_id, std::string_view flow_id)
+{
+    const auto flow_key = build_screen_flow_key(document_id, flow_id);
+    auto running_it = running_screen_flows_.find(flow_key);
+    if (running_it == running_screen_flows_.end()) {
+        return;
+    }
+    for (auto &disconnect : running_it->second.action_disconnections) {
+        if (disconnect && *disconnect) {
+            (*disconnect)();
+        }
+    }
+    running_it->second.action_disconnections.clear();
+}
+void Runtime::Impl::wire_screen_flow_actions(
+    Runtime *runtime,
+    DocumentId document_id,
+    std::string_view flow_id)
+{
+    /* AOT binds flow transitions to actions at build time
+     * (jsonui_screen_bind_action + jsonui_screen_navigate). The runtime mirrors that
+     * behaviour here: every action used by the flow's transitions is routed to
+     * trigger_screen_flow, so a view event carrying the action performs the screen
+     * transition without any app-side glue. The subscriptions are tied to the flow's
+     * lifetime and dropped by unwire_screen_flow_actions (stop / unload / hot reload). */
+    unwire_screen_flow_actions(document_id, flow_id);
+    auto *tree = resolve_tree(document_id);
+    if (tree == nullptr) {
+        return;
+    }
+    auto flow_it = tree->screen_flows.find(std::string(flow_id));
+    if (flow_it == tree->screen_flows.end()) {
+        return;
+    }
+    const auto flow_key = build_screen_flow_key(document_id, flow_id);
+    auto running_it = running_screen_flows_.find(flow_key);
+    if (running_it == running_screen_flows_.end()) {
+        return;
+    }
+    std::set<std::string> actions;
+    for (const auto &transition : flow_it->second.transitions) {
+        if (!transition.action.empty()) {
+            actions.insert(transition.action);
+        }
+    }
+    for (const auto &action : actions) {
+        const std::string flow_id_copy = std::string(flow_id);
+        const std::string action_copy = action;
+        auto handler = [this, runtime, document_id, flow_id_copy, action_copy](const Event &) {
+            (void)this->trigger_screen_flow(runtime, document_id, flow_id_copy, action_copy);
+        };
+        auto result = connect_event_action_signal(runtime, document_id, action, std::move(handler));
+        if (!result) {
+            BROOKESIA_LOGW(
+                "Failed to wire screen flow action: document_id=%1%, flow='%2%', action='%3%', error=%4%",
+                document_id,
+                flow_id,
+                action,
+                result.error()
+            );
+            continue;
+        }
+        running_it->second.action_disconnections.push_back(*result);
+    }
+}
 std::expected<void, std::string> Runtime::Impl::start_screen_flow(
     Runtime *runtime,
     DocumentId document_id,
@@ -378,6 +443,7 @@ std::expected<void, std::string> Runtime::Impl::start_screen_flow(
 
     const auto flow_key = build_screen_flow_key(document_id, flow_id);
     if (running_screen_flows_.contains(flow_key)) {
+        wire_screen_flow_actions(runtime, document_id, flow_id);
         return {};
     }
 
@@ -392,7 +458,9 @@ std::expected<void, std::string> Runtime::Impl::start_screen_flow(
         .current_state = flow_it->second.initial,
         .current_screen = initial_screen,
         .target = target,
+        .action_disconnections = {},
     });
+    wire_screen_flow_actions(runtime, document_id, flow_id);
     return {};
 }
 std::expected<void, std::string> Runtime::Impl::trigger_screen_flow(
@@ -462,6 +530,49 @@ std::expected<void, std::string> Runtime::Impl::trigger_screen_flow(
     running_it->second.current_screen = target_screen;
     return {};
 }
+std::expected<void, std::string> Runtime::Impl::set_screen_flow_visible(
+    Runtime *runtime,
+    DocumentId document_id,
+    std::string_view flow_id,
+    bool visible)
+{
+    const auto flow_key = build_screen_flow_key(document_id, flow_id);
+    auto running_it = running_screen_flows_.find(flow_key);
+    if (running_it == running_screen_flows_.end()) {
+        return std::unexpected("Screen flow is not running: " + std::string(flow_id));
+    }
+    /* Replace navigation unmounts the previous app's page but leaves the flow
+     * running. Showing it again has to mount that page back on its original
+     * target before visibility can change. */
+    if (visible && !is_screen_flow_screen_mounted(running_it->second)) {
+        auto mount_result = mount_screen(
+                                runtime,
+                                document_id,
+                                running_it->second.current_screen,
+                                running_it->second.target
+                            );
+        if (!mount_result) {
+            return std::unexpected(
+                       "Failed to remount screen flow " + std::string(flow_id) + ": " + mount_result.error()
+                   );
+        }
+    }
+    if (!is_screen_flow_screen_mounted(running_it->second)) {
+        if (!visible) {
+            return {};
+        }
+        return std::unexpected("Screen flow screen is not mounted: " + std::string(flow_id));
+    }
+    auto view = find_view(runtime, document_id, running_it->second.current_screen);
+    if (!view.valid()) {
+        return std::unexpected("Screen flow screen view is not valid: " + std::string(flow_id));
+    }
+    if (!view.set_hidden(!visible)) {
+        return std::unexpected("Failed to update screen flow visibility: " + std::string(flow_id));
+    }
+    return {};
+}
+
 bool Runtime::Impl::stop_screen_flow(DocumentId document_id, std::string_view flow_id)
 {
     const auto flow_key = build_screen_flow_key(document_id, flow_id);
@@ -470,6 +581,7 @@ bool Runtime::Impl::stop_screen_flow(DocumentId document_id, std::string_view fl
         return false;
     }
     const auto current_screen = running_it->second.current_screen;
+    unwire_screen_flow_actions(document_id, flow_id);
     running_screen_flows_.erase(running_it);
     (void)unmount_screen(document_id, current_screen);
     return true;

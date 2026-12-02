@@ -1,0 +1,9 @@
+menu "ESP-Brookesia: JSON UI AOT Runtime Configurations"
+    config BROOKESIA_JSONUI_AOT_ENABLE_DEBUG_LOG
+        bool "Enable debug or lower level logs for generated pages"
+        default n
+
+    config BROOKESIA_JSONUI_AOT_ENABLE_ACTION_LOG
+        bool "Log dispatched actions from generated pages"
+        default n
+endmenu

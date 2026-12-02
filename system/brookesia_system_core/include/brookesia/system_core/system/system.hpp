@@ -20,6 +20,7 @@
 #include "brookesia/system_core/app/iapp.hpp"
 #include "brookesia/system_core/system/batch.hpp"
 #include "brookesia/system_core/system/gui_access.hpp"
+#include "brookesia/system_core/system/screen_registry.hpp"
 #include "brookesia/system_core/system/storage.hpp"
 
 namespace esp_brookesia::gui::gsp {
@@ -244,6 +245,7 @@ public:
     std::optional<std::string> app_support_error(AppId app_id) const;
     std::optional<AppInfo> get_app(AppId app_id) const;
     std::optional<AppInfo> get_active_app() const;
+    const ScreenRegistry &get_screen_registry() const;
 
     void set_system_type(std::string type);
     std::string get_system_type() const;
@@ -353,6 +355,15 @@ public:
         AppId app_id,
         std::string_view screen_flow,
         std::string_view action
+    );
+    std::expected<void, std::string> gui_set_screen_flow_visible(
+        AppId app_id,
+        std::string_view screen_flow,
+        bool visible
+    );
+    std::expected<void, std::string> gui_stop_screen_flow(
+        AppId app_id,
+        std::string_view screen_flow
     );
     std::optional<std::string> gui_get_screen_flow_state(AppId app_id, std::string_view screen_flow) const;
     std::optional<gui::ViewFrame> gui_get_view_frame(AppId app_id, std::string_view absolute_path) const;
@@ -514,6 +525,7 @@ protected:
     virtual void on_message_dialog_idle();
 
     SystemGuiAccess &system_gui();
+    ScreenRegistry &screen_registry();
     std::optional<std::string> get_stored_gui_theme_id() const;
     std::optional<std::string> get_stored_gui_language() const;
     void begin_gui_preferences_restore();

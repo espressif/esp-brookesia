@@ -1,5 +1,15 @@
 # ChangeLog
 
+## v0.8.5 - 2026-11-26
+
+### Enhancements:
+
+- feat(screen): publish `ScreenRegistry` so Registry consumers can resolve the AOT screen header.
+
+### Bug Fixes:
+
+- fix(screen): restore an owner's last main page instead of an overlay shown during `show_group`.
+
 ## v0.8.4 - 2026-11-19
 
 ### Enhancements:

@@ -259,6 +259,31 @@ std::expected<void, std::string> SystemGuiAccess::trigger_screen_flow(
            );
 }
 
+std::expected<void, std::string> SystemGuiAccess::set_screen_flow_visible(
+    gui::DocumentId document_id,
+    std::string_view screen_flow,
+    bool visible
+) const
+{
+    if (system_ == nullptr) {
+        return std::unexpected("System GUI access is not available");
+    }
+    return system_->impl_->run_task_sync<std::expected<void, std::string>>(
+               SYSTEM_GUI_TASK_GROUP,
+               [this, document_id, screen_flow = std::string(screen_flow), visible]()
+    -> std::expected<void, std::string> {
+        if (!system_->impl_->gui_runtime_)
+        {
+            return std::unexpected("GUI runtime is not available");
+        }
+        return system_->impl_->gui_runtime_->set_screen_flow_visible(
+            document_id, screen_flow, visible
+        );
+    },
+    std::unexpected("Failed to post system GUI screen flow visibility task")
+           );
+}
+
 bool SystemGuiAccess::stop_screen_flow(gui::DocumentId document_id, std::string_view screen_flow) const
 {
     if (system_ == nullptr) {

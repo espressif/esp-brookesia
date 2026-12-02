@@ -93,6 +93,12 @@ public:
     }
 
     template <class... Args>
+    std::expected<void, std::string> set_screen_flow_visible(Args &&...) const
+    {
+        return unavailable<void>();
+    }
+
+    template <class... Args>
     std::expected<void, std::string> start_screen_flow(Args &&...) const
     {
         return unavailable<void>();

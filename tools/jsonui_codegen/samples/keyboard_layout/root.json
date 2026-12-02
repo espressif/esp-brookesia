@@ -1,0 +1,138 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "imageSet",
+      "images": [
+        { "id": "icon_backspace", "src": "icon_backspace.png", "width": 24, "height": 24, "preload": false },
+        { "id": "icon_space", "src": "icon_space.png", "width": 24, "height": 24, "preload": false },
+        { "id": "icon_ok", "src": "icon_ok.png", "width": 24, "height": 24, "preload": false }
+      ]
+    },
+    {
+      "type": "styleSet",
+      "styles": {
+        "kb.default": {
+          "bgColor": "#fef3c7",
+          "textColor": "#111827",
+          "radius": "8dp"
+        },
+        "kb.action": {
+          "bgColor": "#7c3aed",
+          "textColor": "#ffffff",
+          "radius": "8dp",
+          "stateStyles": {
+            "pressed": {
+              "bgColor": "#6d28d9",
+              "textColor": "#ffffff"
+            }
+          }
+        },
+        "kb.disabled": {
+          "bgColor": "#e5e7eb",
+          "textColor": "#9ca3af"
+        }
+      }
+    },
+    {
+      "type": "viewScreen",
+      "id": "keyboard_layout",
+      "style": {
+        "bgColor": "#020617"
+      },
+      "children": [
+        {
+          "type": "textInput",
+          "id": "input",
+          "textInputProps": {
+            "placeholder": "Type"
+          },
+          "placement": {
+            "mode": "relative",
+            "align": "topMid",
+            "width": "280dp",
+            "height": "44dp"
+          }
+        },
+        {
+          "type": "keyboard",
+          "id": "kb",
+          "placement": {
+            "mode": "relative",
+            "align": "bottomMid",
+            "width": "300dp",
+            "height": "180dp"
+          },
+          "keyboardProps": {
+            "mode": "text",
+            "allowedModes": [
+              "text",
+              "number"
+            ],
+            "popovers": false,
+            "targetTextInput": "/keyboard_layout/input",
+            "keyStyleRefs": {
+              "default": "kb.default",
+              "action": "kb.action",
+              "disabled": "kb.disabled"
+            },
+            "layouts": {
+              "text": [
+                [
+                  "a",
+                  "b",
+                  "c",
+                  {
+                    "text": "123",
+                    "role": "mode",
+                    "mode": "number",
+                    "width": 2
+                  },
+                  {
+                    "text": "OK",
+                    "role": "ok",
+                    "width": 2,
+                    "image": "${image.icon_ok}"
+                  }
+                ],
+                [
+                  {
+                    "text": "BKSP",
+                    "role": "backspace",
+                    "width": 1,
+                    "image": "${image.icon_backspace}"
+                  },
+                  {
+                    "text": "Space",
+                    "role": "space",
+                    "width": 4,
+                    "image": "${image.icon_space}"
+                  }
+                ]
+              ],
+              "number": [
+                [
+                  "1",
+                  "2",
+                  "3",
+                  {
+                    "text": "abc",
+                    "role": "mode",
+                    "mode": "text",
+                    "width": 2
+                  },
+                  {
+                    "text": "OK",
+                    "role": "ok",
+                    "width": 2,
+                    "image": "${image.icon_ok}"
+                  }
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

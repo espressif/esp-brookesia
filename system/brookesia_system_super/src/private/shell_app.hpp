@@ -67,6 +67,7 @@ public:
         const core::MessageDialogOptions &options
     );
     void hide_message_dialog(core::AppId app_id, core::MessageDialogRequestId request_id);
+    void dismiss_message_dialog_for_app(core::AppId app_id);
     void handle_message_dialog_idle();
     std::expected<void, std::string> refresh_launcher();
     std::expected<void, std::string> refresh_environment();
@@ -213,6 +214,7 @@ private:
     bool overlay_mounted_ = false;
     bool system_ui_expanded_ = true;
     bool foreground_is_shell_ = true;
+    core::AppId foreground_app_id_ = core::INVALID_APP_ID;
     bool launch_overlay_active_ = false;
     core::TimerId launch_hold_timer_id_ = core::INVALID_TIMER_ID;
     std::optional<core::AppId> pending_launch_app_id_;

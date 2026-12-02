@@ -31,6 +31,18 @@ std::expected<void, std::string> Runtime::Impl::apply_binding_value(
         record.mutable_common_props().disabled = *parsed;
         return {};
     }
+    case BindingTarget::CommonPropsClickArea: {
+        auto parsed = parse_int_from_store_string(value);
+        if (!parsed) {
+            return std::unexpected(parsed.error());
+        }
+        if (*parsed < 0) {
+            return std::unexpected("commonProps.clickArea must be >= 0");
+        }
+        record.mutable_common_props().click_area = *parsed;
+        record.mutable_common_props().click_area_set = true;
+        return {};
+    }
     case BindingTarget::CommonPropsClickable: {
         auto parsed = parse_bool_from_store_string(value);
         if (!parsed) {

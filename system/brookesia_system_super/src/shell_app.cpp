@@ -24,6 +24,20 @@ std::string make_system_resource_dir(const System &system)
     return (std::filesystem::path(layout.internal.root_path) / "system" / "super").lexically_normal().generic_string();
 }
 
+core::ScreenLayer to_screen_layer(core::GuiAppLayer layer)
+{
+    switch (layer) {
+    case core::GuiAppLayer::SystemBottom:
+        return core::ScreenLayer::SystemBottom;
+    case core::GuiAppLayer::AppTop:
+    case core::GuiAppLayer::SystemTop:
+        return core::ScreenLayer::AppTop;
+    case core::GuiAppLayer::AppDefault:
+    default:
+        return core::ScreenLayer::AppDefault;
+    }
+}
+
 } // namespace
 
 ShellApp::ShellApp(System &owner)
@@ -139,6 +153,77 @@ std::expected<void, std::string> ShellApp::on_start(core::AppContext &context)
         context_ = nullptr;
         return result;
     }
+
+    auto &screen_registry = context_->gui().screen_registry();
+    core::ScreenDescriptor shell_screen;
+    shell_screen.id = SUPER_SHELL_PAGES_FLOW_ID;
+    shell_screen.path = "/" + std::string(SUPER_SHELL_PAGES_FLOW_ID);
+    shell_screen.owner = SUPER_SHELL_APP_ID;
+    shell_screen.layer = esp_brookesia::lib_utils::ScreenLayer::AppDefault;
+    shell_screen.source = core::ScreenSource::Json;
+    shell_screen.show = [this]() {
+        if (context_ == nullptr) {
+            return;
+        }
+        if (context_->gui().get_screen_flow_state(SUPER_SHELL_PAGES_FLOW_ID).has_value()) {
+            (void)context_->gui().set_screen_flow_visible(SUPER_SHELL_PAGES_FLOW_ID, true);
+        } else {
+            (void)show_page(ShellPage::Home);
+        }
+    };
+    shell_screen.hide = [this]() {
+        if (context_ != nullptr) {
+            (void)context_->gui().set_screen_flow_visible(SUPER_SHELL_PAGES_FLOW_ID, false);
+        }
+    };
+    shell_screen.destroy = [this]() {
+        if (context_ != nullptr) {
+            (void)context_->gui().stop_screen_flow(SUPER_SHELL_PAGES_FLOW_ID);
+        }
+    };
+    shell_screen.prewarm = [this]() {
+        if (context_ == nullptr) {
+            return;
+        }
+        (void)show_page(ShellPage::Home);
+        (void)context_->gui().set_screen_flow_visible(SUPER_SHELL_PAGES_FLOW_ID, false);
+    };
+    screen_registry.register_screen(std::move(shell_screen));
+    screen_registry.bind_action("shell", SUPER_SHELL_PAGES_FLOW_ID);
+    (void)screen_registry.show(SUPER_SHELL_PAGES_FLOW_ID);
+
+    for (const auto &flow_entry : get_gui_descriptor().screen_flows) {
+        if (flow_entry.screen_flow == SUPER_SHELL_PAGES_FLOW_ID) {
+            continue;
+        }
+        core::ScreenDescriptor system_screen;
+        system_screen.id = std::string(core::SYSTEM_SCREEN_OWNER) + ":" + flow_entry.screen_flow;
+        system_screen.path = "/" + flow_entry.screen_flow;
+        system_screen.owner = std::string(core::SYSTEM_SCREEN_OWNER);
+        system_screen.layer = to_screen_layer(flow_entry.layer);
+        system_screen.z_order = flow_entry.z_order;
+        system_screen.source = core::ScreenSource::Json;
+        const auto flow = flow_entry.screen_flow;
+        system_screen.show = [this, flow]() {
+            if (context_ != nullptr) {
+                (void)context_->gui().set_screen_flow_visible(flow, true);
+            }
+        };
+        system_screen.hide = [this, flow]() {
+            if (context_ != nullptr) {
+                (void)context_->gui().set_screen_flow_visible(flow, false);
+            }
+        };
+        system_screen.destroy = [this, flow]() {
+            if (context_ != nullptr) {
+                (void)context_->gui().stop_screen_flow(flow);
+            }
+        };
+        system_screen.prewarm = []() {};
+        system_screen.prewarm_on_start = false;
+        screen_registry.register_screen(std::move(system_screen));
+    }
+
     start_expansion_notifications();
     return {};
 }
@@ -146,6 +231,18 @@ std::expected<void, std::string> ShellApp::on_start(core::AppContext &context)
 std::expected<void, std::string> ShellApp::on_stop(core::AppContext &context)
 {
     (void)context;
+    if (context_ != nullptr) {
+        auto &screen_registry = context_->gui().screen_registry();
+        screen_registry.unregister_screen(SUPER_SHELL_PAGES_FLOW_ID);
+        for (const auto &flow_entry : get_gui_descriptor().screen_flows) {
+            if (flow_entry.screen_flow == SUPER_SHELL_PAGES_FLOW_ID) {
+                continue;
+            }
+            screen_registry.unregister_screen(
+                std::string(core::SYSTEM_SCREEN_OWNER) + ":" + flow_entry.screen_flow
+            );
+        }
+    }
     stop_expansion_notifications();
     disconnect_launcher_actions();
     launcher_instance_to_app_.clear();

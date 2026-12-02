@@ -87,6 +87,10 @@ struct CommonProps {
     bool hidden = false;
     int32_t angle = 0;
     int32_t zoom = 256;
+    int32_t click_area = 0;
+    /* True when the document or a binding wrote clickArea, including 0.
+     * An absent field leaves widget-provided hit padding alone. */
+    bool click_area_set = false;
     PivotValue pivot_x;
     PivotValue pivot_y;
 
@@ -581,7 +585,9 @@ BROOKESIA_DESCRIBE_STRUCT(Dimension, (), (mode, value))
 BROOKESIA_DESCRIBE_STRUCT(PlacementOffset, (), (mode, value))
 BROOKESIA_DESCRIBE_STRUCT(PivotValue, (), (percent, value))
 BROOKESIA_DESCRIBE_STRUCT(
-    CommonProps, (), (disabled, clickable, scrollable, press_lock, hidden, angle, zoom, pivot_x, pivot_y)
+    CommonProps,
+    (),
+    (disabled, clickable, scrollable, press_lock, hidden, angle, zoom, click_area, pivot_x, pivot_y)
 )
 BROOKESIA_DESCRIBE_STRUCT(LabelProps, (), (text))
 BROOKESIA_DESCRIBE_STRUCT(

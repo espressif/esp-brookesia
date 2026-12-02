@@ -2155,6 +2155,63 @@ std::expected<void, std::string> System::gui_trigger_screen_flow(
            );
 }
 
+std::expected<void, std::string> System::gui_set_screen_flow_visible(
+    AppId app_id,
+    std::string_view screen_flow,
+    bool visible
+)
+{
+    return impl_->run_task_sync<std::expected<void, std::string>>(
+               SYSTEM_GUI_TASK_GROUP,
+               [this, app_id, screen_flow = std::string(screen_flow), visible]()
+    -> std::expected<void, std::string> {
+        auto record_result = impl_->get_record(app_id);
+        if (!record_result)
+        {
+            return std::unexpected(record_result.error());
+        }
+        auto &record = *record_result.value();
+        if (!impl_->gui_runtime_ || !record.document_id.has_value())
+        {
+            return std::unexpected("App GUI document is not loaded");
+        }
+        return impl_->gui_runtime_->set_screen_flow_visible(
+            *record.document_id, screen_flow, visible
+        );
+    },
+    std::unexpected("Failed to post GUI screen flow visibility task")
+           );
+}
+
+std::expected<void, std::string> System::gui_stop_screen_flow(
+    AppId app_id,
+    std::string_view screen_flow
+)
+{
+    return impl_->run_task_sync<std::expected<void, std::string>>(
+               SYSTEM_GUI_TASK_GROUP,
+               [this, app_id, screen_flow = std::string(screen_flow)]()
+    -> std::expected<void, std::string> {
+        auto record_result = impl_->get_record(app_id);
+        if (!record_result)
+        {
+            return std::unexpected(record_result.error());
+        }
+        auto &record = *record_result.value();
+        if (!impl_->gui_runtime_ || !record.document_id.has_value())
+        {
+            return std::unexpected("App GUI document is not loaded");
+        }
+        if (!impl_->gui_runtime_->stop_screen_flow(*record.document_id, screen_flow))
+        {
+            return std::unexpected("Screen flow is not running");
+        }
+        return {};
+    },
+    std::unexpected("Failed to post GUI screen flow stop task")
+           );
+}
+
 std::optional<std::string> System::gui_get_screen_flow_state(AppId app_id, std::string_view screen_flow) const
 {
     return impl_->run_task_sync<std::optional<std::string>>(

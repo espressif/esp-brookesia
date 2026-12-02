@@ -1,0 +1,27 @@
+{
+  "version": "interaction-scenario/1",
+  "sample": "hello",
+  "steps": [
+    {
+      "type": "click",
+      "label": "Click",
+      "message": "hello: click CTA"
+    },
+    {
+      "type": "expectAction",
+      "action": "hello_clicked",
+      "message": "hello: app hook received hello_clicked"
+    },
+    {
+      "type": "expectLabel",
+      "screen": "hello",
+      "text": "Hello S31!",
+      "message": "hello: rendered title shows the edited text"
+    },
+    {
+      "type": "dumpTree",
+      "screen": "hello",
+      "message": "hello: dump the rendered tree for device parity checks"
+    }
+  ]
+}

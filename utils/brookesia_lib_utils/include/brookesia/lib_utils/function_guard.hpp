@@ -73,11 +73,14 @@ public:
                 std::apply([this](auto &&... args) {
                     func_(std::forward<decltype(args)>(args)...);
                 }, args_);
-            } catch (const boost::thread_interrupted &e) {
-                // Ignore
             } catch (const std::exception &e) {
                 printf("Exception in destructor: %s\n", e.what());
             }
+#if !defined(BOOST_THREAD_DONT_PROVIDE_INTERRUPTIONS)
+            catch (const boost::thread_interrupted &) {
+                // Ignore
+            }
+#endif
         }
     }
 

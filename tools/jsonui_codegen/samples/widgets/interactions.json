@@ -1,0 +1,23 @@
+{
+  "version": "interaction-scenario/1",
+  "sample": "widgets",
+  "steps": [
+    {
+      "type": "expectScreen",
+      "screen": "widgets",
+      "message": "widgets: launcher screen is active"
+    },
+    {
+      "type": "expectLabel",
+      "screen": "widgets",
+      "text": "Widgets",
+      "message": "widgets: title label rendered"
+    },
+    {
+      "type": "expectLabel",
+      "screen": "widgets",
+      "text": "Check me",
+      "message": "widgets: checkbox label rendered"
+    }
+  ]
+}

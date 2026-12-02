@@ -1,0 +1,425 @@
+"""Orchestrate the JSON UI AOT emitter."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .common import c_string, sanitize_identifier
+from .emit_flow import render_flow_functions
+from .emit_images import render_images
+from .errors import fail
+from .emit_init import (
+    render_component_list,
+    render_facade,
+    render_file_list,
+    render_header,
+    render_init,
+    render_test_adapter,
+)
+from .emit_views import (
+    emit_image_sizing_only,
+    emit_node,
+    emit_position_only,
+    emit_transform_only,
+)
+from .ir import collect_binding_types, validate_ir
+from .rules import (
+    animation_easings,
+    animation_properties,
+    effect_fields,
+    effect_types,
+    event_codes,
+    style_tables,
+    validate_rules,
+)
+
+
+def _keyboard_target_path(target: str, screen_id: str) -> str:
+    """Resolve keyboardProps.targetTextInput to the screen absolute path."""
+    if target.startswith("/"):
+        return target
+    target = target[2:] if target.startswith("./") else target
+    return f"/{screen_id}/{target}"
+
+
+HANDLER_HEADER = """/* Generated once by jsonui_codegen. Edit freely; it will not be overwritten. */
+#pragma once
+
+#include "brookesia/jsonui_aot/jsonui_aot.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void jsonui_app_on_action(const char *action, lv_obj_t *target);
+
+#ifdef __cplusplus
+}
+#endif
+"""
+
+HANDLER_SOURCE = """/* Generated once by jsonui_codegen. Edit freely; it will not be overwritten. */
+#include "ui_handlers.h"
+
+void jsonui_app_on_action(const char *action, lv_obj_t *target)
+{
+    (void)action;
+    (void)target;
+}
+"""
+
+
+class Emitter:
+    def __init__(
+        self,
+        doc_name: str,
+        ir: dict[str, Any],
+        rules: dict[str, Any],
+        out_dir: str | Path,
+        force: bool = False,
+        doc_path: str | Path | None = None,
+    ) -> None:
+        self.doc_name = sanitize_identifier(doc_name)
+        self.ir = ir
+        self.rules = rules
+        validate_rules(rules)
+        self.style_tables = style_tables(rules)
+        self.event_codes = event_codes(rules)
+        self.anim_properties = animation_properties(rules)
+        self.anim_easings = animation_easings(rules)
+        self.effect_types = effect_types(rules)
+        self.effect_fields = effect_fields(rules)
+        self.enums = rules["enums"]
+        sidecar = ir.get("sidecar") if isinstance(ir.get("sidecar"), dict) else {}
+        i18n = sidecar.get("i18n") if isinstance(sidecar.get("i18n"), dict) else {}
+        texts = i18n.get("texts") if isinstance(i18n.get("texts"), dict) else {}
+        self.i18n_keys = {str(key) for key in texts}
+        self.out_dir = Path(out_dir)
+        self.force = force
+        self.doc_path = Path(doc_path) if doc_path is not None else None
+
+        self.lines: list[str] = []
+        self.file_scope: list[str] = []
+        self.used_names: set[str] = set()
+        self.var_by_path: dict[str, str] = {}
+
+        self.subject_types: dict[str, str] = {}
+        self.placement_refresh: list[tuple[str, dict[str, Any]]] = []
+        self.image_refresh: list[tuple[str, dict[str, Any]]] = []
+        self.textinput_refresh: list[tuple[str, dict[str, Any]]] = []
+        self.transform_refresh: list[tuple[str, dict[str, Any]]] = []
+        self.keyboard_refresh: list[tuple[str, dict[str, Any]]] = []
+        self.frame_refresh: list[tuple[str, str, str, str]] = []
+        self.custom_keyboards: set[str] = set()
+
+        self.current_screen_id = ""
+        self.registry_var = "reg"
+        self.page_delete_cb = self.unique(f"{self.doc_name}_page_delete_cb")
+
+    # ------------------------------------------------------------------ utils
+    def emit(self, line: str) -> None:
+        self.lines.append(line)
+
+    def unique(self, base: str) -> str:
+        name = sanitize_identifier(base)
+        candidate = name
+        index = 1
+        while candidate in self.used_names:
+            candidate = f"{name}_{index}"
+            index += 1
+        self.used_names.add(candidate)
+        return candidate
+
+    def node_var(self, path: str) -> str:
+        existing = self.var_by_path.get(path)
+        if existing is not None:
+            return existing
+        var = self.unique("n_" + sanitize_identifier(path))
+        self.var_by_path[path] = var
+        return var
+
+    # --------------------------------------------------------------- screens
+    @staticmethod
+    def _needs_position_refresh(node: dict[str, Any]) -> bool:
+        placement = node.get("placement") or {}
+        if placement.get("relative_to"):
+            return True
+        if placement.get("aspect_ratio") is not None:
+            return True
+        for axis in ("x", "y"):
+            if (placement.get(axis) or {}).get("mode") == "Percent":
+                return True
+        return False
+
+    def emit_screen(self, screen: dict[str, Any]) -> None:
+        screen_id = str(screen["id"])
+        base = sanitize_identifier(screen_id)
+        function = f"{base}_page_create"
+        self.current_screen_id = screen_id
+        self.placement_refresh = []
+        self.image_refresh = []
+        self.textinput_refresh = []
+        self.transform_refresh = []
+        self.keyboard_refresh = []
+        self.frame_refresh = []
+
+        root_node = screen["root"]
+        children = root_node.get("children") or []
+
+        self.emit(f"typedef struct {base}_create_state {{")
+        self.emit("    jsonui_view_registry_t *reg;")
+        self.emit("    lv_obj_t *root;")
+        self.emit("    uint32_t perf_start;")
+        self.emit("    size_t step;")
+        self.emit("    bool done;")
+        self.emit(f"}} {base}_create_state_t;")
+        self.emit("")
+        self.emit(f"static lv_obj_t *{base}_stage_root(jsonui_view_registry_t *reg, lv_obj_t *parent);")
+        for index in range(len(children)):
+            self.emit(
+                f"static void {base}_stage_child_{index}(jsonui_view_registry_t *reg, lv_obj_t *parent);"
+            )
+        self.emit(f"static void {base}_stage_finish_layout(jsonui_view_registry_t *reg, lv_obj_t *root);")
+        self.emit(f"void *{function}_begin(lv_obj_t *parent, bool hidden);")
+        self.emit(f"bool {function}_step(void *state, int32_t budget_us);")
+        self.emit(f"lv_obj_t *{function}_finish(void *state);")
+        self.emit("")
+
+        self.emit(f"static lv_obj_t *{base}_stage_root(jsonui_view_registry_t *reg, lv_obj_t *parent)")
+        self.emit("{")
+        root = emit_node(self, root_node, "parent", True, emit_children=False)
+        self.emit(f"    return {root};")
+        self.emit("}")
+        self.emit("")
+
+        for index, child in enumerate(children):
+            self.emit(
+                f"static void {base}_stage_child_{index}(jsonui_view_registry_t *reg, lv_obj_t *parent)"
+            )
+            self.emit("{")
+            emit_node(self, child, "parent", False)
+            self.emit("}")
+            self.emit("")
+
+        self._emit_finish_layout(base)
+        self.emit("")
+
+        self.emit(f"void *{function}_begin(lv_obj_t *parent, bool hidden)")
+        self.emit("{")
+        self.emit(
+            f"    {base}_create_state_t *state = ({base}_create_state_t *)lv_malloc(sizeof(*state));"
+        )
+        self.emit("    if (state == NULL) {")
+        self.emit("        return NULL;")
+        self.emit("    }")
+        self.emit("    state->reg = jsonui_registry_create();")
+        self.emit("    state->root = NULL;")
+        self.emit("    state->perf_start = 0;")
+        self.emit("    state->step = 0;")
+        self.emit("    state->done = false;")
+        self.emit("    if (state->reg == NULL) {")
+        self.emit("        lv_free(state);")
+        self.emit("        return NULL;")
+        self.emit("    }")
+        self.emit("    jsonui_perf_begin(&state->perf_start);")
+        self.emit(f"    state->root = {base}_stage_root(state->reg, parent);")
+        self.emit("    if (hidden && state->root != NULL) {")
+        self.emit("        lv_obj_add_flag(state->root, LV_OBJ_FLAG_HIDDEN);")
+        self.emit("    }")
+        self.emit("    return state;")
+        self.emit("}")
+        self.emit("")
+
+        self.emit(f"bool {function}_step(void *state_ptr, int32_t budget_us)")
+        self.emit("{")
+        self.emit("    (void)budget_us;")
+        self.emit(f"    {base}_create_state_t *state = ({base}_create_state_t *)state_ptr;")
+        self.emit("    if (state == NULL) {")
+        self.emit("        return true;")
+        self.emit("    }")
+        if children:
+            self.emit("    switch (state->step) {")
+            for index in range(len(children)):
+                self.emit(f"    case {index}:")
+                self.emit(f"        {base}_stage_child_{index}(state->reg, state->root);")
+                self.emit(f"        state->step = {index + 1};")
+                self.emit("        return false;")
+            self.emit("    default:")
+            self.emit("        state->done = true;")
+            self.emit("        return true;")
+            self.emit("    }")
+        else:
+            self.emit("    state->done = true;")
+            self.emit("    return true;")
+        self.emit("}")
+        self.emit("")
+
+        self.emit(f"lv_obj_t *{function}_finish(void *state_ptr)")
+        self.emit("{")
+        self.emit(f"    {base}_create_state_t *state = ({base}_create_state_t *)state_ptr;")
+        self.emit("    if (state == NULL) {")
+        self.emit("        return NULL;")
+        self.emit("    }")
+        self.emit(f"    {base}_stage_finish_layout(state->reg, state->root);")
+        self.emit(f"    jsonui_perf_end(&state->perf_start, &s_{self.doc_name}_perf.create_cost_ms);")
+        self.emit("    lv_obj_t *root = state->root;")
+        self.emit("    lv_free(state);")
+        self.emit("    return root;")
+        self.emit("}")
+        self.emit("")
+
+        self.emit(f"lv_obj_t *{function}(lv_obj_t *parent)")
+        self.emit("{")
+        self.emit(f"    void *state = {function}_begin(parent, false);")
+        self.emit("    if (state == NULL) {")
+        self.emit("        return NULL;")
+        self.emit("    }")
+        self.emit(f"    while (!{function}_step(state, INT32_MAX)) {{")
+        self.emit("    }")
+        self.emit(f"    return {function}_finish(state);")
+        self.emit("}")
+        self.emit("")
+
+    def _emit_finish_layout(self, base: str) -> None:
+        self.emit(f"static void {base}_stage_finish_layout(jsonui_view_registry_t *reg, lv_obj_t *root)")
+        self.emit("{")
+        needs_pre_layout = bool(self.textinput_refresh) or any(
+            self._needs_position_refresh(node) for _, node in self.placement_refresh
+        )
+        if needs_pre_layout:
+            self.emit("    uint64_t layout_start;")
+            self.emit("    jsonui_profile_begin_layout(&layout_start);")
+            self.emit("    lv_obj_update_layout(root);")
+            self.emit("    jsonui_profile_end_layout(&layout_start);")
+            for var, node in self.placement_refresh:
+                if self._needs_position_refresh(node):
+                    self.emit(
+                        f"    {{ lv_obj_t *v = jsonui_registry_find(reg, {c_string(node.get('path', ''))}); "
+                        "if (v != NULL) {"
+                    )
+                    emit_position_only(self, "v", node)
+                    self.emit("    } }")
+            for var, node in self.textinput_refresh:
+                self.emit(
+                    f"    {{ lv_obj_t *v = jsonui_registry_find(reg, {c_string(node.get('path', ''))}); "
+                    "if (v != NULL) { jsonui_textinput_inner_layout(v); } }"
+                )
+        for var, node in self.image_refresh:
+            self.emit(
+                f"    {{ lv_obj_t *v = jsonui_registry_find(reg, {c_string(node.get('path', ''))}); "
+                "if (v != NULL) {"
+            )
+            emit_image_sizing_only(self, "v", node)
+            self.emit("    } }")
+        for var, node in self.transform_refresh:
+            self.emit(
+                f"    {{ lv_obj_t *v = jsonui_registry_find(reg, {c_string(node.get('path', ''))}); "
+                "if (v != NULL) {"
+            )
+            emit_transform_only(self, "v", node)
+            self.emit("    } }")
+        for var, node in self.keyboard_refresh:
+            props = node.get("props") or {}
+            target = _keyboard_target_path(
+                str(props.get("target_text_input") or ""), self.current_screen_id
+            )
+            if target not in self.var_by_path:
+                fail(
+                    "E013",
+                    f"keyboard targetTextInput not found: {target}",
+                    node.get("path", ""),
+                )
+            call = (
+                "jsonui_keyboard_set_target"
+                if var in self.custom_keyboards
+                else "lv_keyboard_set_textarea"
+            )
+            self.emit(
+                f"    {{ lv_obj_t *v = jsonui_registry_find(reg, {c_string(node.get('path', ''))}); "
+                f"lv_obj_t *ta = jsonui_registry_find(reg, {c_string(target)}); "
+                f"if (v != NULL && ta != NULL) {{ {call}(v, ta); "
+                "lv_obj_remove_state(ta, LV_STATE_FOCUSED); } }"
+            )
+        for var, path, output_name, format_name in self.frame_refresh:
+            self.emit(
+                f"    {{ lv_obj_t *v = jsonui_registry_find(reg, {c_string(path)}); "
+                f"if (v != NULL) {{ jsonui_frame_view_apply(v, {c_string(output_name)}, true, "
+                f"{format_name}); }} }}"
+            )
+        self.emit("}")
+
+    # ------------------------------------------------------------- artefacts
+    def render_pages(self) -> str:
+        header = [
+            "/* Generated by jsonui_codegen. Do not edit. */",
+            f'#include "jsonui_{self.doc_name}.h"',
+            '#include "brookesia/jsonui_aot/jsonui_aot.h"',
+            '#include "brookesia/jsonui_aot/jsonui_style.h"',
+            "",
+            f"static jsonui_perf_t s_{self.doc_name}_perf;",
+            "",
+            f"static void {self.page_delete_cb}(lv_event_t *event)",
+            "{",
+            "    jsonui_registry_destroy((jsonui_view_registry_t *)lv_event_get_user_data(event));",
+            "}",
+            "",
+        ]
+        body = self.file_scope + self.lines
+        footer = [
+            f"const jsonui_perf_t *{self.doc_name}_perf(void)",
+            "{",
+            f"    return &s_{self.doc_name}_perf;",
+            "}",
+            "",
+        ]
+        return "\n".join(header + body + footer)
+
+    def write(self) -> list[Path]:
+        validate_ir(self.ir)
+        self.subject_types = collect_binding_types(self.ir, self.rules)
+
+        for screen in self.ir.get("screens", []):
+            self.emit_screen(screen)
+
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        written: list[Path] = []
+
+        def write_text(name: str, content: str, overwrite: bool = True) -> None:
+            path = self.out_dir / name
+            if not overwrite and path.exists():
+                return
+            path.write_text(content if content.endswith("\n") else content + "\n", encoding="utf-8")
+            written.append(path)
+
+        write_text(f"jsonui_{self.doc_name}.h", render_header(self.doc_name, self.ir))
+        write_text(f"jsonui_{self.doc_name}_pages.c", self.render_pages())
+        write_text(
+            f"jsonui_{self.doc_name}_test_adapter.c",
+            render_test_adapter(self.doc_name, self.ir),
+        )
+        write_text(
+            f"jsonui_{self.doc_name}_init.c",
+            render_init(self.doc_name, self.ir, self.subject_types),
+        )
+        facade_header, facade_source = render_facade(self.doc_name, self.ir)
+        write_text("jsonui_app_facade.h", facade_header)
+        write_text("jsonui_app_facade.c", facade_source)
+        if self.ir.get("images"):
+            write_text(
+                f"jsonui_{self.doc_name}_images.c",
+                render_images(self.doc_name, self.ir, self.doc_path),
+            )
+        if self.ir.get("flows"):
+            write_text(
+                f"jsonui_{self.doc_name}_flows.c",
+                render_flow_functions(self.doc_name, self.ir),
+            )
+        write_text("ui_handlers.h", HANDLER_HEADER, overwrite=self.force)
+        write_text("ui_handlers.c", HANDLER_SOURCE, overwrite=self.force)
+        write_text(
+            "file_list_gen.cmake",
+            render_file_list(self.doc_name, self.ir, self.out_dir),
+        )
+        write_text("component_lib_list_gen.cmake", render_component_list())
+        return written

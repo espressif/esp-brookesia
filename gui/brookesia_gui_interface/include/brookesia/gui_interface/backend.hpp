@@ -73,6 +73,7 @@ enum class PropsApplyMask : uint64_t {
     KeyboardConfig = 1ULL << 31,
     ImageRecolor = 1ULL << 32,
     FrameViewConfig = 1ULL << 33,
+    CommonClickArea = 1ULL << 34,
     All = 0xFFFFFFFFFFFFFFFFULL,
 };
 

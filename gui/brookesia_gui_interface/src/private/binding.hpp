@@ -17,6 +17,7 @@ namespace esp_brookesia::gui {
 enum class BindingTarget {
     CommonPropsHidden,
     CommonPropsDisabled,
+    CommonPropsClickArea,
     CommonPropsClickable,
     CommonPropsScrollable,
     CommonPropsPressLock,

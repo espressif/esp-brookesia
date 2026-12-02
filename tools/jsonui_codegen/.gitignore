@@ -1,0 +1,2 @@
+# AOT sidecars are generated next to source docs by jsonui_codegen; keep them out of commits.
+*.aot.json

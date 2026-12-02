@@ -1122,9 +1122,20 @@ void Runtime::Impl::poll_live_preview(Runtime *runtime)
         }
         tree.last_live_preview_poll = now;
 
+        // A live-preview poll runs on the shared GUI task group. Stat-ing every dependency
+        // file of every document in one pass blocked that strand for seconds and froze the
+        // launcher. Scan only a time-budgeted slice round-robin across cycles instead, so a
+        // single poll body stays short; a full sweep simply spans more cycles.
+        constexpr auto poll_scan_budget = std::chrono::milliseconds(30);
+        const auto scan_start = std::chrono::steady_clock::now();
+        const auto &files = tree.dependency_files;
+        const size_t file_count = files.size();
         std::string changed_file;
         bool changed = false;
-        for (const auto &dependency_file : tree.dependency_files) {
+        size_t scanned = 0;
+        while (scanned < file_count) {
+            const size_t index = (tree.live_preview_poll_cursor + scanned) % file_count;
+            const auto &dependency_file = files[index];
             auto current_info = StorageHelper::fs_stat(dependency_file);
             if (!current_info || !current_info->exists) {
                 changed = true;
@@ -1138,10 +1149,18 @@ void Runtime::Impl::poll_live_preview(Runtime *runtime)
                 changed_file = dependency_file;
                 break;
             }
+            ++scanned;
+            if (std::chrono::steady_clock::now() - scan_start >= poll_scan_budget) {
+                break;
+            }
+        }
+        if (file_count > 0) {
+            tree.live_preview_poll_cursor = (tree.live_preview_poll_cursor + scanned) % file_count;
         }
         if (!changed) {
             continue;
         }
+        tree.live_preview_poll_cursor = 0;
 
         if (tree.live_preview_options.log_reload) {
             BROOKESIA_LOGI(

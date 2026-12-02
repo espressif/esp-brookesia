@@ -70,6 +70,20 @@ std::filesystem::path normalize_filesystem_path(const std::filesystem::path &pat
     return path.lexically_normal();
 }
 
+esp_brookesia::lib_utils::ScreenLayer to_screen_layer(GuiAppLayer layer)
+{
+    switch (layer) {
+    case GuiAppLayer::SystemBottom:
+        return esp_brookesia::lib_utils::ScreenLayer::SystemBottom;
+    case GuiAppLayer::AppTop:
+    case GuiAppLayer::SystemTop:
+        return esp_brookesia::lib_utils::ScreenLayer::AppTop;
+    case GuiAppLayer::AppDefault:
+    default:
+        return esp_brookesia::lib_utils::ScreenLayer::AppDefault;
+    }
+}
+
 std::expected<gui::MountTarget, std::string> map_manifest_target(AppKind kind, const GuiScreenFlowEntry &entry)
 {
     if (kind == AppKind::Runtime &&
@@ -862,7 +876,11 @@ std::expected<void, std::string> System::start_app(AppId app_id, const AppStartO
             &heap_before_gui
         );
         const auto root_started_at = SteadyClock::now();
-        auto gui_result = impl_->ensure_gui_loaded(record);
+        /* Do not start a background idle warm while the app is starting:
+         * the warm task shares the GUI task group and delays both the first
+         * frame and a subsequent stop. Non-entry screens stay lazy and are
+         * built when the app actually navigates to them. */
+        auto gui_result = impl_->ensure_gui_loaded(record, false);
         if (!gui_result)
         {
             log_gui_profile("root_load_failed", root_started_at);
@@ -917,6 +935,41 @@ std::expected<void, std::string> System::start_app(AppId app_id, const AppStartO
                     }
                     impl_->unregister_app_gui_resources(record);
                     return flow_result;
+                }
+                if (record.info.manifest.visible) {
+                    ScreenDescriptor screen;
+                    screen.id = record.info.manifest.id + ":" + flow_entry.screen_flow;
+                    screen.path = "/" + flow_entry.screen_flow;
+                    screen.owner = record.info.manifest.id;
+                    screen.layer = to_screen_layer(flow_entry.layer);
+                    screen.z_order = flow_entry.z_order;
+                    screen.source = ScreenSource::Json;
+                    const auto document_id = *record.document_id;
+                    const auto flow_id = flow_entry.screen_flow;
+                    screen.show = [this, document_id, flow_id]() {
+                        if (!impl_->gui_runtime_) {
+                            return;
+                        }
+                        auto shown = impl_->gui_runtime_->set_screen_flow_visible(document_id, flow_id, true);
+                        if (!shown) {
+                            BROOKESIA_LOGW(
+                                "Failed to restore screen flow %1%: %2%", flow_id, shown.error()
+                            );
+                        }
+                    };
+                    screen.hide = [this, document_id, flow_id]() {
+                        if (impl_->gui_runtime_) {
+                            (void)impl_->gui_runtime_->set_screen_flow_visible(document_id, flow_id, false);
+                        }
+                    };
+                    screen.destroy = [this, document_id, flow_id]() {
+                        if (impl_->gui_runtime_) {
+                            (void)impl_->gui_runtime_->stop_screen_flow(document_id, flow_id);
+                        }
+                    };
+                    screen.prewarm = []() {};
+                    screen.prewarm_on_start = false;
+                    screen_registry().register_screen(std::move(screen));
                 }
                 heap_trace::log(
                     "system.gui",
@@ -1037,8 +1090,24 @@ std::expected<void, std::string> System::start_app(AppId app_id, const AppStartO
         show_lifecycle_error_dialog(*this, record.info, "start", LIFECYCLE_ON_START, start_result.error());
         return start_result;
     }
+    (void)impl_->run_task_sync<bool>(
+        SYSTEM_GUI_TASK_GROUP,
+    [this, &record]() {
+        screen_registry().prewarm_group(record.info.manifest.id);
+        screen_registry().show_group(record.info.manifest.id);
+        return true;
+    },
+    false
+    );
+    if (impl_->active_app_id_ != app_id) {
+        auto &stack = impl_->foreground_stack_;
+        stack.erase(std::remove(stack.begin(), stack.end(), app_id), stack.end());
+        if (impl_->active_app_id_ != INVALID_APP_ID) {
+            stack.push_back(impl_->active_app_id_);
+        }
+        impl_->active_app_id_ = app_id;
+    }
     record.info.state = AppState::Running;
-    impl_->active_app_id_ = app_id;
     const auto started_hook_started_at = SteadyClock::now();
     auto hook_result = on_app_started(record.info);
     log_start_profile("on_app_started_hook", started_hook_started_at);
@@ -1132,6 +1201,14 @@ std::expected<void, std::string> System::stop_app(AppId app_id)
     auto heap_before_stop = heap_trace::capture();
     heap_trace::log("system.stop", "before stop", record.info.manifest.id, heap_before_stop);
     record.info.state = AppState::Stopping;
+    (void)impl_->run_task_sync<bool>(
+        SYSTEM_GUI_TASK_GROUP,
+    [this, &record]() {
+        screen_registry().destroy_group(record.info.manifest.id);
+        return true;
+    },
+    false
+    );
     impl_->cleanup_app_transient_resources(record);
     release_runtime_dataflow_operations(record.runtime_app_id);
     std::expected<void, std::string> stop_result = {};
@@ -1220,8 +1297,22 @@ std::expected<void, std::string> System::stop_app(AppId app_id)
     record.gsp_suspended_contract.reset();
     record.gsp_scene_updates.clear();
 #endif
+    AppId next_app_id = INVALID_APP_ID;
     if (impl_->active_app_id_ == app_id) {
-        impl_->active_app_id_ = INVALID_APP_ID;
+        while (!impl_->foreground_stack_.empty()) {
+            const auto candidate = impl_->foreground_stack_.back();
+            impl_->foreground_stack_.pop_back();
+            if (candidate != app_id) {
+                next_app_id = candidate;
+                break;
+            }
+        }
+        impl_->active_app_id_ = next_app_id;
+    } else {
+        auto it = std::find(impl_->foreground_stack_.begin(), impl_->foreground_stack_.end(), app_id);
+        if (it != impl_->foreground_stack_.end()) {
+            impl_->foreground_stack_.erase(it);
+        }
     }
     BROOKESIA_LOGI(
         "App stopped: id(%1%), manifest(%2%), elapsed_ms(%3%)",
@@ -1230,6 +1321,32 @@ std::expected<void, std::string> System::stop_app(AppId app_id)
         elapsed_ms_since(stop_started_at)
     );
     on_app_stopped(record.info);
+    if (next_app_id != INVALID_APP_ID && impl_->active_app_id_ == next_app_id) {
+        auto next_record = impl_->get_record(next_app_id);
+        if (next_record && next_record.value()->info.state == AppState::Paused) {
+            auto resume_result = resume_app(next_app_id);
+            if (!resume_result) {
+                BROOKESIA_LOGW(
+                    "Failed to resume previous app after stop: id(%1%), error(%2%)",
+                    next_app_id,
+                    resume_result.error()
+                );
+            }
+        } else if (next_record && next_record.value()->info.state != AppState::Stopped &&
+                   next_record.value()->info.state != AppState::Error) {
+            (void)impl_->run_task_sync<bool>(
+                SYSTEM_GUI_TASK_GROUP,
+            [this, next_app_id]() {
+                auto next = impl_->get_record(next_app_id);
+                if (next) {
+                    screen_registry().show_group(next.value()->info.manifest.id);
+                }
+                return true;
+            },
+            false
+            );
+        }
+    }
     heap_trace::log(
         "system.stop",
         "after stopped",
@@ -1257,12 +1374,28 @@ std::expected<void, std::string> System::pause_app(AppId app_id)
     }
     auto &record = *record_result.value();
     if (record.info.manifest.kind == AppKind::Native && record.native_app && record.context) {
+        (void)impl_->run_task_sync<bool>(
+            SYSTEM_GUI_TASK_GROUP,
+        [this, &record]() {
+            screen_registry().hide_group(record.info.manifest.id);
+            return true;
+        },
+        false
+        );
         auto result = record.native_app->on_pause(*record.context);
         if (!result) {
             show_lifecycle_error_dialog(*this, record.info, "pause", LIFECYCLE_ON_PAUSE, result.error());
             return result;
         }
     } else if (record.info.manifest.kind == AppKind::Runtime) {
+        (void)impl_->run_task_sync<bool>(
+            SYSTEM_GUI_TASK_GROUP,
+        [this, &record]() {
+            screen_registry().hide_group(record.info.manifest.id);
+            return true;
+        },
+        false
+        );
         auto result = impl_->call_runtime_lifecycle(record, LIFECYCLE_ON_PAUSE);
         if (!result) {
             show_lifecycle_error_dialog(*this, record.info, "pause", LIFECYCLE_ON_PAUSE, result.error());
@@ -1302,8 +1435,23 @@ std::expected<void, std::string> System::resume_app(AppId app_id)
             return result;
         }
     }
+    (void)impl_->run_task_sync<bool>(
+        SYSTEM_GUI_TASK_GROUP,
+    [this, &record]() {
+        screen_registry().show_group(record.info.manifest.id);
+        return true;
+    },
+    false
+    );
+    if (impl_->active_app_id_ != app_id) {
+        auto &stack = impl_->foreground_stack_;
+        stack.erase(std::remove(stack.begin(), stack.end(), app_id), stack.end());
+        if (impl_->active_app_id_ != INVALID_APP_ID) {
+            stack.push_back(impl_->active_app_id_);
+        }
+        impl_->active_app_id_ = app_id;
+    }
     record.info.state = AppState::Running;
-    impl_->active_app_id_ = app_id;
     return {};
 }
 

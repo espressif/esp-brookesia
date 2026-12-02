@@ -1227,8 +1227,15 @@ std::expected<void, std::string> SettingsApp::show_wifi_password_keyboard(system
     if (!selected_wifi_network_.has_value() || wifi_page_.connect_pending ||
             (settings_uses_gsp_backend() && wifi_ui_state_.general_state == "Connected" &&
              wifi_ui_state_.connected_ssid == selected_wifi_network_->ssid)) {
-        return std::unexpected(settings_uses_gsp_backend() ? localized_text(current_locale_, "wifi.select_first") :
-                               localized_text(current_locale_, "wifi_no_network_selected"));
+        BROOKESIA_LOGW("Settings Wi-Fi password keyboard rejected by guard");
+        if (settings_uses_gsp_backend()) {
+            return std::unexpected(localized_text(current_locale_, "wifi.select_first"));
+        }
+        wifi_page_.error = localized_text(current_locale_, "wifi.keyboard_unavailable");
+        if (auto refreshed = refresh_wifi_connect_state(context); !refreshed) {
+            return refreshed;
+        }
+        return std::unexpected(wifi_page_.error);
     }
     if (wifi_keyboard_request_id_ != system::core::INVALID_KEYBOARD_REQUEST_ID) {
         return {};
@@ -1251,6 +1258,7 @@ std::expected<void, std::string> SettingsApp::show_wifi_password_keyboard(system
     };
     auto request = context.system_service().show_keyboard(std::move(options), std::move(completion));
     if (!request) {
+        BROOKESIA_LOGW("Settings Wi-Fi show_keyboard failed: %1%", request.error());
         return std::unexpected(request.error());
     }
     wifi_keyboard_request_id_ = *request;

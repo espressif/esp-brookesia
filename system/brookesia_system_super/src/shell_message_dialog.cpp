@@ -162,6 +162,14 @@ std::expected<void, std::string> ShellApp::show_message_dialog(
     if (context_ == nullptr) {
         return std::unexpected("Shell app is not running");
     }
+    /* A modal may only appear for the foreground app. A stopped or backgrounded
+     * app can still deliver a late async request (e.g. app_store's network
+     * "requesting app list" dialog after internet_ready); without this guard it
+     * mounts on the home screen and intercepts launcher taps. INVALID_APP_ID is
+     * the system owner and stays valid while another app is in front. */
+    if (app_id != core::INVALID_APP_ID && app_id != foreground_app_id_) {
+        return std::unexpected("Message dialog owner is not the foreground app");
+    }
 
     reset_status_peek_session(false, true, "message dialog");
     if (gesture_tracking_ || gesture_exit_armed_ || gesture_exit_triggered_) {
@@ -243,6 +251,18 @@ void ShellApp::hide_message_dialog(core::AppId app_id, core::MessageDialogReques
         }
     }
     reset_message_dialog_state();
+}
+
+
+void ShellApp::dismiss_message_dialog_for_app(core::AppId app_id)
+{
+    /* A system message dialog belongs to the app that requested it. When that
+     * app stops or leaves the foreground its modal must not linger on the home
+     * screen (e.g. app_store's no-auto-close "requesting app list" dialog). */
+    if (!active_message_dialog_request_id_.has_value() || active_message_dialog_owner_ != app_id) {
+        return;
+    }
+    finish_message_dialog(-1, core::MessageDialogCloseReason::Closed);
 }
 
 

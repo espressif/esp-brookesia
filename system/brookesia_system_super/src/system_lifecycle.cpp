@@ -445,6 +445,9 @@ void System::on_app_stopped(const core::AppInfo &app)
     if (stopping_ || app.app_id == shell_app_id_) {
         return;
     }
+    if (shell_app_) {
+        shell_app_->dismiss_message_dialog_for_app(app.app_id);
+    }
     auto result = restore_shell();
     if (!result) {
         BROOKESIA_LOGW("Failed to restore Super shell: %1%", result.error());
@@ -461,6 +464,9 @@ void System::on_app_stop_failed(const core::AppInfo &app, std::string_view reaso
     );
     if (stopping_ || app.app_id == shell_app_id_) {
         return;
+    }
+    if (shell_app_) {
+        shell_app_->dismiss_message_dialog_for_app(app.app_id);
     }
     auto result = restore_shell();
     if (!result) {

@@ -22,7 +22,7 @@ This example demonstrates how to start a complete ESP-Brookesia System Super pro
 ## ✨ Features
 
 - 🧭 **System shell experience**: Starts the System Super Shell with desktop background, status bar, App Launcher, and system overlay
-- 📦 **Built-in app integration**: Preinstalls Settings, App Store, and Files to validate native app install, launch, and restore flows
+- 📦 **Built-in app integration**: Preinstalls Settings, App Store, and Files to validate native app install, launch, and restore flows.
 - 🧩 **Framework integration**: Combines Service Manager, GUI LVGL, Runtime Manager, System Core/Super, and HAL board resources
 - 🗂️ **Resource packaging**: Stages System Super resources, fonts, images, and the LittleFS partition through the build flow
 

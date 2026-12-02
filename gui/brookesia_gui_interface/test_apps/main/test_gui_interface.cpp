@@ -110,6 +110,88 @@ constexpr std::string_view IMAGE_BINDING_JSON = R"({
     ]
 })";
 
+constexpr std::string_view BINDING_EXPANSION_JSON = R"({
+    "version": "0.1.1",
+    "assets": [
+        {
+            "type": "viewTemplate",
+            "id": "card",
+            "node": {
+                "type": "container",
+                "children": [
+                    {
+                        "type": "label",
+                        "id": "bound_label",
+                        "bindings": {
+                            "labelProps.text": "gallery_title"
+                        },
+                        "labelProps": {
+                            "text": "Card"
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "type": "viewScreen",
+            "id": "gallery",
+            "children": [
+                {
+                    "type": "templateRef",
+                    "id": "instance_card",
+                    "templateId": "card"
+                }
+            ]
+        }
+    ]
+})";
+
+constexpr std::string_view FLOW_ACTION_JSON = R"({
+    "version": "0.1.1",
+    "assets": [
+        {
+            "type": "viewScreen",
+            "id": "home",
+            "children": [
+                {
+                    "type": "button",
+                    "id": "open_settings",
+                    "events": [
+                        { "type": "clicked", "action": "open_settings" }
+                    ],
+                    "children": [
+                        {
+                            "type": "label",
+                            "id": "open_settings_label",
+                            "labelProps": { "text": "Open" }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "type": "viewScreen",
+            "id": "settings",
+            "children": [
+                {
+                    "type": "label",
+                    "id": "title",
+                    "labelProps": { "text": "Settings" }
+                }
+            ]
+        },
+        {
+            "type": "screenFlow",
+            "id": "main",
+            "screens": [ "home", "settings" ],
+            "initial": "home",
+            "transitions": [
+                { "from": [], "action": "open_settings", "to": "settings" }
+            ]
+        }
+    ]
+})";
+
 constexpr std::string_view DEFERRED_EAGER_SCREENS_JSON = R"({
     "version": "0.1.1",
     "assets": [
@@ -1442,6 +1524,107 @@ BROOKESIA_TEST_CASE(
     TEST_ASSERT_FALSE(late_connection.connected());
     late_connection.disconnect();
     TEST_ASSERT_FALSE(late_connection.connected());
+}
+
+BROOKESIA_TEST_CASE(
+    test_gui_interface_runtime_list_bindings_reports_expanded_template_bindings,
+    "GUI interface enumerates bindings from the expanded view tree (templateRef instances)",
+    "[gui][interface][runtime][bindings]"
+)
+{
+    auto backend = std::make_unique<MockBackend>();
+    Runtime runtime(std::move(backend));
+
+    Environment environment;
+    auto document_id = runtime.load_json("test/binding_expansion.json", BINDING_EXPANSION_JSON, "test", environment);
+    TEST_ASSERT_TRUE(document_id.has_value());
+    TEST_ASSERT_TRUE(runtime.mount_screen(document_id.value(), "/gallery").has_value());
+
+    const auto declarations = runtime.list_bindings(document_id.value());
+    bool static_found = false;
+    for (const auto &decl : declarations) {
+        if (decl.key == "gallery_title" &&
+                decl.field == "labelProps.text" &&
+                decl.absolute_path == "/gallery/instance_card/bound_label") {
+            static_found = true;
+        }
+    }
+    TEST_ASSERT_TRUE(static_found);
+
+    // The enumerated path can drive set_binding_values on the expanded instance.
+    runtime.set_binding_values(document_id.value(), {
+        {"/gallery/instance_card/bound_label", "gallery_title", "Live bound text"},
+    });
+    const auto live = runtime.find_view(document_id.value(), "/gallery/instance_card/bound_label").as_label();
+    TEST_ASSERT_TRUE(live.valid());
+    TEST_ASSERT_EQUAL_STRING("Live bound text", live.text().c_str());
+
+    // The single source of truth for subject keys is the document itself: a lookup
+    // by unknown key yields no declaration.
+    const auto unknown = runtime.list_bindings(document_id.value());
+    for (const auto &decl : unknown) {
+        TEST_ASSERT_FALSE(decl.key == "__no_such_subject__");
+    }
+    TEST_ASSERT_TRUE(runtime.unload(document_id.value()));
+}
+
+BROOKESIA_TEST_CASE(
+    test_gui_interface_runtime_flow_actions_trigger_screen_flow,
+    "GUI interface routes flow transition actions from view events to screen flow transitions",
+    "[gui][interface][runtime][flow]"
+)
+{
+    auto backend = std::make_unique<MockBackend>();
+    auto *backend_ptr = backend.get();
+    Runtime runtime(std::move(backend));
+
+    Environment environment;
+    auto document_id = runtime.load_json("test/flow_actions.json", FLOW_ACTION_JSON, "test", environment);
+    TEST_ASSERT_TRUE(document_id.has_value());
+
+    MountTarget target;
+    target.layer = GuiLayer::Default;
+    target.mount_mode = MountStackMode::Replace;
+    TEST_ASSERT_TRUE(runtime.start_screen_flow(document_id.value(), "main", target).has_value());
+    TEST_ASSERT_EQUAL_STRING("home", runtime.get_screen_flow_state(document_id.value(), "main").value_or("").c_str());
+    const auto button_handle = backend_ptr->handle_for_path("/home/open_settings");
+    TEST_ASSERT_TRUE(button_handle.is_valid());
+
+    // A view event carrying the transition action navigates the flow (AOT parity).
+    backend_ptr->emit_event({
+        .handle = button_handle,
+        .type = EventType::Clicked,
+        .action = "open_settings",
+        .payload = {},
+    });
+    TEST_ASSERT_EQUAL_STRING(
+        "settings", runtime.get_screen_flow_state(document_id.value(), "main").value_or("").c_str()
+    );
+
+    // Stopping the flow removes the wiring; a later event does not resurrect it.
+    TEST_ASSERT_TRUE(runtime.stop_screen_flow(document_id.value(), "main"));
+    TEST_ASSERT_FALSE(runtime.get_screen_flow_state(document_id.value(), "main").has_value());
+    backend_ptr->emit_event({
+        .handle = button_handle,
+        .type = EventType::Clicked,
+        .action = "open_settings",
+        .payload = {},
+    });
+    TEST_ASSERT_FALSE(runtime.get_screen_flow_state(document_id.value(), "main").has_value());
+
+    // Restarting re-installs the wiring.
+    TEST_ASSERT_TRUE(runtime.start_screen_flow(document_id.value(), "main", target).has_value());
+    TEST_ASSERT_EQUAL_STRING("home", runtime.get_screen_flow_state(document_id.value(), "main").value_or("").c_str());
+    backend_ptr->emit_event({
+        .handle = button_handle,
+        .type = EventType::Clicked,
+        .action = "open_settings",
+        .payload = {},
+    });
+    TEST_ASSERT_EQUAL_STRING(
+        "settings", runtime.get_screen_flow_state(document_id.value(), "main").value_or("").c_str()
+    );
+    TEST_ASSERT_TRUE(runtime.unload(document_id.value()));
 }
 
 BROOKESIA_TEST_CASE(

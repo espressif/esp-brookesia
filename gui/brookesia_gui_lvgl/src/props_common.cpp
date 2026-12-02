@@ -69,6 +69,16 @@ void apply_common_press_lock(Record &record, const CommonProps &props)
     }
 }
 
+void apply_common_click_area(Record &record, const CommonProps &props)
+{
+    /* An omitted clickArea keeps the widget default. An explicit 0 restores
+     * that default after a positive binding. */
+    if (!props.click_area_set) {
+        return;
+    }
+    lv_obj_set_ext_click_area(record.object, props.click_area > 0 ? props.click_area : 0);
+}
+
 void apply_common_hidden(Record &record, const CommonProps &props)
 {
     if (props.hidden) {
@@ -126,6 +136,7 @@ void apply_common_flags(Record &record, const CommonProps &props)
     apply_common_clickable(record, props);
     apply_common_scrollable(record, props);
     apply_common_press_lock(record, props);
+    apply_common_click_area(record, props);
     apply_common_hidden(record, props);
     apply_common_transform(record, props);
 }

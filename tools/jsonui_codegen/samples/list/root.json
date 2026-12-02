@@ -1,0 +1,113 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "list_home",
+      "style": { "bgColor": "#020617" },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "start",
+        "crossAlign": "center",
+        "gap": "8dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "heading",
+          "labelProps": { "text": "Items" },
+          "style": { "textColor": "#e2e8f0", "fontSize": "20sp" },
+          "placement": { "width": "280dp", "height": "28dp" }
+        },
+        {
+          "type": "container",
+          "id": "rows",
+          "layout": { "type": "flex", "flexFlow": "column", "gap": "8dp" },
+          "placement": { "width": "280dp", "height": "wrap" },
+          "style": { "bgColor": "#0f172a", "padding": "8dp", "radius": "12dp" },
+          "children": [
+            {
+              "type": "button",
+              "id": "row1",
+              "placement": { "width": "match", "height": "48dp" },
+              "style": { "bgColor": "#1e293b", "radius": "8dp" },
+              "events": [
+                { "type": "clicked", "action": "open_detail" }
+              ],
+              "children": [
+                {
+                  "type": "label",
+                  "id": "row1_label",
+                  "labelProps": { "text": "Row 1" },
+                  "placement": { "mode": "relative", "align": "leftMid", "x": "12dp" }
+                }
+              ]
+            },
+            {
+              "type": "button",
+              "id": "row2",
+              "placement": { "width": "match", "height": "48dp" },
+              "style": { "bgColor": "#1e293b", "radius": "8dp" },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "row2_label",
+                  "labelProps": { "text": "Row 2" },
+                  "placement": { "mode": "relative", "align": "leftMid", "x": "12dp" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "viewScreen",
+      "id": "list_detail",
+      "style": { "bgColor": "#0f172a" },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center",
+        "gap": "16dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "detail",
+          "labelProps": { "text": "Detail" },
+          "style": { "textColor": "#f8fafc", "fontSize": "20sp" }
+        },
+        {
+          "type": "button",
+          "id": "back",
+          "placement": { "width": "160dp", "height": "44dp" },
+          "style": { "bgColor": "#22c55e", "radius": "10dp" },
+          "events": [
+            { "type": "clicked", "action": "go_back" }
+          ],
+          "children": [
+            {
+              "type": "label",
+              "id": "back_label",
+              "labelProps": { "text": "Back" },
+              "placement": { "mode": "relative", "align": "center" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "screenFlow",
+      "id": "list.nav",
+      "screens": ["list_home", "list_detail"],
+      "initial": "list_home",
+      "transitions": [
+        { "from": [], "action": "open_detail", "to": "list_detail" },
+        { "from": [], "action": "go_back", "to": "list_home" }
+      ]
+    }
+  ]
+}

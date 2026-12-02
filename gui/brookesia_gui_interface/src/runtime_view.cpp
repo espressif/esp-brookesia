@@ -546,8 +546,10 @@ std::expected<void, std::string> Runtime::Impl::update(
                 .current_state = state,
                 .current_screen = screen_path,
                 .target = flow.target,
+                .action_disconnections = {},
             }
             );
+            wire_screen_flow_actions(runtime, document_id, flow.flow_id);
             continue;
         }
 
@@ -570,8 +572,10 @@ std::expected<void, std::string> Runtime::Impl::update(
             .current_state = state,
             .current_screen = screen_path,
             .target = flow.target,
+            .action_disconnections = {},
         }
         );
+        wire_screen_flow_actions(runtime, document_id, flow.flow_id);
     }
 
     return {};

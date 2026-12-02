@@ -26,6 +26,7 @@ option(BROOKESIA_BUILD_EMULATION_NES "Build brookesia_emulation_nes for PC" OFF)
 option(BROOKESIA_BUILD_GUI_INTERFACE "Build brookesia_gui_interface for PC" ON)
 option(BROOKESIA_BUILD_GUI_GSP "Build brookesia_gui_gsp for PC" OFF)
 option(BROOKESIA_BUILD_GUI_LVGL "Build brookesia_gui_lvgl for PC" OFF)
+option(BROOKESIA_BUILD_JSONUI_AOT "Build brookesia_jsonui_aot for PC" OFF)
 option(BROOKESIA_BUILD_RUNTIME_MANAGER "Build brookesia_runtime_manager for PC" OFF)
 option(BROOKESIA_BUILD_RUNTIME_LUA "Build brookesia_runtime_lua for PC" OFF)
 option(BROOKESIA_BUILD_RUNTIME_JS "Build brookesia_runtime_js for PC" OFF)
@@ -82,6 +83,7 @@ set(BROOKESIA_SUPPORTED_COMPONENTS
     brookesia_gui_interface
     brookesia_gui_lvgl
     brookesia_gui_gsp
+    brookesia_jsonui_aot
     brookesia_runtime_manager
     brookesia_runtime_lua
     brookesia_runtime_js
@@ -318,6 +320,15 @@ endif()
 if(BROOKESIA_BUILD_GUI_GSP)
     message(STATUS "Brookesia: enabling brookesia::gui_gsp")
     add_subdirectory(gui/brookesia_gui_gsp)
+endif()
+
+if(BROOKESIA_BUILD_JSONUI_AOT)
+    if(NOT TARGET lvgl)
+        message(FATAL_ERROR "brookesia_jsonui_aot requires an existing lvgl target")
+    endif()
+
+    message(STATUS "Brookesia: enabling brookesia::jsonui_aot")
+    add_subdirectory(gui/brookesia_jsonui_aot)
 endif()
 
 if(BROOKESIA_BUILD_RUNTIME_MANAGER)

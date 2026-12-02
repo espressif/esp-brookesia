@@ -1,0 +1,71 @@
+menu "System Super Example"
+
+config BROOKESIA_EXAMPLE_SUPER_ENABLE_LIVE_PREVIEW
+    bool "Enable GUI live preview (development)"
+    default n
+    help
+        Reload file-backed GUI documents when their source JSON changes.
+        Use sdkconfig.dev_preview for the development build.
+
+config BROOKESIA_EXAMPLE_SUPER_LIVE_PREVIEW_POLL_MS
+    int "GUI live preview poll interval (ms)"
+    depends on BROOKESIA_EXAMPLE_SUPER_ENABLE_LIVE_PREVIEW
+    range 50 5000
+    default 250
+
+config BROOKESIA_EXAMPLE_SUPER_LIVE_PREVIEW_SYSTEM_POLL_MS
+    int "System live preview poll task interval (ms)"
+    depends on BROOKESIA_EXAMPLE_SUPER_ENABLE_LIVE_PREVIEW
+    range 25 1000
+    default 100
+
+config BROOKESIA_EXAMPLE_SUPER_ENABLE_P4_TEST
+    bool "Enable P4 lifecycle device test"
+    default n
+    help
+        Drive the app manager through start/pause/resume/stop and verify the
+        shell/launcher, system overlay and screen registry ownership on device.
+
+config BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_LAUNCH_TEST
+    bool "Enable launcher app-open device test"
+    default n
+    help
+        Click the App Store, Files and Settings icons on the real launcher and
+        verify that each app reaches the foreground. Covers the launcher
+        action, launch overlay and the mode-A app start path on device.
+
+config BROOKESIA_EXAMPLE_SUPER_ENABLE_TOUCH_TAP_TEST
+    bool "Enable launcher real-touch tap device test"
+    default n
+    help
+        Tap the App Store, Files and Settings launcher icons through the real
+        touch input pipeline (DisplayService inject_touch press/release), not
+        lv_obj_send_event, and verify each app reaches the foreground. Reports
+        the tap-to-foreground latency so scheduling regressions are visible.
+        This is the test that reproduces a real finger tap; APP_LAUNCH_TEST
+        bypasses the indev pipeline and cannot catch touch-path latency.
+
+config BROOKESIA_EXAMPLE_SUPER_TOUCH_TAP_TIMEOUT_MS
+    int "Real-touch tap foreground wait window per attempt (ms)"
+    range 2000 60000
+    default 20000
+    help
+        How long to wait for a tapped app to reach the foreground on a single
+        attempt before retrying. Each icon is tapped up to three times so a
+        press/release starved by GUI strand head-of-line blocking does not
+        produce a false FAIL. The reported latency is that of the attempt which
+        actually opens the app, so a slow-but-working start is distinguishable
+        from a broken one.
+
+config BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_STORE_FREEZE_TEST
+    bool "Enable App Store freeze reproduction device test"
+    default n
+    help
+        Reproduce the reported App Store freeze on device: open App Store
+        through the real touch pipeline, wait for the steady state, tap the
+        Refresh button, then drive the bottom upward exit gesture and report
+        whether the app actually returns to the launcher. A FAIL means the
+        refresh path leaves the app stuck (input starved / cannot go back).
+        Requires the real-touch helpers; keep this out of the delivery config.
+
+endmenu

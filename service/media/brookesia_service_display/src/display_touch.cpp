@@ -303,7 +303,15 @@ void Display::process_touch_gesture(uint32_t output_id)
         }
 
         const auto &touch = touch_it->second;
-        const auto &snapshot = touch.snapshot;
+        /* Honor synthetic injection here too, mirroring get_touch_snapshot(), so the
+         * gesture detector observes inject_touch() input (used by on-device tests).
+         * injected_points is only ever set by the injection API, never in production. */
+        TouchSnapshot snapshot = touch.snapshot;
+        if (touch.injected_points.has_value()) {
+            snapshot.points = *touch.injected_points;
+            snapshot.sequence = touch.injected_sequence;
+            snapshot.valid = true;
+        }
         const auto selected_point = select_touch_gesture_point(output, snapshot);
         const bool touched = selected_point.has_value();
         const uint64_t current_time_ms = get_current_time_ms();

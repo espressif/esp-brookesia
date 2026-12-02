@@ -1,0 +1,38 @@
+{
+  "version": "interaction-scenario/1",
+  "sample": "list",
+  "steps": [
+    {
+      "type": "click",
+      "screen": "list_home",
+      "label": "Row 1",
+      "message": "list: click Row 1"
+    },
+    {
+      "type": "expectAction",
+      "action": "open_detail",
+      "message": "list: app hook received open_detail"
+    },
+    {
+      "type": "expectScreen",
+      "screen": "list_detail",
+      "message": "list: screenFlow moved to list_detail"
+    },
+    {
+      "type": "click",
+      "screen": "list_detail",
+      "label": "Back",
+      "message": "list: click Back"
+    },
+    {
+      "type": "expectAction",
+      "action": "go_back",
+      "message": "list: app hook received go_back"
+    },
+    {
+      "type": "expectScreen",
+      "screen": "list_home",
+      "message": "list: screenFlow returned to list_home"
+    }
+  ]
+}
