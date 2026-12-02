@@ -174,8 +174,12 @@ public:
         std::map<int, AppRecord> app_records_;
         std::shared_ptr<Shell> gsp_shell_app_;
         int gsp_shell_app_id_ = 99;
+        int launcher_app_id_ = INVALID_APP_ID;
         bool gsp_launching_app_ = false;
         bool gsp_stopping_ = false;
+        int gsp_home_app_id() const {
+            return launcher_app_id_ != INVALID_APP_ID ? launcher_app_id_ : gsp_shell_app_id_;
+        }
         int load_failures = 0;
         int load_calls = 0;
         int stop_session_calls = 0;
@@ -221,6 +225,7 @@ public:
     std::map<uint64_t, std::function<void()>> delayed_tasks;
     int stopped_apps = 0;
     int started_shells = 0;
+    AppId last_started_app_id = INVALID_APP_ID;
     bool fail_stop_app = false;
     bool retain_session_on_stop_failure = false;
     bool fail_next_delayed_task = false;
@@ -260,7 +265,10 @@ public:
         record.gsp_suspended = false; record.gsp_host.reset(); return {};
     }
     std::expected<void, std::string> start_app(AppId id) {
-        assert(id == impl_->gsp_shell_app_id_); ++started_shells; return {};
+        assert(id == impl_->gsp_home_app_id());
+        last_started_app_id = id;
+        if (id == impl_->gsp_shell_app_id_) { ++started_shells; }
+        return {};
     }
     void drain() { while (!tasks.empty()) { auto f = std::move(tasks.front()); tasks.pop_front(); f(); } }
     std::expected<MessageDialogRequestId, std::string> enqueue_message_dialog(
@@ -577,6 +585,34 @@ int main()
     assert(!shell.modal_host_ && shell.suspended_app_id_ == 0 && !shell.modal_resume_fallback_pending_);
     assert(app.info.state == AppState::Stopped && owner.delayed_tasks.empty());
     std::cout << "F5: failed modal cleanup retains ownership and retries through fallback\n";
+
+    // F6 (R3): GSP modal resume-failure fallback restores the selected custom
+    // launcher when configured, and falls back to built-in Shell when unset.
+    owner.impl_->launcher_app_id_ = 77;
+    const int shells_before_custom = owner.started_shells;
+    owner.last_started_app_id = INVALID_APP_ID;
+    app.info.state = AppState::Running;
+    app.gsp_suspended = true;
+    app.gsp_host.reset();
+    owner.fail_stop_app = false;
+    owner.impl_->load_failures = 4;
+    shell.suspended_app_id_ = 42;
+    shell.resume_suspended_app();
+    while (!owner.delayed_tasks.empty()) { owner.run_delayed(); }
+    assert(owner.last_started_app_id == 77 && owner.started_shells == shells_before_custom);
+    assert(app.info.state == AppState::Stopped && shell.suspended_app_id_ == 0);
+
+    owner.impl_->launcher_app_id_ = INVALID_APP_ID;
+    owner.last_started_app_id = INVALID_APP_ID;
+    app.info.state = AppState::Running;
+    app.gsp_suspended = true;
+    app.gsp_host.reset();
+    owner.impl_->load_failures = 4;
+    shell.suspended_app_id_ = 42;
+    shell.resume_suspended_app();
+    while (!owner.delayed_tasks.empty()) { owner.run_delayed(); }
+    assert(owner.last_started_app_id == owner.impl_->gsp_shell_app_id_ && owner.started_shells == shells_before_custom + 1);
+    std::cout << "F6: GSP modal fallback restores selected custom launcher and preserves Shell fallback\n";
 }
 '''
 

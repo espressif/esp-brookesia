@@ -23,6 +23,8 @@ SAMPLES = (
     "hello", "free_layout", "form", "list", "widgets", "image", "mixed", "font",
     "keyboard_layout", "component_gallery",
 )
+SUPER_BUILD_DIR = "build/golden/host2-super"
+SUPER_TEST = "super_startup_runtime_test"
 
 
 def run(command: list[str], cwd: Path = REPO_ROOT) -> None:
@@ -42,6 +44,17 @@ def main(argv: list[str] | None = None) -> int:
         "JSONUI_LVGL_DIR", str(TOOLKIT / "components/lvgl")))
     parser.add_argument("--lv-conf", default=os.environ.get(
         "JSONUI_LV_CONF", str(REPO_ROOT / "tools/golden/host/lv_conf.h")))
+    parser.add_argument(
+        "--super-startup", action="store_true",
+        help=(
+            "also build/run super_startup_runtime_test in the independent "
+            "-DBROOKESIA_GOLDEN_SYSTEM_SUPER=ON variant"
+        ),
+    )
+    parser.add_argument(
+        "--skip-super-build", action="store_true",
+        help="reuse an existing build/golden/host2-super instead of configuring it",
+    )
     args = parser.parse_args(argv)
 
     compiler_args = [
@@ -103,9 +116,23 @@ def main(argv: list[str] | None = None) -> int:
     run([str(REPO_ROOT / "build/golden/host2/jsonui_keyboard_image_test")])
     run([str(REPO_ROOT / "build/golden/host2/jsonui_range_snap_test")])
     run([str(REPO_ROOT / "build/golden/host2/jsonui_binding_parity_test")])
+    run([str(REPO_ROOT / "build/golden/host2/app_model_test")])
+    run([str(REPO_ROOT / "build/golden/host2/app_model_no_aot_test")])
     run([sys.executable, "tools/verification/check_commit_subjects.py", "--self-test"])
     run([sys.executable, "tools/verification/check_commit_subjects.py",
          "--branches", "HEAD", "--base", "master"])
+    if args.super_startup:
+        if not args.skip_super_build:
+            run([
+                "cmake", "-S", "tools/golden/host", "-B", SUPER_BUILD_DIR,
+                "-DCMAKE_BUILD_TYPE=Release", *compiler_args, *boost_args,
+                f"-DBROOKESIA_GOLDEN_LVGL_DIR={args.lvgl_dir}",
+                f"-DBROOKESIA_GOLDEN_LV_CONF={args.lv_conf}",
+                f"-DBROOKESIA_GOLDEN_SAMPLES={';'.join(SAMPLES)}",
+                "-DBROOKESIA_GOLDEN_SYSTEM_SUPER=ON",
+            ])
+            run(["cmake", "--build", SUPER_BUILD_DIR, "-j6", "--target", SUPER_TEST])
+        run([str(REPO_ROOT / SUPER_BUILD_DIR / SUPER_TEST)])
     return 0
 
 
