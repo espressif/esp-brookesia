@@ -1,5 +1,11 @@
 # ChangeLog
 
+## v0.8.11 - 2026-12-02
+
+### Bug Fixes:
+
+- fix(gui): cast the `LVGL_PROBE` object count to `unsigned` before varargs formatting so the counting allocator probe builds on RV32 (ESP32-P4 / ESP32-S31) under `-Werror=format` without breaking host/x86-64 output.
+
 ## v0.8.10 - 2026-11-23
 
 ### Enhancements:

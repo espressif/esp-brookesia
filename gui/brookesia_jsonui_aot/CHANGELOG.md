@@ -3,6 +3,23 @@
 All notable changes to the JSON UI AOT runtime support component are documented
 here. The component version follows `idf_component.yml`.
 
+## 0.8.1 (2026-12-02)
+
+### Enhancements:
+
+- `ScreenManager` descriptors/owners now let AOT C pages and LVGL native C
+  pages be registered in one app without orphan pages, with home recovery after
+  close (verified by host tests/golden; historical probe-injected 10-round
+  lifecycle console captures were collected on ESP32-P4 and ESP32-S31 prior to
+  release metadata updates, without real-finger or pixel-level on-device visual
+  acceptance).
+
+### Bug Fixes:
+
+- The four subject APIs return `bool` and fail fast on a NULL/empty key, a type
+  conflict or an allocation failure, leaving the existing key type and value
+  untouched.
+
 ## 0.8.0 (JSON-GUI AOT v1.1, 2026-11-04)
 
 First consolidated release of the JSON UI AOT path: build-time JSON → native C
