@@ -278,8 +278,9 @@ bool button_center(const char *label, int32_t &x, int32_t &y)
     return found;
 }
 
-/* Drive the bottom upward exit gesture through the real touch pipeline so the
- * shell runs its animated gesture-exit transition (not a bare stop_app). */
+/* Drive the bottom upward exit gesture through the probe-injected touch
+ * pipeline (probe-injected synthetic touch, not a real finger) so the shell runs its
+ * animated gesture-exit transition (not a bare stop_app). */
 void swipe_up_exit(service::Display &display_service, const std::string &output_name,
                    int32_t width, int32_t height)
 {
@@ -376,10 +377,11 @@ void log_tap_check(const char *name, bool value)
     BROOKESIA_LOGI("launcher touch tap test: %1%=%2%", name, value ? "PASS" : "FAIL");
 }
 
-/* Tap a launcher icon through the real touch input pipeline and measure the
- * tap-to-foreground latency. Unlike APP_LAUNCH_TEST this does not call
- * lv_obj_send_event: inject_touch drives the same indev path as a finger, so it
- * reproduces touch-path scheduling latency that the event shortcut hides. */
+/* Tap a launcher icon through the probe-injected touch input pipeline
+ * and measure the tap-to-foreground latency. This is synthetic injection, NOT a
+ * real finger tap. Unlike APP_LAUNCH_TEST this does not call lv_obj_send_event:
+ * inject_touch drives the same indev path as a finger, so it reproduces
+ * touch-path scheduling latency that the event shortcut hides. */
 bool tap_launcher_icon(system::super::System &system, const system::core::AppInfo &app,
                        int64_t &latency_ms)
 {
@@ -705,9 +707,10 @@ bool home_wait_for_label(const char *text, int timeout_ms)
 }
 
 /* Open the Smart Home native dashboard through start_app, verify the dashboard
- * chrome and a room-specific card render, drive a room switch through the real
- * touch pipeline (tap the Bedroom nav button), confirm the grid rebuilds for the
- * new room, then stop the app and verify the launcher home is restored. */
+ * chrome and a room-specific card render, drive a room switch through the
+ * probe-injected touch pipeline (tap the Bedroom nav button), confirm the grid
+ * rebuilds for the new room, then stop the app and verify the launcher home is
+ * restored. */
 void run_smart_home_test(system::super::System &system)
 {
     std::optional<system::core::AppInfo> panel;
@@ -746,7 +749,8 @@ void run_smart_home_test(system::super::System &system)
         }
     }
 
-    /* Switch rooms through the real touch pipeline. The Bedroom nav button is a
+    /* Switch rooms through the probe-injected touch pipeline (synthetic
+     * — not a real finger). The Bedroom nav button is a
      * lv_button labelled "Bedroom"; after the tap the grid rebuilds with the
      * Bedroom cards ("Bedroom Light") and the Living Room cards disappear. Retry
      * a few times so a GUI-strand-starved press does not fail the check. */

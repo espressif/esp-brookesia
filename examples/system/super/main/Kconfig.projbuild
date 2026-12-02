@@ -35,18 +35,20 @@ config BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_LAUNCH_TEST
         action, launch overlay and the mode-A app start path on device.
 
 config BROOKESIA_EXAMPLE_SUPER_ENABLE_TOUCH_TAP_TEST
-    bool "Enable launcher real-touch tap device test"
+    bool "Enable launcher probe-injected tap device test"
     default n
     help
-        Tap the App Store, Files and Settings launcher icons through the real
-        touch input pipeline (DisplayService inject_touch press/release), not
-        lv_obj_send_event, and verify each app reaches the foreground. Reports
-        the tap-to-foreground latency so scheduling regressions are visible.
-        This is the test that reproduces a real finger tap; APP_LAUNCH_TEST
-        bypasses the indev pipeline and cannot catch touch-path latency.
+        Tap the App Store, Files and Settings launcher icons through the
+        probe-injected touch input pipeline (DisplayService inject_touch
+        press/release), not lv_obj_send_event, and verify each app reaches the
+        foreground. Reports the tap-to-foreground latency so scheduling
+        regressions are visible. This is probe injection, NOT a real
+        finger tap; it drives the same indev path as a finger but is synthetic.
+        APP_LAUNCH_TEST bypasses the indev pipeline and cannot catch touch-path
+        latency.
 
 config BROOKESIA_EXAMPLE_SUPER_TOUCH_TAP_TIMEOUT_MS
-    int "Real-touch tap foreground wait window per attempt (ms)"
+    int "Probe-injected tap foreground wait window per attempt (ms)"
     range 2000 60000
     default 20000
     help
@@ -62,20 +64,21 @@ config BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_STORE_FREEZE_TEST
     default n
     help
         Reproduce the reported App Store freeze on device: open App Store
-        through the real touch pipeline, wait for the steady state, tap the
-        Refresh button, then drive the bottom upward exit gesture and report
-        whether the app actually returns to the launcher. A FAIL means the
-        refresh path leaves the app stuck (input starved / cannot go back).
-        Requires the real-touch helpers; keep this out of the delivery config.
+        through the probe-injected touch pipeline, wait for the steady state,
+        tap the Refresh button, then drive the bottom upward exit gesture and
+        report whether the app actually returns to the launcher. A FAIL means
+        the refresh path leaves the app stuck (input starved / cannot go back).
+        Requires the probe-injection helpers; keep this out of the delivery
+        config.
 
 config BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST
     bool "Enable Smart Home native dashboard device test"
     default n
     help
         Start the smart_home native app, verify the dashboard chrome and a
-        room-specific card render, tap the Bedroom nav button through the real
-        touch pipeline to switch rooms, then stop the app and verify the
-        launcher home is restored. Requires the smart_home app component
+        room-specific card render, tap the Bedroom nav button through the
+        probe-injected touch pipeline to switch rooms, then stop the app and
+        verify the launcher home is restored. Requires the smart_home app component
         (BROOKESIA_APP_SMART_HOME_ENABLE=y). Keep this out of the delivery config.
 
 endmenu
