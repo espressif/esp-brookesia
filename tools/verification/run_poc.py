@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.golden.run_all_gates import HOST_BINARIES  # noqa: E402
+from tools.golden.run_all_gates import HOST_BINARIES, SUPER_BUILD_DIR  # noqa: E402
 
 CASE_IDS = (
     "POC-BASE", "POC-LAUNCHER", "POC-UI-EXPORT", "POC-NATIVE-MIXED",
@@ -340,7 +340,7 @@ def _ui_steps(args: argparse.Namespace, out: Path, *, include_idf: bool = True) 
 
 def _idf_step(args: argparse.Namespace, export: Path) -> dict:
     """Build-only IDF leg through the export's own build.sh (never flash)."""
-    idf_path = getattr(args, "idf_path", None)
+    idf_path = getattr(args, "idf_path", None) or os.environ.get("IDF_PATH")
     if not idf_path:
         return _step(
             "idf-build",
@@ -592,7 +592,7 @@ def _template_idf_step(args: argparse.Namespace, out: Path) -> dict:
     library = Path(args.repo) / "tools/jsonui_library"
     if not (library / "check_idf_build.py").is_file():
         return _step("template-idf-build", reason="T4 check_idf_build.py is not integrated")
-    idf_path = getattr(args, "idf_path", None)
+    idf_path = getattr(args, "idf_path", None) or os.environ.get("IDF_PATH")
     if not idf_path:
         return _step(
             "template-idf-build",
@@ -607,10 +607,15 @@ def _template_idf_step(args: argparse.Namespace, out: Path) -> dict:
 
 
 def _t1_host_steps(args: argparse.Namespace) -> list[dict]:
-    """T1's two standalone Host contracts: degraded AOT build and real Super startup."""
+    """T1's two standalone Host contracts: degraded AOT build and real Super startup.
+
+    super_startup_runtime_test is only produced by the separate SUPER=ON build
+    variant, so it lives in SUPER_BUILD_DIR rather than the default host build.
+    """
+    super_binary = str(ROOT / SUPER_BUILD_DIR / "super_startup_runtime_test")
     return [
         _step("app-model-no-aot", _host(args, "app_model_no_aot_test")),
-        _step("super-startup-runtime", _host(args, "super_startup_runtime_test")),
+        _step("super-startup-runtime", [super_binary]),
     ]
 
 

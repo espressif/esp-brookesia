@@ -32,13 +32,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Check out locked LVGL toolkit dependency
+          # The commit-subject gate must be able to walk the whole PR range.
+          # Default depth 1 leaves only the synthetic PR merge commit, so an
+          # earlier commit with a violating subject would never be inspected.
+          fetch-depth: 0
+      - name: Resolve commit-subject baseline
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            git fetch --no-tags origin master
+            BASE="origin/master"
+          fi
+          echo "SUBJECT_BASE=$BASE" >> "$GITHUB_ENV"
+      - name: Check out locked LVGL dependency (v9.5.0)
         uses: actions/checkout@v4
         with:
-          repository: cwespressif/esp-brookesia-toolkit
-          ref: 65aeab0
-          path: .deps/esp-brookesia-toolkit
-          submodules: recursive
+          repository: lvgl/lvgl
+          ref: 85aa60d18b3d5e5588d7b247abf90198f07c8a63
+          path: .deps/lvgl
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
@@ -46,7 +58,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-13 g++-13 libboost-all-dev libsdl2-dev libfreetype-dev cmake ninja-build
-          python3 -m pip install websockets
+          python3 -m pip install websockets pillow
       - name: E ownership and fail-closed contracts
         run: python3 -m unittest discover -s tools/verification/evidence/tests -v
       - name: Stage prebuilt WASM dump site
@@ -54,9 +66,9 @@ jobs:
       - name: Build and run Host gates
         run: >-
           python3 tools/golden/run_all_gates.py --system-boost
-          --t4-lifecycle on
-          --lvgl-dir "$GITHUB_WORKSPACE/.deps/esp-brookesia-toolkit/simulator/components/lvgl"
+          --lvgl-dir "$GITHUB_WORKSPACE/.deps/lvgl"
           --lv-conf "$GITHUB_WORKSPACE/tools/golden/host/lv_conf.h"
+          --subject-base "$SUBJECT_BASE"
       - name: Host runtime/AOT/WASM tree and pixel parity
         run: >-
           python3 tools/wasm/check_three_way.py
