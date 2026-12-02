@@ -2085,6 +2085,65 @@ void System::close_message_dialogs_for_app(AppId app_id)
     }
 }
 
+std::expected<void, std::string> System::cancel_all_modal_requests()
+{
+    if (!impl_) {
+        return {};
+    }
+    if (impl_->should_schedule_app_task()) {
+        return impl_->run_task_sync<std::expected<void, std::string>>(
+                   SYSTEM_APP_TASK_GROUP,
+        [this]() {
+            return cancel_all_modal_requests();
+        },
+        std::unexpected("Failed to post modal cancellation task")
+               );
+    }
+
+    // Cancel queued message dialogs before the active one so closing the active
+    // request cannot mount queued dialogs during modal host teardown.
+    auto queued_ids = impl_->queued_message_dialog_requests_;
+    for (const auto request_id : queued_ids) {
+        auto closed = close_message_dialog(
+                          INVALID_APP_ID, request_id, -1, MessageDialogCloseReason::Closed, false, false
+                      );
+        if (!closed) {
+            BROOKESIA_LOGW(
+                "Failed to cancel queued message dialog: request_id(%1%), error(%2%)",
+                request_id, closed.error()
+            );
+        }
+    }
+    if (impl_->active_message_dialog_request_id_.has_value()) {
+        const auto active_id = *impl_->active_message_dialog_request_id_;
+        auto closed = close_message_dialog(
+                          INVALID_APP_ID, active_id, -1, MessageDialogCloseReason::Closed, false, true
+                      );
+        if (!closed) {
+            BROOKESIA_LOGW(
+                "Failed to cancel active message dialog: request_id(%1%), error(%2%)",
+                active_id, closed.error()
+            );
+        }
+    }
+
+    std::vector<std::pair<AppId, KeyboardRequestId>> keyboard_requests;
+    keyboard_requests.reserve(impl_->keyboard_requests_.size());
+    for (const auto &[request_id, keyboard] : impl_->keyboard_requests_) {
+        keyboard_requests.emplace_back(keyboard.app_id, request_id);
+    }
+    for (const auto &[app_id, request_id] : keyboard_requests) {
+        auto closed = hide_app_keyboard(app_id, request_id);
+        if (!closed) {
+            BROOKESIA_LOGW(
+                "Failed to cancel active keyboard request: app_id(%1%), request_id(%2%), error(%3%)",
+                app_id, request_id, closed.error()
+            );
+        }
+    }
+    return {};
+}
+
 std::vector<AppInfo> System::list_apps() const
 {
     std::vector<AppInfo> apps;
@@ -2094,6 +2153,11 @@ std::vector<AppInfo> System::list_apps() const
         apps.push_back(record->info);
     }
     return apps;
+}
+
+AppId System::launcher_app_id() const
+{
+    return impl_->launcher_app_id_;
 }
 
 std::optional<AppInfo> System::get_app(AppId app_id) const

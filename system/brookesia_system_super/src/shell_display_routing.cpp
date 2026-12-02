@@ -241,6 +241,14 @@ std::expected<void, std::string> ShellApp::set_foreground_app(const std::optiona
             active_message_dialog_owner_ != next_foreground_app_id) {
         dismiss_message_dialog_for_app(active_message_dialog_owner_);
     }
+    if (context_ == nullptr) {
+        /* A startup launcher selected via Config::launcher_app_id can start
+         * before (or instead of) the built-in Shell. Keep the bookkeeping
+         * consistent without dereferencing a Shell that never ran. */
+        foreground_app_id_ = next_foreground_app_id;
+        foreground_is_shell_ = next_foreground_is_shell;
+        return {};
+    }
     foreground_app_id_ = next_foreground_app_id;
     const bool should_reset_gesture = gesture_tracking_ || gesture_exit_armed_ || gesture_exit_triggered_ ||
                                       gesture_exit_hold_timer_id_ != core::INVALID_TIMER_ID ||

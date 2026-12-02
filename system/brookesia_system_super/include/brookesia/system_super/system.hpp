@@ -105,8 +105,10 @@ protected:
     ) override;
     void on_hide_message_dialog(core::AppId app_id, core::MessageDialogRequestId request_id) override;
     void on_message_dialog_idle() override;
+    core::AppId fallback_launcher_app_id() const override;
 
 private:
+    bool is_custom_launcher_selected() const;
     std::expected<void, std::string> prepare_shell_fonts();
     std::expected<void, std::string> prepare_shell_themes();
     void start_sntp_if_needed();

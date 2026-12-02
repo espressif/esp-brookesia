@@ -521,6 +521,9 @@ public:
             .entry = "",
             .resource_dir = "",
             .arguments = {},
+            .services = {},
+            .gui_backend = GuiBackend::Lvgl,
+            .role = AppRole::Launcher,
         };
     }
 
@@ -1417,9 +1420,10 @@ private:
         }
         suspended_app_id_ = INVALID_APP_ID;
         modal_resume_attempts_ = 0;
+        const AppId home_app_id = owner_.impl_->gsp_home_app_id();
         if (!owner_.impl_->gsp_stopping_ && !owner_.impl_->gsp_launching_app_ &&
-                owner_.impl_->gsp_shell_app_id_ != INVALID_APP_ID) {
-            auto started = owner_.start_app(owner_.impl_->gsp_shell_app_id_);
+                home_app_id != INVALID_APP_ID) {
+            auto started = owner_.start_app(home_app_id);
             if (!started) {
                 BROOKESIA_LOGE("Failed to restore GSP launcher after resume failures: %1%", started.error());
             }
@@ -1797,6 +1801,14 @@ std::expected<void, std::string> System::on_start()
     impl_->gsp_stopping_ = false;
     if (impl_->gsp_shell_app_id_ != INVALID_APP_ID) {
         start_gsp_sntp_if_needed(impl_->gsp_sntp_binding_);
+    }
+#endif
+    const AppId selected_launcher = impl_->launcher_app_id_;
+    if (selected_launcher != INVALID_APP_ID) {
+        return start_app(selected_launcher);
+    }
+#if defined(CONFIG_BROOKESIA_GUI_BACKEND_GSP) && CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    if (impl_->gsp_shell_app_id_ != INVALID_APP_ID) {
         return start_app(impl_->gsp_shell_app_id_);
     }
 #endif
@@ -1898,11 +1910,12 @@ std::expected<void, std::string> System::on_app_started(const AppInfo &app)
 void System::on_app_start_failed(const AppInfo &app, std::string_view)
 {
 #if defined(CONFIG_BROOKESIA_GUI_BACKEND_GSP) && CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    const AppId home_app_id = impl_->gsp_home_app_id();
     if (impl_->gsp_stopping_ || impl_->gsp_launching_app_ ||
-            impl_->gsp_shell_app_id_ == INVALID_APP_ID || app.app_id == impl_->gsp_shell_app_id_) {
+            home_app_id == INVALID_APP_ID || app.app_id == home_app_id) {
         return;
     }
-    (void)start_app(impl_->gsp_shell_app_id_);
+    (void)start_app(home_app_id);
 #else
     (void)app;
 #endif
@@ -1911,11 +1924,12 @@ void System::on_app_start_failed(const AppInfo &app, std::string_view)
 void System::on_app_stopped(const AppInfo &app)
 {
 #if defined(CONFIG_BROOKESIA_GUI_BACKEND_GSP) && CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    const AppId home_app_id = impl_->gsp_home_app_id();
     if (impl_->gsp_stopping_ || impl_->gsp_launching_app_ ||
-            impl_->gsp_shell_app_id_ == INVALID_APP_ID || app.app_id == impl_->gsp_shell_app_id_) {
+            home_app_id == INVALID_APP_ID || app.app_id == home_app_id) {
         return;
     }
-    (void)start_app(impl_->gsp_shell_app_id_);
+    (void)start_app(home_app_id);
 #else
     (void)app;
 #endif
@@ -1924,11 +1938,12 @@ void System::on_app_stopped(const AppInfo &app)
 void System::on_app_stop_failed(const AppInfo &app, std::string_view)
 {
 #if defined(CONFIG_BROOKESIA_GUI_BACKEND_GSP) && CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    const AppId home_app_id = impl_->gsp_home_app_id();
     if (impl_->gsp_stopping_ || impl_->gsp_launching_app_ ||
-            impl_->gsp_shell_app_id_ == INVALID_APP_ID || app.app_id == impl_->gsp_shell_app_id_) {
+            home_app_id == INVALID_APP_ID || app.app_id == home_app_id) {
         return;
     }
-    (void)start_app(impl_->gsp_shell_app_id_);
+    (void)start_app(home_app_id);
 #else
     (void)app;
 #endif
@@ -2050,6 +2065,16 @@ void System::on_message_dialog_idle()
 #endif
 }
 
+AppId System::fallback_launcher_app_id() const
+{
+#if defined(CONFIG_BROOKESIA_GUI_BACKEND_GSP) && CONFIG_BROOKESIA_GUI_BACKEND_GSP
+    if (impl_ != nullptr && impl_->gsp_shell_app_id_ != INVALID_APP_ID) {
+        return impl_->gsp_shell_app_id_;
+    }
+#endif
+    return INVALID_APP_ID;
+}
+
 SystemGuiAccess &System::system_gui()
 {
     return system_gui_access_;
@@ -2084,6 +2109,25 @@ std::expected<void, std::string> System::post_system_app_task_queued(std::functi
         return std::unexpected("System task scheduler is unavailable");
     }
     return impl_->post_task(SYSTEM_APP_TASK_GROUP, std::move(task), false);
+}
+
+std::expected<void, std::string> System::run_system_app_task_sync(std::function<void()> task)
+{
+    if (!impl_ || !task) {
+        return std::unexpected("System task scheduler is unavailable");
+    }
+    if (impl_->should_schedule_app_task()) {
+        return impl_->run_task_sync<std::expected<void, std::string>>(
+                   SYSTEM_APP_TASK_GROUP,
+        [task = std::move(task)]() mutable -> std::expected<void, std::string> {
+            task();
+            return {};
+        },
+        std::unexpected("Failed to run synchronous system app task")
+               );
+    }
+    task();
+    return {};
 }
 
 std::expected<uint64_t, std::string> System::post_system_app_delayed_task(

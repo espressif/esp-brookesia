@@ -64,6 +64,11 @@ core::AppManifest ShellApp::get_manifest() const
         .entry = "",
         .resource_dir = make_system_resource_dir(owner_),
         .arguments = {},
+        /* The built-in Shell is the default launcher candidate. Keeping it
+         * role=Launcher lets startup selection resolve to the shell id (instead
+         * of INVALID) and lets an explicit `launcher_app_id == shell id`
+         * restore the shell without adding a second configuration entry. */
+        .role = core::AppRole::Launcher,
     };
 }
 
@@ -104,9 +109,174 @@ core::AppGuiDescriptor ShellApp::get_gui_descriptor() const
     };
 }
 
+std::expected<void, std::string> ShellApp::start_shared_modals()
+{
+    if (context_ != nullptr || shared_modal_document_id_.has_value()) {
+        return {};
+    }
+
+    auto &gui_access = owner_.system_gui();
+    auto doc_result = gui_access.load_file(make_system_resource_dir(owner_), SUPER_SHELL_ROOT_JSON);
+    if (!doc_result) {
+        return std::unexpected("Failed to load shared modal document: " + doc_result.error());
+    }
+    const gui::DocumentId doc_id = *doc_result;
+    lib_utils::FunctionGuard unload_guard([&gui_access, doc_id]() {
+        (void)gui_access.unload(doc_id);
+    });
+
+    gui::MountTarget keyboard_target{
+        .display_id = {},
+        .layer = gui::GuiLayer::Top,
+        .mount_mode = gui::MountStackMode::Stack,
+        .z_order = BROOKESIA_SYSTEM_CORE_RUNTIME_APP_MAX_Z_ORDER + 2,
+    };
+    auto keyboard_result = gui_access.start_screen_flow(doc_id, SUPER_KEYBOARD_FLOW_ID, keyboard_target);
+    if (!keyboard_result) {
+        return std::unexpected("Failed to start shared keyboard flow: " + keyboard_result.error());
+    }
+
+    gui::MountTarget dialog_target{
+        .display_id = {},
+        .layer = gui::GuiLayer::Top,
+        .mount_mode = gui::MountStackMode::Stack,
+        .z_order = BROOKESIA_SYSTEM_CORE_RUNTIME_APP_MAX_Z_ORDER + 3,
+    };
+    auto dialog_result = gui_access.start_screen_flow(doc_id, SUPER_MESSAGE_DIALOG_FLOW_ID, dialog_target);
+    if (!dialog_result) {
+        return std::unexpected("Failed to start shared message dialog flow: " + dialog_result.error());
+    }
+
+    unload_guard.release();
+    stopping_shared_modals_ = false;
+    shared_modal_document_id_ = doc_id;
+    foreground_is_shell_ = false;
+    return {};
+}
+
+void ShellApp::stop_shared_modals()
+{
+    auto teardown = [this]() {
+        if (stopping_shared_modals_ || !shared_modal_document_id_.has_value()) {
+            return;
+        }
+        stopping_shared_modals_ = true;
+        lib_utils::FunctionGuard restore_stopping([this]() {
+            stopping_shared_modals_ = false;
+        });
+        auto canceled = owner_.cancel_all_modal_requests();
+        if (!canceled) {
+            BROOKESIA_LOGW("Failed to settle shared modal requests before unload: %1%", canceled.error());
+        }
+        unmount_keyboard();
+        unmount_message_dialog();
+        if (shared_modal_document_id_.has_value()) {
+            const auto doc_id = *shared_modal_document_id_;
+            shared_modal_document_id_.reset();
+            (void)owner_.system_gui().unload(doc_id);
+        }
+        message_dialog_needs_reset_ = false;
+    };
+    auto synced = owner_.run_system_app_task_sync(std::move(teardown));
+    if (!synced) {
+        BROOKESIA_LOGW("Failed to synchronize shared modal teardown: %1%", synced.error());
+    }
+}
+
+bool ShellApp::has_modal_gui() const
+{
+    return context_ != nullptr || shared_modal_document_id_.has_value();
+}
+
+std::expected<void, std::string> ShellApp::modal_trigger_screen_flow(
+    std::string_view screen_flow,
+    std::string_view action
+)
+{
+    if (context_ != nullptr) {
+        return context_->gui().trigger_screen_flow(screen_flow, action);
+    }
+    if (shared_modal_document_id_.has_value()) {
+        return owner_.system_gui().trigger_screen_flow(*shared_modal_document_id_, screen_flow, action);
+    }
+    return std::unexpected("Shell modal host is not running");
+}
+
+std::expected<void, std::string> ShellApp::modal_set_binding_values(
+    const std::vector<gui::BindingValueUpdate> &updates
+)
+{
+    if (context_ != nullptr) {
+        return context_->gui().set_binding_values(updates);
+    }
+    if (shared_modal_document_id_.has_value()) {
+        return owner_.system_gui().set_binding_values(*shared_modal_document_id_, updates);
+    }
+    return std::unexpected("Shell modal host is not running");
+}
+
+gui::ScopedConnection ShellApp::modal_subscribe_action(
+    std::string_view action,
+    gui::Runtime::ActionHandler handler
+)
+{
+    if (context_ != nullptr) {
+        return context_->gui().subscribe_action(action, std::move(handler));
+    }
+    if (shared_modal_document_id_.has_value()) {
+        return owner_.system_gui().subscribe_action(*shared_modal_document_id_, action, std::move(handler));
+    }
+    return {};
+}
+
+std::optional<gui::ViewFrame> ShellApp::modal_get_view_frame(std::string_view absolute_path) const
+{
+    if (context_ != nullptr) {
+        return context_->gui().get_view_frame(absolute_path);
+    }
+    if (shared_modal_document_id_.has_value()) {
+        return owner_.system_gui().get_view_frame(*shared_modal_document_id_, absolute_path);
+    }
+    return std::nullopt;
+}
+
+std::expected<gui::RuntimeAnimationStartResult, std::string> ShellApp::modal_start_view_animation_with_result(
+    std::string_view absolute_path,
+    const gui::Animation &animation,
+    gui::Runtime::AnimationCompletedHandler completed_handler
+)
+{
+    if (context_ != nullptr) {
+        return context_->gui().start_view_animation_with_result(
+                   absolute_path, animation, std::move(completed_handler)
+               );
+    }
+    if (shared_modal_document_id_.has_value()) {
+        return owner_.system_gui().start_view_animation_with_result(
+                   *shared_modal_document_id_, absolute_path, animation, std::move(completed_handler)
+               );
+    }
+    return std::unexpected("Shell modal host is not running");
+}
+
+void ShellApp::modal_stop_animation(gui::SubscriptionId subscription_id)
+{
+    if (subscription_id == 0) {
+        return;
+    }
+    if (context_ != nullptr) {
+        context_->gui().stop_animation(subscription_id);
+        return;
+    }
+    if (shared_modal_document_id_.has_value()) {
+        (void)owner_.system_gui().stop_animation(subscription_id);
+    }
+}
+
 std::expected<void, std::string> ShellApp::on_start(core::AppContext &context)
 {
     BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
+    stop_shared_modals();
     context_ = &context;
     (void)ensure_display_operation();
 

@@ -319,6 +319,44 @@ std::optional<std::string> SystemGuiAccess::get_screen_flow_state(
            );
 }
 
+std::optional<gui::ViewFrame> SystemGuiAccess::get_view_frame(
+    gui::DocumentId document_id,
+    std::string_view absolute_path
+) const
+{
+#if !BROOKESIA_SYSTEM_CORE_USE_JSON_GUI
+    (void)document_id;
+    (void)absolute_path;
+    return std::nullopt;
+#else
+    if (system_ == nullptr) {
+        return std::nullopt;
+    }
+    return system_->impl_->run_task_sync<std::optional<gui::ViewFrame>>(
+               SYSTEM_GUI_TASK_GROUP,
+    [this, document_id, absolute_path = std::string(absolute_path)]() -> std::optional<gui::ViewFrame> {
+        if (!system_->impl_->gui_runtime_)
+        {
+            return std::nullopt;
+        }
+        auto view = system_->impl_->gui_runtime_->find_view(document_id, absolute_path);
+        if (!view.valid())
+        {
+            return std::nullopt;
+        }
+        auto state = system_->impl_->gui_runtime_->get_view_state(view, gui::ViewStateKind::Frame);
+        if (!state.has_value())
+        {
+            return std::nullopt;
+        }
+        const auto *frame = std::get_if<gui::ViewFrame>(&state.value());
+        return frame != nullptr ? std::optional<gui::ViewFrame>(*frame) : std::nullopt;
+    },
+    std::nullopt
+           );
+#endif
+}
+
 std::expected<void, std::string> SystemGuiAccess::set_binding_value(
     gui::DocumentId document_id,
     std::string_view absolute_path,

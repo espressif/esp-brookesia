@@ -125,6 +125,19 @@ if(BROOKESIA_BUILD_GUI_GSP)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC CONFIG_BROOKESIA_GUI_BACKEND_GSP=1)
 endif()
 
+# `NativeAppPage` (app/page_helper) is a thin facade over the shared AOT
+# control plane: it registers the native screen through jsonui_aot::ScreenManager
+# instead of a second ScreenRegistry path. The dependency is one-way
+# (system_core -> jsonui_aot); jsonui_aot only depends on lib_utils + lvgl, so
+# there is no cycle. PC builds that do not include the AOT runtime compile the
+# helper as unavailable instead of constructing ScreenDescriptors directly.
+if(TARGET brookesia::jsonui_aot)
+    target_link_libraries(${COMPONENT_LIB} PUBLIC brookesia::jsonui_aot)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC BROOKESIA_SYSTEM_CORE_WITH_JSONUI_AOT=1)
+else()
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC BROOKESIA_SYSTEM_CORE_WITH_JSONUI_AOT=0)
+endif()
+
 target_compile_definitions(${COMPONENT_LIB}
     PRIVATE
         ${component_pc_config_compile_definitions}

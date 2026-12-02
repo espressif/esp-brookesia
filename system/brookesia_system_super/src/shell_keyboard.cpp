@@ -13,18 +13,15 @@ void ShellApp::unmount_keyboard()
 {
     keyboard_action_connections_.clear();
     stop_keyboard_animations();
-    if (context_ != nullptr && keyboard_mounted_) {
+    if (has_modal_gui() && keyboard_mounted_) {
         std::vector<gui::BindingValueUpdate> updates;
         add_binding_update(updates, SUPER_KEYBOARD_INPUT_BAR_PATH, "inputHidden", "true");
         add_binding_update(updates, SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH, "keyboardHidden", "true");
-        core::GuiBatchCommand command;
-        command.type = core::GuiBatchCommand::Type::SetBindings;
-        command.binding_updates = std::move(updates);
-        auto result = owner_.gui_execute_batch(owner_.shell_app_id_, {std::move(command)});
-        if (!result || !result->success) {
-            BROOKESIA_LOGW("Failed to reset keyboard hidden state before unmount");
+        auto result = modal_set_binding_values(updates);
+        if (!result) {
+            BROOKESIA_LOGW("Failed to reset keyboard hidden state before unmount: %1%", result.error());
         }
-        auto flow_result = context_->gui().trigger_screen_flow(SUPER_KEYBOARD_FLOW_ID, SUPER_ACTION_KEYBOARD_HIDE);
+        auto flow_result = modal_trigger_screen_flow(SUPER_KEYBOARD_FLOW_ID, SUPER_ACTION_KEYBOARD_HIDE);
         if (!flow_result) {
             BROOKESIA_LOGW("Failed to hide keyboard screen: %1%", flow_result.error());
         }
@@ -38,8 +35,8 @@ std::expected<void, std::string> ShellApp::refresh_keyboard_bindings(
     const core::KeyboardRequestOptions &options
 )
 {
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
 
     active_keyboard_password_requested_ = options.password;
@@ -69,14 +66,14 @@ std::expected<void, std::string> ShellApp::refresh_keyboard_bindings(
         "allowedModes",
         join_keyboard_modes(options.allowed_modes.empty() ? default_keyboard_modes() : options.allowed_modes)
     );
-    return context_->gui().set_binding_values(updates);
+    return modal_set_binding_values(updates);
 }
 
 
 std::expected<void, std::string> ShellApp::refresh_keyboard_password_bindings()
 {
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
 
     std::vector<gui::BindingValueUpdate> updates;
@@ -98,19 +95,19 @@ std::expected<void, std::string> ShellApp::refresh_keyboard_password_bindings()
         "passwordIcon",
         active_keyboard_password_hidden_ ? SUPER_KEYBOARD_EYE_HIDE_IMAGE_ID : SUPER_KEYBOARD_EYE_SHOW_IMAGE_ID
     );
-    return context_->gui().set_binding_values(updates);
+    return modal_set_binding_values(updates);
 }
 
 
 std::expected<void, std::string> ShellApp::start_keyboard_show_animation()
 {
-    if (context_ == nullptr || !keyboard_mounted_) {
+    if (!has_modal_gui() || !keyboard_mounted_) {
         return {};
     }
 
     stop_keyboard_animations();
-    const auto input_frame = context_->gui().get_view_frame(SUPER_KEYBOARD_INPUT_BAR_PATH);
-    const auto keyboard_frame = context_->gui().get_view_frame(SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH);
+    const auto input_frame = modal_get_view_frame(SUPER_KEYBOARD_INPUT_BAR_PATH);
+    const auto keyboard_frame = modal_get_view_frame(SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH);
     if (!input_frame || !keyboard_frame) {
         return std::unexpected("Keyboard views are not mounted");
     }
@@ -122,7 +119,7 @@ std::expected<void, std::string> ShellApp::start_keyboard_show_animation()
 
     const auto generation = keyboard_animation_generation_;
     auto barrier = std::make_shared<AnimationCompletionBarrier>([this, generation]() {
-        if (context_ == nullptr || generation != keyboard_animation_generation_) {
+        if (!has_modal_gui() || generation != keyboard_animation_generation_) {
             return;
         }
         keyboard_input_animation_id_ = 0;
@@ -131,7 +128,7 @@ std::expected<void, std::string> ShellApp::start_keyboard_show_animation()
     });
 
     barrier->add();
-    auto input_animation = context_->gui().start_view_animation_with_result(
+    auto input_animation = modal_start_view_animation_with_result(
                                SUPER_KEYBOARD_INPUT_BAR_PATH,
                                make_keyboard_animation(gui::AnimationProperty::Y, hidden_input_y, final_input_y),
     [barrier]() {
@@ -143,7 +140,7 @@ std::expected<void, std::string> ShellApp::start_keyboard_show_animation()
     }
 
     barrier->add();
-    auto keyboard_animation = context_->gui().start_view_animation_with_result(
+    auto keyboard_animation = modal_start_view_animation_with_result(
                                   SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH,
                                   make_keyboard_animation(gui::AnimationProperty::Y, hidden_keyboard_y, final_keyboard_y),
     [barrier]() {
@@ -151,17 +148,17 @@ std::expected<void, std::string> ShellApp::start_keyboard_show_animation()
     }
                               );
     if (!keyboard_animation) {
-        context_->gui().stop_animation(input_animation->subscription_id);
+        modal_stop_animation(input_animation->subscription_id);
         return std::unexpected(keyboard_animation.error());
     }
 
     std::vector<gui::BindingValueUpdate> visibility_updates;
     add_binding_update(visibility_updates, SUPER_KEYBOARD_INPUT_BAR_PATH, "inputHidden", "false");
     add_binding_update(visibility_updates, SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH, "keyboardHidden", "false");
-    auto visibility_result = context_->gui().set_binding_values(visibility_updates);
+    auto visibility_result = modal_set_binding_values(visibility_updates);
     if (!visibility_result) {
-        context_->gui().stop_animation(input_animation->subscription_id);
-        context_->gui().stop_animation(keyboard_animation->subscription_id);
+        modal_stop_animation(input_animation->subscription_id);
+        modal_stop_animation(keyboard_animation->subscription_id);
         return visibility_result;
     }
 
@@ -174,7 +171,7 @@ std::expected<void, std::string> ShellApp::start_keyboard_show_animation()
 
 void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_handler)
 {
-    if (context_ == nullptr || !keyboard_mounted_) {
+    if (!has_modal_gui() || !keyboard_mounted_) {
         if (completed_handler) {
             completed_handler();
         }
@@ -183,8 +180,8 @@ void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_han
 
     keyboard_closing_ = true;
     stop_keyboard_animations();
-    const auto input_frame = context_->gui().get_view_frame(SUPER_KEYBOARD_INPUT_BAR_PATH);
-    const auto keyboard_frame = context_->gui().get_view_frame(SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH);
+    const auto input_frame = modal_get_view_frame(SUPER_KEYBOARD_INPUT_BAR_PATH);
+    const auto keyboard_frame = modal_get_view_frame(SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH);
     if (!input_frame || !keyboard_frame) {
         unmount_keyboard();
         if (completed_handler) {
@@ -199,7 +196,7 @@ void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_han
     const auto generation = keyboard_animation_generation_;
     auto barrier = std::make_shared<AnimationCompletionBarrier>(
     [this, generation, completed_handler_ptr]() {
-        if (context_ == nullptr || generation != keyboard_animation_generation_) {
+        if (!has_modal_gui() || generation != keyboard_animation_generation_) {
             return;
         }
         keyboard_input_animation_id_ = 0;
@@ -212,7 +209,7 @@ void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_han
                    );
 
     barrier->add();
-    auto input_animation = context_->gui().start_view_animation_with_result(
+    auto input_animation = modal_start_view_animation_with_result(
                                SUPER_KEYBOARD_INPUT_BAR_PATH,
                                make_keyboard_animation(gui::AnimationProperty::Y, hidden_input_y),
     [barrier]() {
@@ -228,7 +225,7 @@ void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_han
     }
 
     barrier->add();
-    auto keyboard_animation = context_->gui().start_view_animation_with_result(
+    auto keyboard_animation = modal_start_view_animation_with_result(
                                   SUPER_KEYBOARD_INPUT_KEYBOARD_PANEL_PATH,
                                   make_keyboard_animation(gui::AnimationProperty::Y, hidden_keyboard_y),
     [barrier]() {
@@ -236,7 +233,7 @@ void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_han
     }
                               );
     if (!keyboard_animation) {
-        context_->gui().stop_animation(input_animation->subscription_id);
+        modal_stop_animation(input_animation->subscription_id);
         unmount_keyboard();
         if (*completed_handler_ptr) {
             (*completed_handler_ptr)();
@@ -253,11 +250,11 @@ void ShellApp::start_keyboard_hide_animation(std::function<void()> completed_han
 void ShellApp::stop_keyboard_animations()
 {
     ++keyboard_animation_generation_;
-    if (context_ != nullptr && keyboard_input_animation_id_ != 0) {
-        context_->gui().stop_animation(keyboard_input_animation_id_);
+    if (has_modal_gui() && keyboard_input_animation_id_ != 0) {
+        modal_stop_animation(keyboard_input_animation_id_);
     }
-    if (context_ != nullptr && keyboard_body_animation_id_ != 0) {
-        context_->gui().stop_animation(keyboard_body_animation_id_);
+    if (has_modal_gui() && keyboard_body_animation_id_ != 0) {
+        modal_stop_animation(keyboard_body_animation_id_);
     }
     keyboard_input_animation_id_ = 0;
     keyboard_body_animation_id_ = 0;
@@ -285,8 +282,11 @@ std::expected<void, std::string> ShellApp::show_keyboard(
     if (active_keyboard_request_id_.has_value()) {
         return std::unexpected("Keyboard input is already active");
     }
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (stopping_shared_modals_) {
+        return std::unexpected("Shell shared modals are stopping");
+    }
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
     auto normalized_options = normalize_keyboard_options(options);
     if (!normalized_options) {
@@ -324,6 +324,10 @@ void ShellApp::hide_keyboard(core::AppId app_id, core::KeyboardRequestId request
             active_keyboard_owner_ != app_id) {
         return;
     }
+    if (stopping_shared_modals_) {
+        unmount_keyboard();
+        return;
+    }
     start_keyboard_hide_animation({});
 }
 
@@ -349,13 +353,13 @@ void ShellApp::finish_keyboard(bool confirmed)
 
 std::expected<void, std::string> ShellApp::mount_message_dialog()
 {
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
 
     if (message_dialog_action_connections_.empty()) {
         auto subscribe_button = [this](const char *action, int32_t button_index) {
-            message_dialog_action_connections_.push_back(context_->gui().subscribe_action(
+            message_dialog_action_connections_.push_back(modal_subscribe_action(
                         action,
             [this, button_index](const gui::Event &) {
                 if (message_dialog_closing_) {
@@ -374,7 +378,7 @@ std::expected<void, std::string> ShellApp::mount_message_dialog()
         subscribe_button(SUPER_ACTION_MESSAGE_DIALOG_BUTTON2, 2);
     }
 
-    auto flow_result = context_->gui().trigger_screen_flow(
+    auto flow_result = modal_trigger_screen_flow(
                            SUPER_MESSAGE_DIALOG_FLOW_ID,
                            SUPER_ACTION_MESSAGE_DIALOG_SHOW
                        );
@@ -383,8 +387,10 @@ std::expected<void, std::string> ShellApp::mount_message_dialog()
     }
     message_dialog_mounted_ = true;
     message_dialog_closing_ = false;
-    if (auto state_result = refresh_system_ui_state_bindings(); !state_result) {
-        BROOKESIA_LOGW("Failed to refresh system UI mask after message dialog mount: %1%", state_result.error());
+    if (context_ != nullptr) {
+        if (auto state_result = refresh_system_ui_state_bindings(); !state_result) {
+            BROOKESIA_LOGW("Failed to refresh system UI mask after message dialog mount: %1%", state_result.error());
+        }
     }
     return {};
 }

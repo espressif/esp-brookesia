@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <string>
@@ -108,6 +109,13 @@ public:
     void set_prewarm(std::string_view id, bool prewarm);
     int32_t visible_count(lv_obj_t *container) const;
     lv_obj_t *object(std::string_view id);
+    /** @brief Read-only view of a registered descriptor, or nullptr when absent. */
+    const ScreenDescriptor *descriptor(std::string_view id) const;
+    /** @brief Number of screens currently registered with this manager. */
+    std::size_t size() const
+    {
+        return entries_.size();
+    }
     const jsonui_perf_t &perf() const
     {
         return perf_;

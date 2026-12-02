@@ -357,6 +357,9 @@ std::expected<void, std::string> System::init(Config config)
     });
 
     impl_->initialized_ = true;
+    lib_utils::FunctionGuard init_rollback_guard([this]() {
+        deinit();
+    });
 
     auto init_result = on_init();
     if (!init_result) {
@@ -374,7 +377,70 @@ std::expected<void, std::string> System::init(Config config)
             return install_result;
         }
     }
+    // ---- Startup launcher selection (single launcher; no runtime switch) ----
+    {
+        impl_->launcher_app_id_ = INVALID_APP_ID;
+        const AppId configured_launcher = impl_->config_.launcher_app_id;
+        const AppId fallback_launcher = fallback_launcher_app_id();
+        const auto records = impl_->snapshot_app_records();
+        auto is_launcher = [](const std::shared_ptr<System::Impl::AppRecord> &record) {
+            return record && record->info.manifest.role == AppRole::Launcher;
+        };
+        if (configured_launcher != INVALID_APP_ID) {
+            const System::Impl::AppRecord *found = nullptr;
+            for (const auto &record : records) {
+                if (record && record->info.app_id == configured_launcher) {
+                    found = record.get();
+                    break;
+                }
+            }
+            // Non-INVALID id that does not exist or is not role=Launcher: fail fast.
+            if (found == nullptr) {
+                return std::unexpected(
+                           "LauncherConfig: launcher_app_id " + std::to_string(configured_launcher) +
+                           " does not match any installed app");
+            }
+            if (found->info.manifest.role != AppRole::Launcher) {
+                return std::unexpected(
+                           "LauncherConfig: app " + std::to_string(configured_launcher) +
+                           " is not role=Launcher");
+            }
+            impl_->launcher_app_id_ = configured_launcher;
+        } else {
+            // INVALID_APP_ID: first non-fallback role=Launcher app in install order;
+            // fall back to the built-in shell launcher only when no other candidate exists.
+            std::vector<AppId> candidates;
+            bool has_fallback_launcher = false;
+            for (const auto &record : records) {
+                if (!is_launcher(record)) {
+                    continue;
+                }
+                if (fallback_launcher != INVALID_APP_ID && record->info.app_id == fallback_launcher) {
+                    has_fallback_launcher = true;
+                    continue;
+                }
+                candidates.push_back(record->info.app_id);
+            }
+            if (!candidates.empty()) {
+                // `snapshot_app_records` is ordered by app id; app ids increase with install order.
+                impl_->launcher_app_id_ = candidates.front();
+                if (candidates.size() > 1) {
+                    std::string ids;
+                    for (AppId id : candidates) {
+                        ids += (ids.empty() ? "" : ",") + std::to_string(id);
+                    }
+                    BROOKESIA_LOGW(
+                        "Multiple launcher candidates (%1%); selecting first in install order: %2%",
+                        ids, impl_->launcher_app_id_
+                    );
+                }
+            } else if (has_fallback_launcher) {
+                impl_->launcher_app_id_ = fallback_launcher;
+            }
+        }
+    }
     BROOKESIA_LOGI("System core initialized: type(%1%)", impl_->system_type_);
+    init_rollback_guard.release();
 #if defined(ESP_PLATFORM) && CONFIG_BROOKESIA_SYSTEM_CORE_ENABLE_USB_BRIDGE
     usb_binding_cleanup.release();
     usb_bridge_cleanup.release();
@@ -516,6 +582,10 @@ void System::deinit()
         impl_->manifest_id_to_app_.clear();
     }
     removed_apps.clear();
+    impl_->next_app_id_ = 1;
+    impl_->active_app_id_ = INVALID_APP_ID;
+    impl_->launcher_app_id_ = INVALID_APP_ID;
+    impl_->foreground_stack_.clear();
     impl_->image_resource_owners_.clear();
     impl_->font_resource_owners_.clear();
     impl_->system_service_binding_.release();

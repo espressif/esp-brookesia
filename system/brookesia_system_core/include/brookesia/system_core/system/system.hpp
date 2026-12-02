@@ -34,6 +34,27 @@ class GuiService;
 class TimerService;
 
 /**
+ * @brief Startup-only launcher selection.
+ *
+ * Unique configuration entry is `System::Config::launcher_app_id`; `super`
+ * adds no separate configuration. A single launcher is chosen at startup and
+ * never switched at runtime. No `allow_runtime_replace` / `home_mode` /
+ * `rollback_observation` fields exist.
+ */
+struct LauncherConfig {
+    /**
+     * @brief Launcher app id.
+     *
+     * `INVALID_APP_ID` (0): after install, pick the first `role=Launcher` app
+     * in install order; if there is no candidate, `super` provides its built-in
+     * Shell. A non-`INVALID_APP_ID` id that is missing or not `role=Launcher`
+     * makes `System::init()` fail fast; startup failure returns an error and
+     * does not roll back at runtime.
+     */
+    AppId launcher_app_id = INVALID_APP_ID;
+};
+
+/**
  * @brief Core Brookesia system runtime that owns apps, GUI access, timers, storage, and services.
  *
  * System coordinates native and runtime applications, mounts their GUI resources, dispatches app
@@ -130,6 +151,17 @@ public:
         gui::LivePreviewOptions gui_live_preview_options = {};
         /** Poll interval used by startup live preview in milliseconds. */
         int32_t gui_live_preview_poll_interval_ms = 100;
+        /**
+         * @brief Startup launcher selection (see `LauncherConfig`).
+         *
+         * Unique launcher-configuration entry; appended at the end to keep
+         * existing designated initializers valid. `INVALID_APP_ID` (0): pick
+         * the first `role=Launcher` app in install order after install, else
+         * `super` provides its built-in Shell. A non-`INVALID_APP_ID` id that
+         * is missing or not `role=Launcher` makes `init()` return an error.
+         * Chosen once at startup; never switched at runtime.
+         */
+        AppId launcher_app_id = INVALID_APP_ID;
     };
 
     /**
@@ -241,6 +273,8 @@ public:
     );
 
     std::vector<AppInfo> list_apps() const;
+    /** @brief Launcher app id chosen once at startup; `INVALID_APP_ID` if none (super provides built-in Shell). */
+    AppId launcher_app_id() const;
     /** Return a platform support error for an installed app, or empty when supported. */
     std::optional<std::string> app_support_error(AppId app_id) const;
     std::optional<AppInfo> get_app(AppId app_id) const;
@@ -523,6 +557,7 @@ protected:
     );
     virtual void on_hide_message_dialog(AppId app_id, MessageDialogRequestId request_id);
     virtual void on_message_dialog_idle();
+    virtual AppId fallback_launcher_app_id() const;
 
     SystemGuiAccess &system_gui();
     ScreenRegistry &screen_registry();
@@ -537,6 +572,8 @@ protected:
     std::expected<void, std::string> resume_gsp_session_after_modal(AppId app_id);
     std::expected<void, std::string> post_system_app_task(std::function<void()> task);
     std::expected<void, std::string> post_system_app_task_queued(std::function<void()> task);
+    std::expected<void, std::string> run_system_app_task_sync(std::function<void()> task);
+    std::expected<void, std::string> cancel_all_modal_requests();
     std::expected<uint64_t, std::string> post_system_app_delayed_task(
         int32_t delay_ms,
         std::function<void()> task
@@ -567,6 +604,7 @@ private:
     friend class TimerService;
     friend class SystemGuiAccess;
     friend class GspSystemShellApp;
+    friend class LauncherProvider;
 
     std::expected<void, std::string> gui_with_native_view(
         AppId app_id,

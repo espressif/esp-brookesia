@@ -403,8 +403,8 @@ std::expected<void, std::string> ShellApp::refresh_app_modal_for_loading()
 
 std::expected<void, std::string> ShellApp::mount_keyboard()
 {
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
     if (keyboard_mounted_) {
         return {};
@@ -412,7 +412,7 @@ std::expected<void, std::string> ShellApp::mount_keyboard()
 
     if (keyboard_action_connections_.empty()) {
         auto subscribe_keyboard_action = [this](const char *action, bool confirmed) {
-            keyboard_action_connections_.push_back(context_->gui().subscribe_action(
+            keyboard_action_connections_.push_back(modal_subscribe_action(
                     action,
             [this, confirmed](const gui::Event &) {
                 if (keyboard_closing_ || !keyboard_accepting_actions_) {
@@ -422,7 +422,7 @@ std::expected<void, std::string> ShellApp::mount_keyboard()
             }
                                                    ));
         };
-        keyboard_action_connections_.push_back(context_->gui().subscribe_action(
+        keyboard_action_connections_.push_back(modal_subscribe_action(
                 SUPER_ACTION_KEYBOARD_TEXT_CHANGED,
         [this](const gui::Event & event) {
             if (keyboard_closing_) {
@@ -434,7 +434,7 @@ std::expected<void, std::string> ShellApp::mount_keyboard()
             }
         }
                                                ));
-        keyboard_action_connections_.push_back(context_->gui().subscribe_action(
+        keyboard_action_connections_.push_back(modal_subscribe_action(
                 SUPER_ACTION_KEYBOARD_TOGGLE_PASSWORD,
         [this](const gui::Event &) {
             if (keyboard_closing_ || !active_keyboard_request_id_.has_value() ||
@@ -455,7 +455,7 @@ std::expected<void, std::string> ShellApp::mount_keyboard()
         subscribe_keyboard_action(SUPER_ACTION_KEYBOARD_CANCEL_BACKDROP, false);
     }
 
-    auto flow_result = context_->gui().trigger_screen_flow(SUPER_KEYBOARD_FLOW_ID, SUPER_ACTION_KEYBOARD_SHOW);
+    auto flow_result = modal_trigger_screen_flow(SUPER_KEYBOARD_FLOW_ID, SUPER_ACTION_KEYBOARD_SHOW);
     if (!flow_result) {
         return std::unexpected(flow_result.error());
     }
