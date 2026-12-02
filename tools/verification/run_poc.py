@@ -340,7 +340,7 @@ def _ui_steps(args: argparse.Namespace, out: Path, *, include_idf: bool = True) 
 
 def _idf_step(args: argparse.Namespace, export: Path) -> dict:
     """Build-only IDF leg through the export's own build.sh (never flash)."""
-    idf_path = getattr(args, "idf_path", None) or os.environ.get("IDF_PATH")
+    idf_path = getattr(args, "idf_path", None)
     if not idf_path:
         return _step(
             "idf-build",
@@ -592,7 +592,7 @@ def _template_idf_step(args: argparse.Namespace, out: Path) -> dict:
     library = Path(args.repo) / "tools/jsonui_library"
     if not (library / "check_idf_build.py").is_file():
         return _step("template-idf-build", reason="T4 check_idf_build.py is not integrated")
-    idf_path = getattr(args, "idf_path", None) or os.environ.get("IDF_PATH")
+    idf_path = getattr(args, "idf_path", None)
     if not idf_path:
         return _step(
             "template-idf-build",
