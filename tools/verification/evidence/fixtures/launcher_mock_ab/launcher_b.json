@@ -1,0 +1,82 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "launcher_b",
+      "style": {
+        "bgColor": "#1f2937"
+      },
+      "children": [
+        {
+          "type": "container",
+          "id": "launcher_b_grid",
+          "layout": {
+            "type": "grid",
+            "mainAlign": "center",
+            "crossAlign": "center",
+            "gap": "10dp"
+          },
+          "placement": {
+            "mode": "relative",
+            "align": "center",
+            "width": "300dp",
+            "height": "wrap"
+          },
+          "style": {
+            "bgColor": "#0f172a",
+            "radius": "10dp",
+            "padding": "14dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "launcher_b_title",
+              "labelProps": {
+                "text": "Launcher B"
+              },
+              "style": {
+                "textColor": "#e2e8f0",
+                "fontSize": "18sp"
+              }
+            },
+            {
+              "type": "button",
+              "id": "launcher_b_open",
+              "style": {
+                "bgColor": "#0e7490",
+                "radius": "8dp"
+              },
+              "placement": {
+                "width": "160dp",
+                "height": "40dp"
+              },
+              "events": [
+                {
+                  "type": "clicked",
+                  "action": "open_app"
+                }
+              ],
+              "children": [
+                {
+                  "type": "label",
+                  "id": "launcher_b_open_label",
+                  "labelProps": {
+                    "text": "Launch"
+                  },
+                  "style": {
+                    "textColor": "#ffffff"
+                  },
+                  "placement": {
+                    "mode": "relative",
+                    "align": "center"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

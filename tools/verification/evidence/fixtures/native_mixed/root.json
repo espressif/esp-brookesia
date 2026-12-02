@@ -1,0 +1,122 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "mixed_runtime",
+      "style": {
+        "bgColor": "#0f172a"
+      },
+      "children": [
+        {
+          "type": "container",
+          "id": "mixed_runtime_panel",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "mainAlign": "center",
+            "crossAlign": "center",
+            "gap": "10dp"
+          },
+          "placement": {
+            "mode": "relative",
+            "align": "center",
+            "width": "280dp",
+            "height": "wrap"
+          },
+          "style": {
+            "bgColor": "#1e293b",
+            "radius": "16dp",
+            "padding": "16dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "mixed_runtime_title",
+              "labelProps": {
+                "text": "Runtime Page"
+              },
+              "style": {
+                "textColor": "#ffffff",
+                "fontSize": "20sp"
+              }
+            },
+            {
+              "type": "label",
+              "id": "mixed_runtime_sub",
+              "labelProps": {
+                "text": "same ScreenManager as the AOT and native pages"
+              },
+              "style": {
+                "textColor": "#94a3b8",
+                "fontSize": "12sp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "viewScreen",
+      "id": "mixed_aot",
+      "aot": {
+        "prewarm": true,
+        "stage": {
+          "budget_us": 2000,
+          "interval_ms": 16
+        }
+      },
+      "style": {
+        "bgColor": "#111827"
+      },
+      "children": [
+        {
+          "type": "container",
+          "id": "mixed_aot_panel",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "mainAlign": "center",
+            "crossAlign": "center",
+            "gap": "10dp"
+          },
+          "placement": {
+            "mode": "relative",
+            "align": "center",
+            "width": "280dp",
+            "height": "wrap"
+          },
+          "style": {
+            "bgColor": "#1f2937",
+            "radius": "16dp",
+            "padding": "16dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "mixed_aot_title",
+              "labelProps": {
+                "text": "AOT Page"
+              },
+              "style": {
+                "textColor": "#ffffff",
+                "fontSize": "20sp"
+              }
+            },
+            {
+              "type": "label",
+              "id": "mixed_aot_sub",
+              "labelProps": {
+                "text": "staged create, no JSON runtime on this page"
+              },
+              "style": {
+                "textColor": "#94a3b8",
+                "fontSize": "12sp"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
