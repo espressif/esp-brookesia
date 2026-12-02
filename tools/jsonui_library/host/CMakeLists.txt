@@ -94,6 +94,11 @@ if(EXISTS "${BROOKESIA_DISPATCH_GENERATED_DIR}/file_list_gen.cmake")
     )
     target_include_directories(jsonui_component_subset_dispatch PRIVATE ${BROOKESIA_DISPATCH_GENERATED_DIR})
     target_link_libraries(jsonui_component_subset_dispatch PRIVATE brookesia::jsonui_aot lvgl)
-    target_link_options(jsonui_component_subset_dispatch PRIVATE -Wl,--wrap=lv_subject_add_observer_obj)
+    target_link_options(jsonui_component_subset_dispatch PRIVATE
+        -Wl,--wrap=lv_subject_add_observer_with_target
+        -Wl,--wrap=lv_array_push_back
+        -Wl,--wrap=lv_malloc_core
+        -Wl,--wrap=lv_free_core
+    )
     target_compile_features(jsonui_component_subset_dispatch PRIVATE cxx_std_23)
 endif()

@@ -41,7 +41,7 @@
     {
       "id": "component.climate_tile",
       "path": "tools/jsonui_library/components/climate_tile/root.json",
-      "sha256": "3a37ff4c2b10ad7e1dc7e485ff1e194cadf35884fbe36700bbcc3a29bf595709"
+      "sha256": "6ac1b36bea5b2cc6c87d38a02b6ea7584a1d4d27fe52e763f9e34442ee6386b7"
     },
     {
       "id": "flow.main",
@@ -61,22 +61,22 @@
     {
       "id": "golden.tree_ir",
       "path": "tools/jsonui_library/golden/tree_control_center_ir.json",
-      "sha256": "103ab08e821a5bf340a178fe40ce53bbfec3b8484aac7e1f72392965b9eb1de4"
+      "sha256": "ddf3121a0458daec382d8a457733ee25687fc32c37752dea677d5dbb727c9450"
     },
     {
       "id": "golden.tree_rendered",
       "path": "tools/jsonui_library/golden/tree_control_center_rendered.json",
-      "sha256": "66dc7b2ffd401379c2017859053da34d28a5f513be89e031e3bb0e90c2dffe24"
+      "sha256": "0d44df9dde93b3755e7ad796059289ca2249d99b1a6fb105f268b71d019e839a"
     },
     {
       "id": "golden.pixel_rgb565",
       "path": "tools/jsonui_library/golden/pixel_control_center.raw",
-      "sha256": "db2f97b8733850b797a5440facea4376bcc09fc9b9cd4078f0cc120ff43d70c1"
+      "sha256": "fe2f9e9eb5923ffb9871d4a34c918c38194217ada10df0218f771e92d6f30c2d"
     },
     {
       "id": "gate.tree_pixel",
       "path": "tools/jsonui_library/check_golden.py",
-      "sha256": "c5131a8309f28210d0e4e0ae60fe4cc782198b68d9cf6cfbf661ce2e00605f7f"
+      "sha256": "4eb791292ff9287ed112ecd06c2f6ff38fc259989ff67631590ad6168579a7e0"
     },
     {
       "id": "gate.lifecycle",
@@ -91,27 +91,27 @@
     {
       "id": "gate.contract",
       "path": "tools/jsonui_library/check_contract.py",
-      "sha256": "795d4d68a7565d8225a0b95bd19285f730ea17424753aad18fcdfe53e42bb844"
+      "sha256": "522222ba3e3c4a37a6481d9cb5dc6c6b6a20329edf688c615f89e9eea944aedf"
     },
     {
       "id": "gate.it_acceptance",
       "path": "tools/jsonui_library/acceptance/run_it_acceptance.py",
-      "sha256": "57ed355b5abddc35c08aac0f5eb08bc5a0e5a2bd67a0d3b0e98226689fa3c5e0"
+      "sha256": "7d55cb49f169a4abf567146fda48f865e12fa91b05c029218ad36fabddc9ea8e"
     },
     {
       "id": "gate.runtime_dispatch",
       "path": "tools/jsonui_library/host/dispatch_test.cpp",
-      "sha256": "062216fde7a774272da443e20f7dee7e0001eb0e93d430a511c0e5e542f86ed2"
+      "sha256": "a59dbf8bd8e349e5ba4e18a86b035616c244b486320abf386d49f76564237d94"
     },
     {
       "id": "gate.runtime_dispatch_cmake",
       "path": "tools/jsonui_library/host/CMakeLists.txt",
-      "sha256": "21bb50733a48c13312ebce8a525fa6ae487d36c61080b359b80792c2c4e164ab"
+      "sha256": "aa6512bffd5932564aa52b6ab8c1a9d2f188254d553e47345db0363b5240036e"
     },
     {
       "id": "tests.component_library",
       "path": "tools/jsonui_codegen/tests/test_component_library.py",
-      "sha256": "c863cf07c2b2f2a9e53d86b393381967c9f2adb8e50f6864586389d2d1cbb005"
+      "sha256": "9893c1b0217b61e128e92f9ecccd6e54ff03a705616e9de7d0f91e0686b51951"
     }
   ],
   "structure": {

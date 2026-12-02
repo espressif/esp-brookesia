@@ -34,22 +34,79 @@
 namespace {
 
 bool g_fail_next_observer_add = false;
+int g_fail_array_push_countdown = 0;
+bool g_spy_next_observer = false;
+lv_observer_cb_t g_spy_real_cb = nullptr;
+int g_spy_observer_calls = 0;
+int g_live_lv_allocs = 0;
+
+void spy_observer_trampoline(lv_observer_t *observer, lv_subject_t *subject)
+{
+    ++g_spy_observer_calls;
+    if (g_spy_real_cb != nullptr) {
+        g_spy_real_cb(observer, subject);
+    }
+}
+
+void noop_event_cb(lv_event_t *event)
+{
+    (void)event;
+}
 
 } // namespace
 
 extern "C" {
 
-    lv_observer_t *__real_lv_subject_add_observer_obj(lv_subject_t *subject, lv_observer_cb_t cb,
-            lv_obj_t *obj, void *user_data);
+    lv_observer_t *__real_lv_subject_add_observer_with_target(lv_subject_t *subject, lv_observer_cb_t cb,
+            void *target, void *user_data);
 
-    lv_observer_t *__wrap_lv_subject_add_observer_obj(lv_subject_t *subject, lv_observer_cb_t cb,
-            lv_obj_t *obj, void *user_data)
+    lv_observer_t *__wrap_lv_subject_add_observer_with_target(lv_subject_t *subject, lv_observer_cb_t cb,
+            void *target, void *user_data)
     {
         if (g_fail_next_observer_add) {
             g_fail_next_observer_add = false;
             return nullptr;
         }
-        return __real_lv_subject_add_observer_obj(subject, cb, obj, user_data);
+        if (g_spy_next_observer) {
+            g_spy_next_observer = false;
+            g_spy_real_cb = cb;
+            cb = spy_observer_trampoline;
+        }
+        return __real_lv_subject_add_observer_with_target(subject, cb, target, user_data);
+    }
+
+    lv_result_t __real_lv_array_push_back(lv_array_t *array, const void *element);
+
+    lv_result_t __wrap_lv_array_push_back(lv_array_t *array, const void *element)
+    {
+        if (g_fail_array_push_countdown > 0) {
+            --g_fail_array_push_countdown;
+            if (g_fail_array_push_countdown == 0) {
+                return LV_RESULT_INVALID;
+            }
+        }
+        return __real_lv_array_push_back(array, element);
+    }
+
+    void *__real_lv_malloc_core(size_t size);
+
+    void *__wrap_lv_malloc_core(size_t size)
+    {
+        void *ptr = __real_lv_malloc_core(size);
+        if (ptr != nullptr) {
+            ++g_live_lv_allocs;
+        }
+        return ptr;
+    }
+
+    void __real_lv_free_core(void *p);
+
+    void __wrap_lv_free_core(void *p)
+    {
+        if (p != nullptr) {
+            --g_live_lv_allocs;
+        }
+        __real_lv_free_core(p);
     }
 
 } // extern "C"
@@ -264,16 +321,117 @@ int main()
 
     lv_obj_t *step_slider = lv_slider_create(lv_screen_active());
     lv_slider_set_range(step_slider, 0, 100);
+    const uint32_t slider_events_base = lv_obj_get_event_count(step_slider);
     g_fail_next_observer_add = true;
     check(!jsonui_bind_step(step_slider, "test.step_observer_fail"),
           "jsonui_bind_step returns false when observer allocation fails");
-    check(jsonui_bind_step(step_slider, "test.step_observer_ok"),
-          "jsonui_bind_step succeeds once observer allocation recovers");
+    check(lv_obj_get_event_count(step_slider) == slider_events_base,
+          "observer allocation failure rolls back newly attached range-snap callbacks");
+
+    /* Fail range_snap_delete_handler insertion (2nd lv_array_push_back) while
+     * lv_event_add() still returns a non-NULL descriptor. */
+    g_fail_array_push_countdown = 2;
+    check(!jsonui_bind_step(step_slider, "test.step_snap_delete_fail"),
+          "jsonui_bind_step returns false when range-snap delete callback push fails");
+    check(lv_obj_get_event_count(step_slider) == slider_events_base,
+          "range-snap delete callback failure rolls back range-snap value callback");
+
+    /* Fail observer's LV_EVENT_DELETE insertion (3rd lv_array_push_back:
+     * 1=range_snap_handler, 2=range_snap_delete_handler, 3=unsubscribe_on_delete_cb).
+     * LVGL 9.5 still returns non-NULL observer; AOT must detect the missing delete
+     * hook, unsubscribe the observer, roll back range-snap, and leave no dangling
+     * subscriber when the widget is deleted and the subject is later written. */
+    g_spy_observer_calls = 0;
+    g_spy_next_observer = true;
+    g_fail_array_push_countdown = 3;
+    check(!jsonui_bind_step(step_slider, "test.step_obs_delete_fail"),
+          "jsonui_bind_step returns false when observer delete callback push fails");
+    check(lv_obj_get_event_count(step_slider) == slider_events_base,
+          "observer delete callback failure rolls back all step/range-snap callbacks");
+    const int step_calls_after_failed_bind = g_spy_observer_calls;
+
+    /* Also verify page creation aborts cleanly when an observer delete callback
+     * cannot be appended to the widget's event array. */
+    lv_obj_t *value_slider = lv_slider_create(lv_screen_active());
+    lv_slider_set_range(value_slider, 0, 100);
+    const uint32_t value_events_base = lv_obj_get_event_count(value_slider);
+    g_spy_observer_calls = 0;
+    g_spy_next_observer = true;
+    g_fail_array_push_countdown = 1;
+    check(!jsonui_bind_value(value_slider, "test.value_obs_delete_fail"),
+          "jsonui_bind_value returns false when observer delete callback push fails");
+    check(lv_obj_get_event_count(value_slider) == value_events_base,
+          "failed jsonui_bind_value leaves widget event count unchanged");
+    const int value_calls_after_failed_bind = g_spy_observer_calls;
+    lv_obj_delete(value_slider);
+    check(jsonui_subject_set_int("test.value_obs_delete_fail", 42),
+          "writing subject after deleting failed value-bound slider succeeds");
+    check(g_spy_observer_calls == value_calls_after_failed_bind,
+          "no dangling value observer fires after widget deletion");
+
+    /* Delete step_slider and write the step subject; spy must not fire again. */
+    g_spy_observer_calls = step_calls_after_failed_bind;
+    lv_obj_delete(step_slider);
+    check(jsonui_subject_set_int("test.step_obs_delete_fail", 25),
+          "writing step subject after deleting failed step-bound slider succeeds");
+    check(g_spy_observer_calls == step_calls_after_failed_bind,
+          "no dangling step observer fires after widget deletion");
+    check(lv_obj_get_child_count(lv_screen_active()) == 0,
+          "deleting failed sliders leaves no child on active screen");
+
+    /* Recovery check: normal binding succeeds and cleans up cleanly. */
+    lv_obj_t *ok_slider = lv_slider_create(lv_screen_active());
+    lv_slider_set_range(ok_slider, 0, 100);
+    const uint32_t ok_events_base = lv_obj_get_event_count(ok_slider);
+    check(jsonui_bind_step(ok_slider, "test.step_observer_ok"),
+          "jsonui_bind_step succeeds once observer and event allocation recover");
+    check(lv_obj_get_event_count(ok_slider) == ok_events_base + 3,
+          "successful jsonui_bind_step installs range-snap value/delete and observer delete callbacks");
     check(jsonui_subject_set_int("test.step_observer_ok", 10),
           "step subject write succeeds after observer allocation recovers");
-    lv_obj_delete(step_slider);
+    lv_obj_delete(ok_slider);
     check(lv_obj_get_child_count(lv_screen_active()) == 0,
           "deleting step-bound slider leaves no child on active screen");
+
+    /* Repeated event-array push failure on a slider with an existing event list
+     * must return exact live-allocation parity (no leaked lv_event_dsc_t or
+     * observer/node allocations). */
+    check(jsonui_subject_set_int("test.mem_leak_value", 15),
+          "pre-register value subject for leak-parity check");
+    check(jsonui_subject_set_int("test.mem_leak_step", 5),
+          "pre-register step subject for leak-parity check");
+    lv_obj_t *leak_slider = lv_slider_create(lv_screen_active());
+    lv_slider_set_range(leak_slider, 0, 100);
+    lv_obj_add_event_cb(leak_slider, noop_event_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+    const uint32_t leak_events_base = lv_obj_get_event_count(leak_slider);
+    const int allocs_before_failures = g_live_lv_allocs;
+    bool repeated_fail_ok = true;
+    for (int iter = 0; iter < 3; ++iter) {
+        g_fail_array_push_countdown = 1;
+        if (jsonui_bind_value(leak_slider, "test.mem_leak_value")) {
+            repeated_fail_ok = false;
+        }
+        g_fail_array_push_countdown = 3;
+        if (jsonui_bind_step(leak_slider, "test.mem_leak_step")) {
+            repeated_fail_ok = false;
+        }
+    }
+    check(repeated_fail_ok,
+          "repeated observer delete-callback push failures all return false");
+    check(lv_obj_get_event_count(leak_slider) == leak_events_base,
+          "repeated observer push failures keep existing event list intact");
+    check(g_live_lv_allocs == allocs_before_failures,
+          "repeated observer delete-callback push failures leak zero LVGL allocations");
+
+    /* Verify recovery and jsonui_subject_reset() while bound widget is still alive. */
+    check(jsonui_bind_value(leak_slider, "test.mem_leak_value"),
+          "jsonui_bind_value recovers cleanly after repeated push failures");
+    jsonui_subject_reset();
+    lv_obj_delete(leak_slider);
+    check(lv_obj_get_child_count(lv_screen_active()) == 0,
+          "deleting widget after jsonui_subject_reset leaves no child on active screen");
+    check(component_subset_init(nullptr),
+          "component_subset_init succeeds again after subject reset");
 
     jsonui_set_action_handler(record_action, nullptr);
 
