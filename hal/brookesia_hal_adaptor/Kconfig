@@ -1,4 +1,17 @@
 menu "ESP-Brookesia: Hal Adaptor Configurations"
+
+    config BROOKESIA_HAL_ADAPTOR_NO_EXCEPTIONS
+        bool "Build without C++ exceptions (RTTI stays enabled)"
+        default n
+        help
+            Compile this component with -fno-exceptions on ESP-IDF to reduce
+            firmware size. RTTI is intentionally kept: consumers in other
+            components dynamic-cast to HAL interface and implementation types
+            and need the typeinfo emitted by this component's translation units;
+            never add -fno-rtti here. The component's APIs are
+            std::expected/error_code based; when enabled, allocation failures
+            abort instead of throwing. Disabled by default to keep the standard
+            ESP-IDF exception model for this component.
     menuconfig BROOKESIA_HAL_ADAPTOR_ENABLE_DEBUG_LOG
         bool "Enable debug or lower level logs"
         default n

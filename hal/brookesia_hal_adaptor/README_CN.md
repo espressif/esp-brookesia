@@ -67,6 +67,8 @@ kernels: []
 
 ESP-DL 3.3.13 会拒绝未知算子、超出其支持范围的 `kernel_abi`，以及多个需求文件间不一致的 ABI 值；未知 kernel 则会告警并被过滤。兼容性检查的运行方法见[依赖回归](test_apps/host/README_CN.md#依赖回归)。
 
+受管依赖默认仍固定为 `espressif/esp-dl` `3.3.13`，因为 `esp-dl >= 3.3.16` 将算子裁剪改为默认关闭的 opt-in 开关（`CONFIG_ESPDL_COMPILE_STRIP=n`）。`CMakeLists.txt` 中的 `cmake/strip.cmake`（`esp_dl_strip_add` + `tools/esp_sr_2_5_3_strip_req.yml`）分支仅覆盖通过本地组件（`components/esp-dl` 或 `override_path`）替换提供 `esp-dl >= 3.3.16` 的工程；此类工程需在 `sdkconfig` 中启用 `CONFIG_ESPDL_COMPILE_STRIP=y`，并通过 `esp_dl_strip_add()` 登记其他额外 `.espdl` 模型需求。
+
 ## ADC 兼容补丁
 
 SDK 不再定义 `SOC_ADC_CHANNEL_NUM` 时，已启用 ADC 的集成使用等价 ADC LL 通道数。Board Manager 和 codec 补丁保留既有 ADC 边界校验；必要补丁不匹配会中止配置。请参阅[补丁列表](https://docs.espressif.com/projects/esp-brookesia/zh_CN/latest/hal/adaptor.html#hal-adaptor-dependency-patches)与[来源记录](SOURCE.md)。

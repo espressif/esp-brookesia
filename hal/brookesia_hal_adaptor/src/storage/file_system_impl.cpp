@@ -5,7 +5,10 @@
  */
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
+#include <cerrno>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <vector>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -18,6 +21,7 @@
 #include "private/utils.hpp"
 #include "brookesia/lib_utils/thread_config.hpp"
 #include "brookesia/lib_utils/function_guard.hpp"
+#include "brookesia/lib_utils/path.hpp"
 #include "private/board_custom_device_bridges.h"
 #include "file_system_impl.hpp"
 #if BROOKESIA_HAL_ADAPTOR_STORAGE_FILE_SYSTEM_ENABLE_SPIFFS || \
@@ -64,46 +68,72 @@ bool estimate_used_bytes_from_tree(std::string_view root_path, uint64_t &used_by
         return false;
     }
 
-    const std::filesystem::path root{std::string(root_path)};
-    std::error_code error_code;
-    if (!std::filesystem::is_directory(root, error_code) || error_code) {
-        return false;
-    }
-
-    std::filesystem::recursive_directory_iterator iterator(
-        root,
-        std::filesystem::directory_options::skip_permission_denied,
-        error_code
-    );
-    if (error_code) {
-        BROOKESIA_LOGD("Failed to open storage capacity fallback path(%1%): %2%", root_path, error_code.message());
+    // POSIX recursive walk (replaces std::filesystem::recursive_directory_iterator;
+    // VFS backends have no symlinks, so stat-based traversal is equivalent).
+    using Path = esp_brookesia::lib_utils::Path;
+    const Path root{std::string(root_path)};
+    struct stat root_stat {};
+    if (::stat(root.c_str(), &root_stat) != 0 || !S_ISDIR(root_stat.st_mode)) {
         return false;
     }
 
     uint64_t total_file_size = 0;
-    const std::filesystem::recursive_directory_iterator end;
-    while (iterator != end) {
-        const auto is_regular = iterator->is_regular_file(error_code);
-        if (error_code) {
-            BROOKESIA_LOGD("Failed to inspect storage capacity fallback entry: %1%", error_code.message());
+    std::vector<Path> pending{root};
+    while (!pending.empty()) {
+        const Path dir = pending.back();
+        pending.pop_back();
+        DIR *handle = ::opendir(dir.c_str());
+        if (handle == nullptr) {
+            const int open_error = errno;
+            if ((open_error == EACCES) || (open_error == EPERM)) {
+                continue; // skip_permission_denied equivalent
+            }
+            BROOKESIA_LOGD("Failed to open storage capacity fallback directory: %1%",
+                           std::string(std::strerror(open_error)));
             return false;
         }
-        if (is_regular) {
-            const auto file_size = iterator->file_size(error_code);
-            if (error_code) {
-                BROOKESIA_LOGD("Failed to read storage capacity fallback file size: %1%", error_code.message());
-                return false;
+        bool failed = false;
+        int read_error = 0;
+        struct dirent *entry = nullptr;
+        while (true) {
+            errno = 0;
+            entry = ::readdir(handle);
+            if (entry == nullptr) {
+                read_error = errno;
+                break;
             }
-            if (std::numeric_limits<uint64_t>::max() - total_file_size < file_size) {
-                total_file_size = std::numeric_limits<uint64_t>::max();
-            } else {
-                total_file_size += file_size;
+            const std::string_view name(entry->d_name);
+            if (name == "." || name == "..") {
+                continue;
+            }
+            const Path child = dir / Path(name);
+            struct stat st {};
+            if (::stat(child.c_str(), &st) != 0) {
+                BROOKESIA_LOGD("Failed to inspect storage capacity fallback entry: %1%",
+                               std::string(std::strerror(errno)));
+                failed = true;
+                break;
+            }
+            // Note: ESP VFS provides stat() only (no lstat) and its backends
+            // have no symlinks, so stat-based traversal cannot cycle here.
+            if (S_ISREG(st.st_mode)) {
+                const uint64_t file_size = (st.st_size > 0) ? static_cast<uint64_t>(st.st_size) : 0;
+                if (std::numeric_limits<uint64_t>::max() - total_file_size < file_size) {
+                    total_file_size = std::numeric_limits<uint64_t>::max();
+                } else {
+                    total_file_size += file_size;
+                }
+            } else if (S_ISDIR(st.st_mode)) {
+                pending.push_back(child);
             }
         }
-
-        iterator.increment(error_code);
-        if (error_code) {
-            BROOKESIA_LOGD("Failed to advance storage capacity fallback iterator: %1%", error_code.message());
+        ::closedir(handle);
+        if (failed) {
+            return false;
+        }
+        if (read_error != 0) {
+            BROOKESIA_LOGD("Failed to advance storage capacity fallback iterator: %1%",
+                           std::string(std::strerror(read_error)));
             return false;
         }
     }

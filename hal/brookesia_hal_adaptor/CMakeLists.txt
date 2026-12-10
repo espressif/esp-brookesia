@@ -328,6 +328,33 @@ idf_component_register(
     EMBED_TXTFILES ${COMPONENT_EMBED_TXTFILES}
 )
 
+# ESP-IDF profile: compile without C++ exceptions (hal adaptor error paths
+# are ESP_ERR/expected based; BROOKESIA_CHECK_EXCEPTION_* macros degrade to
+# plain execution via lib_utils check.hpp). RTTI stays enabled on purpose:
+# consumers in other components dynamic-cast to HAL interface/implementation
+# types and need the typeinfo emitted by these TUs, so never add -fno-rtti
+# here. The following TUs keep exceptions because their error handling
+# relies on catching boost failures:
+#  - audio/processor_impl.cpp (boost::thread lifecycle start/stop)
+#  - bluetooth/ble/backend.cpp (GATT database build)
+#  - expansion/* and system/ota_updater_impl.cpp (boost/system failure paths)
+# The retained-exception TUs below must keep -fexceptions even when the
+# gate above is off: with the IDF-global exception model off they would
+# otherwise inherit -fno-exceptions and fail to compile. Per-file options
+# are appended after target options, so this is redundant-but-harmless
+# when exceptions are already on.
+set_source_files_properties(
+    ${COMPONENT_DIR}/src/audio/processor_impl.cpp
+    ${COMPONENT_DIR}/src/bluetooth/ble/backend.cpp
+    ${COMPONENT_DIR}/src/expansion/runtime.cpp
+    ${COMPONENT_DIR}/src/expansion/device.cpp
+    ${COMPONENT_DIR}/src/system/ota_updater_impl.cpp
+    PROPERTIES COMPILE_OPTIONS "-fexceptions")
+
+if(CONFIG_BROOKESIA_HAL_ADAPTOR_NO_EXCEPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -fno-exceptions)
+endif()
+
 if(BROOKESIA_HAL_ADAPTOR_NEEDS_AV_PROCESSOR)
     # Backport the official SR 2.5.5 requirements for the identical models in
     # 2.5.3. Register after SR configuration and before ESP-DL's deferred
@@ -341,8 +368,20 @@ if(BROOKESIA_HAL_ADAPTOR_NEEDS_AV_PROCESSOR)
                 foreach(_dl_name esp-dl espressif__esp-dl)
                     if(_dl_name IN_LIST _sr_build_components)
                         idf_component_get_property(_dl_dir ${_dl_name} COMPONENT_DIR)
-                        include(${_dl_dir}/cmake/compile_register.cmake)
-                        esp_dl_compile_add_yml(${COMPONENT_DIR}/tools/esp_sr_2_5_3_compile_req.yml)
+                        # Managed dependencies stay pinned to esp-dl 3.3.13
+                        # (which uses compile_register.cmake / esp_dl_compile_add_yml
+                        # and enables pruning automatically on registration).
+                        # Projects overriding esp-dl locally (components/ or
+                        # override_path) to >= 3.3.16 use strip.cmake
+                        # (esp_dl_strip_add) and opt into pruning via
+                        # CONFIG_ESPDL_COMPILE_STRIP=y.
+                        if(EXISTS ${_dl_dir}/cmake/compile_register.cmake)
+                            include(${_dl_dir}/cmake/compile_register.cmake)
+                            esp_dl_compile_add_yml(${COMPONENT_DIR}/tools/esp_sr_2_5_3_compile_req.yml)
+                        elseif(EXISTS ${_dl_dir}/cmake/strip.cmake)
+                            include(${_dl_dir}/cmake/strip.cmake)
+                            esp_dl_strip_add(${COMPONENT_DIR}/tools/esp_sr_2_5_3_strip_req.yml)
+                        endif()
                     endif()
                 endforeach()
             endif()

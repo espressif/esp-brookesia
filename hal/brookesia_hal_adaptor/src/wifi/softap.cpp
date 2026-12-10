@@ -604,21 +604,28 @@ bool SoftAp::init_provision_http_server()
         auto softap = static_cast<SoftAp *>(req->user_ctx);
         BROOKESIA_CHECK_NULL_RETURN(softap, ESP_ERR_INVALID_ARG, "Invalid SoftAp pointer");
 
-        /* Read body */
-        std::vector<char> buffer(256);
-        auto buf = buffer.data();
-
-        int recv_len = httpd_req_recv(req, buf, buffer.size() - 1);
-        if (recv_len <= 0)
-        {
-            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body");
-        }
-        buf[recv_len] = '\0';
-
-        /* Parse JSON using boost::json */
+#if defined(__cpp_exceptions) && __cpp_exceptions
         try
         {
-            auto json = boost::json::parse(std::string_view(buf, recv_len));
+#endif
+            /* Read body */
+            std::vector<char> buffer(256);
+            auto buf = buffer.data();
+
+            int recv_len = httpd_req_recv(req, buf, buffer.size() - 1);
+            if (recv_len <= 0) {
+                return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body");
+            }
+            buf[recv_len] = '\0';
+
+            /* Parse JSON using boost::json non-throwing error_code overload */
+            boost::system::error_code ec;
+            auto json = boost::json::parse(std::string_view(buf, recv_len), ec);
+            if (ec || !json.is_object()) {
+                BROOKESIA_LOGE("Provision: JSON parse error: %1%",
+                               ec ? ec.message().c_str() : "top-level value is not an object");
+                return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "JSON parse error");
+            }
             auto &obj = json.as_object();
 
             if (!obj.contains("ssid") || !obj.at("ssid").is_string()) {
@@ -642,12 +649,13 @@ bool SoftAp::init_provision_http_server()
             httpd_resp_set_type(req, "application/json");
             httpd_resp_sendstr(req, "{\"success\":true}");
             return ESP_OK;
-
+#if defined(__cpp_exceptions) && __cpp_exceptions
         } catch (const std::exception &e)
         {
-            BROOKESIA_LOGE("Provision: JSON parse error: %1%", e.what());
-            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "JSON parse error");
+            BROOKESIA_LOGE("Provision: Connect handler exception: %1%", e.what());
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Internal error");
         }
+#endif
     };
     httpd_uri_t connect_post = {
         .uri = "/api/wifi/connect",

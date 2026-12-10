@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Operator requirements for esp-sr 2.5.3 when building against esp-dl >= 3.3.16
+# (registered via cmake/strip.cmake -> esp_dl_strip_add()).
+# Keep in sync with esp_sr_2_5_3_compile_req.yml (used by esp-dl <= 3.3.15).
+spec_version: "0.1"
+target: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6, esp32p4, esp32s31
+
+modules:
+  - Add
+  - AveragePool
+  - Conv
+  - GRU
+  - LUT
+  - LpNormalization
+  - Mul
+  - RMSNormalization
+  - RequantizeLinear
+  - Split
+  - StreamingCache

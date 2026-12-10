@@ -210,8 +210,8 @@ bool AudioDevice::init_processor()
         return true;
     }
 
-    auto player_iface = std::dynamic_pointer_cast<audio::CodecPlayerIface>(interfaces_[CODEC_PLAYER_IMPL_NAME]);
-    auto recorder_iface = std::dynamic_pointer_cast<audio::CodecRecorderIface>(interfaces_[CODEC_RECORDER_IMPL_NAME]);
+    auto player_iface = cast_interface<audio::CodecPlayerIface>(interfaces_[CODEC_PLAYER_IMPL_NAME]);
+    auto recorder_iface = cast_interface<audio::CodecRecorderIface>(interfaces_[CODEC_RECORDER_IMPL_NAME]);
     BROOKESIA_CHECK_NULL_RETURN(player_iface, false, "Codec player is not initialized");
     BROOKESIA_CHECK_NULL_RETURN(recorder_iface, false, "Codec recorder is not initialized");
 

@@ -1,5 +1,14 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(build): add opt-in `BROOKESIA_HAL_ADAPTOR_NO_EXCEPTIONS` (disabled by default on ESP-IDF; keeps RTTI); `audio/processor_impl`, `bluetooth/ble/backend`, `expansion/*`, and `system/ota_updater_impl` keep exceptions via per-file flags because their boost failure paths rely on catching, and `codec_recorder_impl` parses general gain via non-throwing `strtof`.
+- feat(build): support `cmake/strip.cmake` (`esp_dl_strip_add`) for SR 2.5.3 operator requirements when projects locally override `esp-dl` to `>= 3.3.16` (with `CONFIG_ESPDL_COMPILE_STRIP=y`); managed dependencies remain pinned to `esp-dl` `3.3.13` (`compile_register.cmake`).
+- refactor(storage): capacity estimation uses POSIX recursive traversal instead of `std::filesystem::recursive_directory_iterator`; OTA staged-file size uses `stat`.
+
+
 ## v0.8.6 - 2026-11-10
 
 ### Breaking Changes:

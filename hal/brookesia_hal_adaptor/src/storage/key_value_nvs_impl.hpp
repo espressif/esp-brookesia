@@ -12,6 +12,8 @@ namespace esp_brookesia::hal {
 
 class StorageKeyValueNvsImpl: public storage::KeyValueIface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(StorageKeyValueNvsImpl, storage::KeyValueIface)
+
     StorageKeyValueNvsImpl();
     ~StorageKeyValueNvsImpl() override;
 
