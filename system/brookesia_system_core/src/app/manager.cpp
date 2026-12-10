@@ -7,7 +7,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -65,7 +64,7 @@ int64_t elapsed_ms_since(SteadyTimePoint started_at, SteadyTimePoint ended_at = 
 
 namespace {
 
-std::filesystem::path normalize_filesystem_path(const std::filesystem::path &path)
+Path normalize_filesystem_path(const Path &path)
 {
     return path.lexically_normal();
 }
@@ -631,12 +630,12 @@ std::expected<void, std::string> System::uninstall_app(AppId app_id)
         return std::unexpected("The system shell cannot be uninstalled");
     }
 #endif
-    std::filesystem::path runtime_app_path;
+    Path runtime_app_path;
     if (record.info.manifest.kind == AppKind::Runtime) {
         if (record.info.manifest.app_path.empty()) {
             return std::unexpected("Runtime app manifest app_path is empty");
         }
-        runtime_app_path = normalize_filesystem_path(std::filesystem::path(record.info.manifest.app_path));
+        runtime_app_path = normalize_filesystem_path(Path(record.info.manifest.app_path));
         if (!impl_->is_managed_app_directory(runtime_app_path)) {
             return std::unexpected(
                        "Refuse to remove runtime app directory outside managed app roots: " +

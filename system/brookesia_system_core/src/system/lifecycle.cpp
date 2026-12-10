@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <array>
-#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,7 +14,9 @@
 #   define BROOKESIA_LOG_DISABLE_DEBUG_TRACE 1
 #endif
 #include "brookesia/lib_utils/function_guard.hpp"
+#include "private/path.hpp"
 #include "private/utils.hpp"
+#include "private/filesystem.hpp"
 #include "private/system/impl.hpp"
 
 #if defined(ESP_PLATFORM) && CONFIG_BROOKESIA_SYSTEM_CORE_ENABLE_USB_BRIDGE
@@ -212,32 +213,9 @@ std::expected<void, std::string> System::init(Config config)
     ) -> std::expected<void, std::string> {
         if (command == service::Usb::HostCommand::PutFile)
         {
-            std::error_code error_code;
-            const std::filesystem::path destination_path(destination);
-            std::filesystem::create_directories(destination_path.parent_path(), error_code);
-            if (error_code) {
-                return std::unexpected("Failed to create upload destination directory: " + error_code.message());
-            }
-            if (!artifact.overwrite) {
-                const bool copied = std::filesystem::copy_file(
-                                        artifact.temporary_path,
-                                        destination_path,
-                                        std::filesystem::copy_options::none,
-                                        error_code
-                                    );
-                if (!copied) {
-                    if (error_code == std::errc::file_exists) {
-                        return std::unexpected("Upload destination already exists");
-                    }
-                    return std::unexpected("Failed to commit uploaded file: " + error_code.message());
-                }
-                return {};
-            }
-            std::filesystem::rename(artifact.temporary_path, destination_path, error_code);
-            if (error_code) {
-                return std::unexpected("Failed to commit uploaded file: " + error_code.message());
-            }
-            return {};
+            const Path destination_path(destination);
+            const Path temporary_path(artifact.temporary_path);
+            return commit_uploaded_file_vfs(temporary_path, destination_path, artifact.overwrite);
         }
         if (command == service::Usb::HostCommand::InstallBpk)
         {

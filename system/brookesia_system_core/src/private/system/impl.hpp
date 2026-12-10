@@ -7,10 +7,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <expected>
-#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -32,7 +33,6 @@
 #   include "brookesia/gui_gsp/app_host.hpp"
 #endif
 #include "boost/json.hpp"
-#include "boost/thread/future.hpp"
 #if defined(__EMSCRIPTEN__)
 #include "brookesia/gui_interface/wasm/gui_task_queue.hpp"
 #endif
@@ -41,6 +41,7 @@
 #include "brookesia/system_core/service/system.hpp"
 #include "brookesia/system_core/service/timer.hpp"
 #include "brookesia/system_core/system/system.hpp"
+#include "private/path.hpp"
 #include "private/runtime/host_bridge.hpp"
 #if !BROOKESIA_SYSTEM_CORE_USE_JSON_GUI
 #   include "private/system/json_gui_unavailable.hpp"
@@ -70,6 +71,99 @@ extern thread_local lib_utils::TaskSchedulerGroup current_system_task_group;
 // See task.cpp for the rationale. True only while a native view callback runs on the GUI task
 // group; stop_app/request_close_app consult it to fail fast instead of deadlocking.
 extern thread_local bool in_native_view_callback;
+
+namespace detail {
+
+template <typename Result, typename Fn>
+Result run_scheduler_task_sync(
+    lib_utils::TaskScheduler &scheduler,
+    const lib_utils::TaskSchedulerGroup &group,
+    Fn &&fn,
+    Result post_error_result
+)
+{
+    struct SyncState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool started = false;
+        bool finished = false;
+        bool abandoned = false;
+        std::optional<Result> result;
+#if defined(__cpp_exceptions) && __cpp_exceptions
+        std::exception_ptr exception;
+#endif
+    };
+
+    auto state = std::make_shared<SyncState>();
+    /* Wait through TaskScheduler::wait() so TaskScheduler::stop() and task
+     * cancellation wake the waiter before join_all() rather than blocking
+     * indefinitely on an uninterruptible std::future::get(). When built with
+     * -fno-exceptions (opt-in on ESP-IDF via
+     * BROOKESIA_SYSTEM_CORE_NO_EXCEPTIONS), the try/catch is compiled out and
+     * exceptions escaping fn() terminate; builds with exceptions rethrow them
+     * on the calling thread as before. */
+    auto task = [state, fn = std::forward<Fn>(fn)]() mutable {
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (state->abandoned)
+            {
+                return;
+            }
+            state->started = true;
+        }
+#if defined(__cpp_exceptions) && __cpp_exceptions
+        try
+        {
+            auto value = fn();
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->result.emplace(std::move(value));
+            state->finished = true;
+        } catch (...)
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->exception = std::current_exception();
+            state->finished = true;
+        }
+#else
+        auto value = fn();
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->result.emplace(std::move(value));
+            state->finished = true;
+        }
+#endif
+        state->cv.notify_one();
+    };
+    lib_utils::TaskScheduler::TaskId task_id = 0;
+    if (!scheduler.post(std::move(task), &task_id, group)) {
+        return std::move(post_error_result);
+    }
+    (void)scheduler.wait(task_id, -1);
+
+    std::unique_lock<std::mutex> lock(state->mutex);
+    if (!state->finished) {
+        if (!state->started) {
+            state->abandoned = true;
+            return std::move(post_error_result);
+        }
+        // Task is already executing on another worker; wait until fn()
+        // finishes so any stack references captured by fn stay valid.
+        state->cv.wait(lock, [&state]() {
+            return state->finished;
+        });
+    }
+#if defined(__cpp_exceptions) && __cpp_exceptions
+    if (state->exception) {
+        std::rethrow_exception(state->exception);
+    }
+#endif
+    if (state->result.has_value()) {
+        return std::move(*state->result);
+    }
+    return std::move(post_error_result);
+}
+
+} // namespace detail
 
 class System::Impl {
 public:
@@ -199,24 +293,9 @@ public:
         return std::move(post_error_result);
 #endif
 
-        auto result_promise = std::make_shared<boost::promise<Result>>();
-        auto result_future = result_promise->get_future();
-        auto task = [result_promise, fn = std::forward<Fn>(fn)]() mutable {
-            try
-            {
-                result_promise->set_value(fn());
-            } catch (...)
-            {
-                try {
-                    result_promise->set_exception(boost::current_exception());
-                } catch (const std::exception &) {
-                }
-            }
-        };
-        if (!task_scheduler_->post(std::move(task), nullptr, group)) {
-            return std::move(post_error_result);
-        }
-        return result_future.get();
+        return detail::run_scheduler_task_sync<Result>(
+                   *task_scheduler_, group, std::forward<Fn>(fn), std::move(post_error_result)
+               );
     }
 
     std::expected<void, std::string> post_gui_task(
@@ -323,11 +402,11 @@ public:
     void set_gui_language_snapshot(std::string_view language);
     std::expected<void, std::string> ensure_standard_storage_dirs();
     std::expected<AppStoragePaths, std::string> ensure_app_storage_paths(std::string_view manifest_id);
-    std::expected<std::filesystem::path, std::string> get_default_install_apps_root() const;
-    std::vector<std::filesystem::path> get_app_scan_roots() const;
-    bool is_managed_app_directory(const std::filesystem::path &path) const;
+    std::expected<Path, std::string> get_default_install_apps_root() const;
+    std::vector<Path> get_app_scan_roots() const;
+    bool is_managed_app_directory(const Path &path) const;
     std::string get_system_storage_dir() const;
-    std::expected<std::filesystem::path, std::string> resolve_storage_location_path(
+    std::expected<Path, std::string> resolve_storage_location_path(
         AppId app_id,
         const StorageFileLocation &location,
         bool ensure_base

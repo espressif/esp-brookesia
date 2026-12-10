@@ -5,7 +5,6 @@
  */
 #include <cctype>
 #include <chrono>
-#include <filesystem>
 #include <optional>
 #include <set>
 #include <string>
@@ -70,7 +69,7 @@ std::expected<void, std::string> check_runtime_app_service_requirements(
 }
 
 std::expected<void, std::string> remove_path_tree_if_exists(
-    const std::filesystem::path &path,
+    const Path &path,
     std::string_view label
 )
 {
@@ -92,8 +91,8 @@ std::expected<void, std::string> remove_path_tree_if_exists(
 }
 
 std::expected<void, std::string> merge_directory_contents(
-    const std::filesystem::path &source,
-    const std::filesystem::path &destination,
+    const Path &source,
+    const Path &destination,
     bool overwrite_existing
 )
 {
@@ -125,8 +124,8 @@ std::expected<void, std::string> merge_directory_contents(
 }
 
 std::expected<void, std::string> replace_directory_contents(
-    const std::filesystem::path &source,
-    const std::filesystem::path &destination,
+    const Path &source,
+    const Path &destination,
     std::string_view label
 )
 {
@@ -148,8 +147,8 @@ std::expected<void, std::string> replace_directory_contents(
 }
 
 std::expected<void, std::string> preserve_runtime_app_private_data(
-    const std::filesystem::path &old_app_dir,
-    const std::filesystem::path &staged_app_dir
+    const Path &old_app_dir,
+    const Path &staged_app_dir
 )
 {
     auto preserve_cache = replace_directory_contents(
@@ -171,10 +170,10 @@ std::expected<void, std::string> preserve_runtime_app_private_data(
     return merge_directory_contents(old_app_dir / "files", staged_app_dir / "files", false);
 }
 
-std::expected<std::filesystem::path, std::string> get_default_install_app_root(const StorageLayout &layout)
+std::expected<Path, std::string> get_default_install_app_root(const StorageLayout &layout)
 {
     auto make_app_root = [](const StorageVolume & volume) {
-        return (std::filesystem::path(volume.root_path) / "apps").lexically_normal();
+        return (Path(volume.root_path) / "apps").lexically_normal();
     };
 
     auto find_external = [&layout](std::string_view volume_id) -> const StorageVolume * {
@@ -1192,10 +1191,10 @@ std::expected<AppId, std::string> System::install_runtime_app_package(
         return std::unexpected(service_requirement_result.error());
     }
 
-    std::filesystem::path app_root;
-    std::filesystem::path old_app_dir;
+    Path app_root;
+    Path old_app_dir;
     if (installed) {
-        old_app_dir = std::filesystem::path(installed->manifest.app_path).lexically_normal();
+        old_app_dir = Path(installed->manifest.app_path).lexically_normal();
         if (old_app_dir.empty()) {
             return std::unexpected("Installed runtime app path is empty: " + package_manifest->id);
         }

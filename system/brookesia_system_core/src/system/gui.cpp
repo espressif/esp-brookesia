@@ -2292,7 +2292,14 @@ std::expected<void, std::string> System::gui_with_native_view(
         {
             return std::unexpected("view not found");
         }
+        /* When built with -fno-exceptions (opt-in on ESP-IDF via
+         * BROOKESIA_SYSTEM_CORE_NO_EXCEPTIONS), the try/catch is compiled out
+         * and exceptions escaping the user callback terminate instead of being
+         * converted to an error return. Builds with exceptions keep the
+         * graceful conversion. */
+#if defined(__cpp_exceptions) && __cpp_exceptions
         try
+#endif
         {
             // Mark only the user callback so stop_app/request_close_app fail fast instead of
             // deadlocking against the app callback mutex held by the outer action. Restore the
@@ -2304,6 +2311,7 @@ std::expected<void, std::string> System::gui_with_native_view(
                 in_native_view_callback = was_in_native_view_callback;
             });
             return impl_->gui_runtime_->with_native_object(view, native_fn);
+#if defined(__cpp_exceptions) && __cpp_exceptions
         } catch (const std::exception &exception)
         {
             return std::unexpected(std::string("native view callback failed: ") + exception.what());
@@ -2311,6 +2319,9 @@ std::expected<void, std::string> System::gui_with_native_view(
         {
             return std::unexpected("native view callback failed");
         }
+#else
+        }
+#endif
     },
     std::unexpected("GUI task group unavailable")
            );

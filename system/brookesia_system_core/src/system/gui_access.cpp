@@ -7,7 +7,6 @@
 #if !BROOKESIA_SYSTEM_CORE_SYSTEM_ENABLE_DEBUG_LOG
 #   define BROOKESIA_LOG_DISABLE_DEBUG_TRACE 1
 #endif
-#include <filesystem>
 #include <mutex>
 
 #if BROOKESIA_SYSTEM_CORE_USE_JSON_GUI
@@ -24,11 +23,11 @@ std::string join_resource_path(std::string_view resource_dir, std::string_view p
     if (path.empty()) {
         return {};
     }
-    std::filesystem::path source(path);
+    Path source(path);
     if (source.is_absolute() || resource_dir.empty()) {
         return source.string();
     }
-    return (std::filesystem::path(resource_dir) / source).string();
+    return (Path(resource_dir) / source).string();
 }
 
 std::expected<void, std::string> make_unavailable_error()

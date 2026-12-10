@@ -102,12 +102,12 @@ std::expected<StoragePreferenceKvNames, std::string> get_storage_preference_kv_n
     return *cached_names;
 }
 
-std::filesystem::path normalize_path(const std::filesystem::path &path)
+Path normalize_path(const Path &path)
 {
     return path.lexically_normal();
 }
 
-bool path_has_prefix(const std::filesystem::path &path, const std::filesystem::path &prefix)
+bool path_has_prefix(const Path &path, const Path &prefix)
 {
     const auto path_string = normalize_path(path).generic_string();
     const auto prefix_string = normalize_path(prefix).generic_string();
@@ -147,10 +147,10 @@ std::string make_volume_id(const hal::storage::FileSystemIface::Info &info, Stor
 std::string root_path_for_info(const hal::storage::FileSystemIface::Info &info)
 {
     if (!info.root_path.empty()) {
-        return std::filesystem::path(info.root_path).lexically_normal().generic_string();
+        return Path(info.root_path).lexically_normal().generic_string();
     }
     if (info.mount_point != nullptr) {
-        return std::filesystem::path(info.mount_point).lexically_normal().generic_string();
+        return Path(info.mount_point).lexically_normal().generic_string();
     }
     return {};
 }
@@ -269,7 +269,7 @@ std::optional<hal::storage::FileSystemIface::Info> storage_info_from_json(const 
     };
 }
 
-std::expected<void, std::string> create_dir(const std::filesystem::path &path)
+std::expected<void, std::string> create_dir(const Path &path)
 {
     if (path.empty()) {
         return {};
@@ -288,7 +288,7 @@ std::expected<void, std::string> ensure_volume_dirs(const StorageVolume &volume,
     if (!volume.available) {
         return {};
     }
-    const std::filesystem::path root(volume.root_path);
+    const Path root(volume.root_path);
     for (const auto *dir : {
                 DIR_APPS, DIR_MUSIC, DIR_DOWNLOAD, DIR_MOVIES, DIR_PICTURES, DIR_DOCUMENTS
             }) {
@@ -308,7 +308,10 @@ std::expected<void, std::string> ensure_volume_dirs(const StorageVolume &volume,
 
 bool is_safe_relative_path(std::string_view path)
 {
-    std::filesystem::path fs_path{std::string(path)};
+    if ((path.find('\\') != std::string_view::npos) || (path.find('\0') != std::string_view::npos)) {
+        return false;
+    }
+    Path fs_path{std::string(path)};
     if (fs_path.is_absolute()) {
         return false;
     }
@@ -320,20 +323,20 @@ bool is_safe_relative_path(std::string_view path)
     return true;
 }
 
-std::filesystem::path append_relative_path(
-    const std::filesystem::path &base,
+Path append_relative_path(
+    const Path &base,
     std::string_view relative_path
 )
 {
     if (relative_path.empty()) {
         return base;
     }
-    return (base / std::filesystem::path(std::string(relative_path))).lexically_normal();
+    return (base / Path(std::string(relative_path))).lexically_normal();
 }
 
 AppStorageDirs make_app_dirs(const StorageVolume &volume, std::string_view manifest_id)
 {
-    const auto root = (std::filesystem::path(volume.root_path) / DIR_APPS / std::string(manifest_id)).lexically_normal();
+    const auto root = (Path(volume.root_path) / DIR_APPS / std::string(manifest_id)).lexically_normal();
     return AppStorageDirs{
         .volume_id = volume.id,
         .partition = volume.partition,
@@ -347,7 +350,7 @@ AppStorageDirs make_app_dirs(const StorageVolume &volume, std::string_view manif
 
 PublicStorageDirs make_public_dirs(const StorageVolume &volume)
 {
-    const auto root = std::filesystem::path(volume.root_path).lexically_normal();
+    const auto root = Path(volume.root_path).lexically_normal();
     return PublicStorageDirs{
         .volume_id = volume.id,
         .partition = volume.partition,
@@ -379,12 +382,12 @@ std::optional<StorageVolume> find_app_install_volume(const StorageLayout &layout
         return std::nullopt;
     }
 
-    const auto app_path = normalize_path(std::filesystem::path(manifest.app_path));
+    const auto app_path = normalize_path(Path(manifest.app_path));
     auto matches_volume = [&](const StorageVolume & volume) {
         if (!volume.available || volume.root_path.empty()) {
             return false;
         }
-        const auto app_root = (std::filesystem::path(volume.root_path) / DIR_APPS / manifest.id).lexically_normal();
+        const auto app_root = (Path(volume.root_path) / DIR_APPS / manifest.id).lexically_normal();
         return path_has_prefix(app_path, app_root);
     };
 
@@ -399,13 +402,13 @@ std::optional<StorageVolume> find_app_install_volume(const StorageLayout &layout
     return std::nullopt;
 }
 
-std::filesystem::path base_path_for_kind(
+Path base_path_for_kind(
     const StorageVolume &volume,
     StoragePathKind kind,
     std::string_view manifest_id
 )
 {
-    const auto root = std::filesystem::path(volume.root_path).lexically_normal();
+    const auto root = Path(volume.root_path).lexically_normal();
     switch (kind) {
     case StoragePathKind::AppCache:
         return root / DIR_APPS / std::string(manifest_id) / DIR_CACHE;
@@ -453,7 +456,7 @@ StorageFileInfo storage_file_info_from_service(const service::helper::Storage::F
     };
 }
 
-std::expected<StorageFileInfo, std::string> make_file_info(const std::filesystem::path &path)
+std::expected<StorageFileInfo, std::string> make_file_info(const Path &path)
 {
     auto result = service::helper::Storage::fs_stat(path.generic_string());
     if (!result) {
@@ -730,10 +733,10 @@ std::expected<AppStoragePaths, std::string> System::Impl::ensure_app_storage_pat
     return paths;
 }
 
-std::expected<std::filesystem::path, std::string> System::Impl::get_default_install_apps_root() const
+std::expected<Path, std::string> System::Impl::get_default_install_apps_root() const
 {
     const auto make_apps_root = [](const StorageVolume & volume) {
-        return std::filesystem::path(volume.root_path) / DIR_APPS;
+        return Path(volume.root_path) / DIR_APPS;
     };
 
     auto find_external_by_id = [this](std::string_view id) -> const StorageVolume * {
@@ -768,18 +771,18 @@ std::expected<std::filesystem::path, std::string> System::Impl::get_default_inst
     return std::unexpected("No storage volume is available for runtime app installation");
 }
 
-std::vector<std::filesystem::path> System::Impl::get_app_scan_roots() const
+std::vector<Path> System::Impl::get_app_scan_roots() const
 {
-    std::vector<std::filesystem::path> roots;
+    std::vector<Path> roots;
     if (storage_layout_.internal.available) {
-        roots.push_back(std::filesystem::path(storage_layout_.internal.root_path) / DIR_APPS);
+        roots.push_back(Path(storage_layout_.internal.root_path) / DIR_APPS);
     }
 
     auto append_external = [&roots](const StorageVolume & volume) {
         if (!volume.available) {
             return;
         }
-        const auto path = (std::filesystem::path(volume.root_path) / DIR_APPS).lexically_normal();
+        const auto path = (Path(volume.root_path) / DIR_APPS).lexically_normal();
         const auto path_string = path.generic_string();
         const auto duplicate = std::find_if(roots.begin(), roots.end(), [&path_string](const auto & existing) {
             return existing.lexically_normal().generic_string() == path_string;
@@ -803,7 +806,7 @@ std::vector<std::filesystem::path> System::Impl::get_app_scan_roots() const
     return roots;
 }
 
-bool System::Impl::is_managed_app_directory(const std::filesystem::path &path) const
+bool System::Impl::is_managed_app_directory(const Path &path) const
 {
     for (const auto &root : get_app_scan_roots()) {
         if (path_has_prefix(path, root) && normalize_path(path) != normalize_path(root)) {
@@ -818,7 +821,7 @@ std::string System::Impl::get_system_storage_dir() const
     if (!storage_layout_.internal.available) {
         return {};
     }
-    return (std::filesystem::path(storage_layout_.internal.root_path) / DIR_SYSTEM).lexically_normal().generic_string();
+    return (Path(storage_layout_.internal.root_path) / DIR_SYSTEM).lexically_normal().generic_string();
 }
 
 StorageLayout System::get_storage_layout() const
@@ -886,7 +889,7 @@ std::expected<void, std::string> System::set_default_install_storage(
     return {};
 }
 
-std::expected<std::filesystem::path, std::string> System::Impl::resolve_storage_location_path(
+std::expected<Path, std::string> System::Impl::resolve_storage_location_path(
     AppId app_id,
     const StorageFileLocation &location,
     bool ensure_base

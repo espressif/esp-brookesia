@@ -30,7 +30,7 @@ bool is_unsupported_system_error(std::string_view error)
     return error.starts_with(UNSUPPORTED_SYSTEM_ERROR_PREFIX);
 }
 
-bool rename_path(const std::filesystem::path &from, const std::filesystem::path &to)
+bool rename_path(const Path &from, const Path &to)
 {
     auto renamed = service::helper::Storage::fs_rename(from.generic_string(), to.generic_string(), STORAGE_FS_TIMEOUT_MS);
     if (!renamed) {
@@ -39,7 +39,7 @@ bool rename_path(const std::filesystem::path &from, const std::filesystem::path 
     return renamed.has_value();
 }
 
-std::optional<std::string> read_install_target(const std::filesystem::path &staging_dir)
+std::optional<std::string> read_install_target(const Path &staging_dir)
 {
     const auto path = staging_dir / APP_INSTALL_TARGET_FILE;
     auto info = service::helper::Storage::fs_stat(path.generic_string(), STORAGE_FS_TIMEOUT_MS);
@@ -54,7 +54,7 @@ std::optional<std::string> read_install_target(const std::filesystem::path &stag
     return std::move(*target);
 }
 
-bool is_install_transaction_target(const std::filesystem::path &install_dir, const std::filesystem::path &staging_dir)
+bool is_install_transaction_target(const Path &install_dir, const Path &staging_dir)
 {
     const auto path = install_dir / APP_INSTALL_TRANSACTION_FILE;
     auto info = service::helper::Storage::fs_stat(path.generic_string(), STORAGE_FS_TIMEOUT_MS);
@@ -67,7 +67,7 @@ bool is_install_transaction_target(const std::filesystem::path &install_dir, con
 
 // Returns true when the staging directory no longer holds anything needed to recover an app.
 bool restore_previous_version(
-    const std::filesystem::path &app_root, const std::filesystem::path &staging_dir, std::string_view system_type
+    const Path &app_root, const Path &staging_dir, std::string_view system_type
 )
 {
     const auto previous_dir = staging_dir / APP_PREVIOUS_VERSION_DIR;
@@ -103,7 +103,7 @@ bool restore_previous_version(
 
 // A committed update may drop its backup only while the committed copy is in place.
 bool committed_target_present(
-    const std::filesystem::path &app_root, const std::filesystem::path &staging_dir, std::string_view system_type
+    const Path &app_root, const Path &staging_dir, std::string_view system_type
 )
 {
     const auto previous_dir = staging_dir / APP_PREVIOUS_VERSION_DIR;
@@ -121,7 +121,7 @@ bool committed_target_present(
     return true;
 }
 
-void recover_interrupted_installs(const std::filesystem::path &app_root, std::string_view system_type)
+void recover_interrupted_installs(const Path &app_root, std::string_view system_type)
 {
     const auto installing_root = app_root / APP_INSTALL_STAGING_DIR;
     auto entries = service::helper::Storage::fs_list(installing_root.generic_string(), STORAGE_FS_TIMEOUT_MS);
@@ -168,7 +168,7 @@ std::expected<void, std::string> System::Impl::install_unpacked_apps()
             return {};
         }
 
-        const std::filesystem::path app_path(root);
+        const Path app_path(root);
         auto root_info = service::helper::Storage::fs_stat(app_path.generic_string(), STORAGE_FS_TIMEOUT_MS);
         if (!root_info || !root_info->exists)
         {
@@ -189,7 +189,7 @@ std::expected<void, std::string> System::Impl::install_unpacked_apps()
 
         recover_interrupted_installs(app_path, system_type_);
 
-        std::vector<std::filesystem::path> package_dirs;
+        std::vector<Path> package_dirs;
         auto entries = service::helper::Storage::fs_list(app_path.generic_string(), STORAGE_FS_TIMEOUT_MS);
         if (!entries)
         {

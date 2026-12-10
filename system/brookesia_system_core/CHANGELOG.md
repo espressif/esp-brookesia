@@ -1,5 +1,12 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(build): add opt-in `BROOKESIA_SYSTEM_CORE_NO_EXCEPTIONS` (disabled by default on ESP-IDF; keeps RTTI for downstream `System`/`IApp`/`IAppProvider` subclasses); synchronous GUI/APP task dispatch now waits via `TaskScheduler::wait()` (avoiding `boost::promise` exceptions while still unblocking cleanly on `TaskScheduler::stop()`), and package digest verification validates `sha256` entries without throwing.
+- refactor(fs): replace `std::filesystem::path` with `lib_utils::Path` (via `private/path.hpp` shim) and harden VFS upload commit overwrite fallback with backup/staging rollback so destination files are preserved on failure.
+
 ## v0.8.10 - 2026-12-03
 
 ### Enhancements:
@@ -24,7 +31,6 @@
 - feat(deps): require `brookesia_lib_utils` `>=0.8.5,<0.9`, the release that publishes `ScreenRegistry`.
 
 Registry v0.8.8 does not contain this API. Consumers that call `screen_registry()` must depend on `>=0.8.9,<0.9`.
-
 
 ## v0.8.8 - 2026-11-19
 
