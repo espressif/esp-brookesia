@@ -429,7 +429,7 @@ export function createStudioAgentHub(hubOpts = {}) {
       ? Math.max(0, Number(hubOpts.wsHeartbeatIntervalMs) || 0)
       : 25000;
 
-  const MUTATING_RPC_METHODS = new Set(['apply_ops', 'undo_redo', 'simulate_bindings']);
+  const MUTATING_RPC_METHODS = new Set(['apply_ops', 'undo_redo', 'simulate_bindings', 'interact']);
   const isSideEffectingRpcCall = (method, params) => {
     if (MUTATING_RPC_METHODS.has(method)) return true;
     if (

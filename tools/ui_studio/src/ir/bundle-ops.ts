@@ -3834,8 +3834,27 @@ export function replaceImageAssetInBundle(
   const nextBinary: Record<string, Uint8Array | string> = { ...bundle.binaryAssets };
   let found = false;
 
+  const usedByOtherImages = new Set<string>();
+  for (const asset of listAuthoredBundleAssets(bundle)) {
+    if (
+      asset &&
+      typeof asset === 'object' &&
+      (asset as { type?: string }).type === 'imageSet' &&
+      Array.isArray((asset as JsonUiImageSetAsset).images)
+    ) {
+      for (const item of (asset as JsonUiImageSetAsset).images) {
+        if (item.id === imageId) continue;
+        const clean = String(item.src || '').replace(/^\.\//, '');
+        if (clean) usedByOtherImages.add(clean.toLowerCase());
+      }
+    }
+  }
+
   const safeBase = replacement.fileName.replace(/^.*[\\/]/, '').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const finalFileName = safeBase.toLowerCase().endsWith('.png') ? safeBase : `${imageId}.png`;
+  const desiredFileName = safeBase.toLowerCase().endsWith('.png') ? safeBase : `${imageId}.png`;
+  const hasCollision = (name: string) =>
+    usedByOtherImages.has(name.toLowerCase()) ||
+    Object.prototype.hasOwnProperty.call(nextBinary, `images/${name}`);
 
   for (const [filePath, raw] of Object.entries(nextFiles)) {
     if (
@@ -3849,7 +3868,28 @@ export function replaceImageAssetInBundle(
       if (idx >= 0) {
         const prev = imgSet.images[idx];
         const prevCleanSrc = String(prev.src || '').replace(/^\.\//, '');
-        if (prevCleanSrc && prevCleanSrc !== finalFileName) {
+        let finalFileName = desiredFileName;
+        if (
+          usedByOtherImages.has(finalFileName.toLowerCase()) ||
+          (finalFileName !== prevCleanSrc && hasCollision(finalFileName))
+        ) {
+          if (prevCleanSrc && !usedByOtherImages.has(prevCleanSrc.toLowerCase())) {
+            finalFileName = prevCleanSrc;
+          } else {
+            const stem = desiredFileName.replace(/\.png$/i, '');
+            let candidate = `${stem}_${imageId}.png`;
+            let suffix = 2;
+            while (hasCollision(candidate)) {
+              candidate = `${stem}_${imageId}_${suffix++}.png`;
+            }
+            finalFileName = candidate;
+          }
+        }
+        if (
+          prevCleanSrc &&
+          prevCleanSrc !== finalFileName &&
+          !usedByOtherImages.has(prevCleanSrc.toLowerCase())
+        ) {
           delete nextBinary[`images/${prevCleanSrc}`];
           delete nextBinary[prev.src];
         }
@@ -3948,6 +3988,27 @@ export function analyzeTemplateUsagesInBundle(bundle: JsonUiPackageBundle): {
   return { counts, hasUnresolvedTemplateRef };
 }
 
+function visitImageUsageNodes(node: JsonUiNode, onSrc: (src: unknown) => void): void {
+  onSrc(node.imageProps?.src);
+  if (node.overrides) {
+    for (const ov of Object.values(node.overrides)) {
+      if (ov && typeof ov === 'object') {
+        onSrc((ov as { imageProps?: { src?: string } }).imageProps?.src);
+      }
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const ch of node.children) visitImageUsageNodes(ch, onSrc);
+  }
+  if (node.slots) {
+    for (const slot of Object.values(node.slots)) {
+      if (Array.isArray(slot)) {
+        for (const ch of slot) visitImageUsageNodes(ch, onSrc);
+      }
+    }
+  }
+}
+
 export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<string, number> {
   const counts = new Map<string, number>();
   const recordSrc = (src: unknown) => {
@@ -3957,25 +4018,22 @@ export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<strin
       counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
     }
   };
-  const walk = (node: JsonUiNode) => {
-    recordSrc(node.imageProps?.src);
-    if (node.overrides) {
-      for (const ov of Object.values(node.overrides)) {
-        if (ov && typeof ov === 'object') {
-          recordSrc((ov as { imageProps?: { src?: string } }).imageProps?.src);
-        }
+  for (const asset of listAuthoredBundleAssets(bundle)) {
+    if (!asset || typeof asset !== 'object') continue;
+    const typed = asset as {
+      type?: string;
+      id?: string;
+      node?: JsonUiNode;
+      children?: JsonUiNode[];
+    };
+    if (typed.type === 'viewScreen') {
+      if (typed.node) visitImageUsageNodes(typed.node, recordSrc);
+      if (Array.isArray(typed.children)) {
+        for (const ch of typed.children) visitImageUsageNodes(ch, recordSrc);
       }
+    } else if (typed.type === 'viewTemplate' && typed.node) {
+      visitImageUsageNodes(typed.node, recordSrc);
     }
-    if (Array.isArray(node.children)) {
-      for (const ch of node.children) walk(ch);
-    }
-  };
-  for (const { screen } of listScreensInBundle(bundle)) {
-    const children = screen.node?.children ?? screen.children ?? [];
-    for (const ch of children) walk(ch);
-  }
-  for (const tpl of listTemplatesInBundle(bundle)) {
-    walk(tpl.asset.node);
   }
   return counts;
 }
@@ -3986,34 +4044,36 @@ export function deleteImageAssetFromBundle(
 ): { bundle: JsonUiPackageBundle; error?: string } {
   const token = `\${image.${imageId}}`;
   const checkRef = (node: JsonUiNode): boolean => {
-    if (node.imageProps?.src === token) return true;
-    if (node.overrides) {
-      for (const ov of Object.values(node.overrides)) {
-        if (ov && typeof ov === 'object') {
-          const imgProps = (ov as { imageProps?: { src?: string } }).imageProps;
-          if (imgProps?.src === token) return true;
-        }
-      }
-    }
-    if (Array.isArray(node.children)) {
-      return node.children.some(checkRef);
-    }
-    return false;
+    let matched = false;
+    visitImageUsageNodes(node, (src) => {
+      if (typeof src === 'string' && src.trim() === token) matched = true;
+    });
+    return matched;
   };
-  for (const { screen } of listScreensInBundle(bundle)) {
-    const children = screen.node?.children ?? screen.children ?? [];
-    if (children.some(checkRef)) {
-      return { bundle, error: `图片 "${imageId}" 正在被页面控件引用，请先修改或移除对应图片控件` };
-    }
-  }
-  for (const tpl of listTemplatesInBundle(bundle)) {
-    if (checkRef(tpl.asset.node)) {
-      return { bundle, error: `图片 "${imageId}" 正在被组件模板 "${tpl.id}" 引用` };
+  for (const asset of listAuthoredBundleAssets(bundle)) {
+    if (!asset || typeof asset !== 'object') continue;
+    const typed = asset as {
+      type?: string;
+      id?: string;
+      node?: JsonUiNode;
+      children?: JsonUiNode[];
+    };
+    if (typed.type === 'viewScreen') {
+      if (
+        (typed.node && checkRef(typed.node)) ||
+        (Array.isArray(typed.children) && typed.children.some(checkRef))
+      ) {
+        return { bundle, error: `图片 "${imageId}" 正在被页面控件引用，请先修改或移除对应图片控件` };
+      }
+    } else if (typed.type === 'viewTemplate' && typed.node && checkRef(typed.node)) {
+      return { bundle, error: `图片 "${imageId}" 正在被组件模板 "${typed.id ?? ''}" 引用` };
     }
   }
 
   const nextFiles = structuredClone(bundle.files);
   const nextBinary = { ...bundle.binaryAssets };
+  const removedTargets: Array<{ rawSrc: string; cleanSrc: string }> = [];
+  const remainingSrcs = new Set<string>();
   for (const [filePath, raw] of Object.entries(nextFiles)) {
     if (
       raw &&
@@ -4025,11 +4085,37 @@ export function deleteImageAssetFromBundle(
       const target = imgSet.images.find((i) => i.id === imageId);
       if (target) {
         imgSet.images = imgSet.images.filter((i) => i.id !== imageId);
-        const cleanSrc = String(target.src || '').replace(/^\.\//, '');
-        delete nextBinary[`images/${cleanSrc}`];
-        delete nextBinary[target.src];
+        removedTargets.push({
+          rawSrc: target.src,
+          cleanSrc: String(target.src || '').replace(/^\.\//, ''),
+        });
+      }
+      for (const item of imgSet.images) {
+        const clean = String(item.src || '').replace(/^\.\//, '');
+        if (clean) remainingSrcs.add(clean.toLowerCase());
       }
       nextFiles[filePath] = imgSet;
+    }
+  }
+  const nextBundleDraft: JsonUiPackageBundle = { files: nextFiles };
+  for (const asset of listAuthoredBundleAssets(nextBundleDraft)) {
+    if (
+      asset &&
+      typeof asset === 'object' &&
+      (asset as { type?: string }).type === 'imageSet' &&
+      Array.isArray((asset as JsonUiImageSetAsset).images)
+    ) {
+      for (const item of (asset as JsonUiImageSetAsset).images) {
+        if (item.id === imageId) continue;
+        const clean = String(item.src || '').replace(/^\.\//, '');
+        if (clean) remainingSrcs.add(clean.toLowerCase());
+      }
+    }
+  }
+  for (const { rawSrc, cleanSrc } of removedTargets) {
+    if (cleanSrc && !remainingSrcs.has(cleanSrc.toLowerCase())) {
+      delete nextBinary[`images/${cleanSrc}`];
+      delete nextBinary[rawSrc];
     }
   }
 

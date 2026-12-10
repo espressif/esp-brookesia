@@ -4124,8 +4124,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleUploadImageFile = useCallback(
     async (file: File, targetNodePath?: string) => {
+      const gen = workspaceGenRef.current;
       const resolution = sidecarMetaRef.current.canvasResolution;
       const { bytes, fileName, width, height } = await readLocalImageFile(file);
+      if (gen !== workspaceGenRef.current) return;
       const baseName = fileName.replace(/\.[^.]+$/, '');
       const cleanId = baseName.replace(/[^a-zA-Z0-9_]/g, '_') || `img_${Date.now()}`;
       commitBundleTransform(
@@ -4162,25 +4164,39 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleReplaceImageAsset = useCallback(
     async (imageId: string, file: File) => {
+      const gen = workspaceGenRef.current;
       const { bytes, fileName, width, height } = await readLocalImageFile(file);
-      const res = replaceImageAssetInBundle(bundle, imageId, {
-        fileName,
-        bytes,
-        width,
-        height,
-      });
-      if (res.error) {
-        setKernelError(res.error);
+      if (gen !== workspaceGenRef.current) return;
+      let replaceError: string | undefined;
+      let updatedRefs = 0;
+      commitBundleTransform(
+        (latest) => {
+          const res = replaceImageAssetInBundle(latest, imageId, {
+            fileName,
+            bytes,
+            width,
+            height,
+          });
+          if (res.error) {
+            replaceError = res.error;
+            return latest;
+          }
+          updatedRefs = res.updatedRefs;
+          return res.bundle;
+        },
+        undefined,
+        undefined,
+        { label: `替换图片资源 ${imageId}` },
+      );
+      if (replaceError) {
+        setKernelError(replaceError);
         return;
       }
-      commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-        label: `替换图片资源 ${imageId}`,
-      });
       showUndoFeedback(
-        `已替换图片「${imageId}」(${width}×${height})，${res.updatedRefs} 处控件引用已同步更新`,
+        `已替换图片「${imageId}」(${width}×${height})，${updatedRefs} 处控件引用已同步更新`,
       );
     },
-    [bundle, commitBundleChange, showUndoFeedback],
+    [commitBundleTransform, showUndoFeedback],
   );
 
   const handleCopySelected = useCallback(() => {

@@ -29,36 +29,31 @@
 
 ## 从源码构建
 
-准备符合根 `package.json` 中 `engines` 的 Node.js 和 Corepack，再使用 `packageManager` 声明的 pnpm 版本。WASM 构建还需要 Git 子模块、Ninja、CMake 和 Emscripten `6.0.1`。以下操作在仓库根目录执行。
-
-```bash
-git submodule update --init --recursive
-corepack pnpm install --frozen-lockfile
-```
+准备 Node.js（>= 20）和 Corepack，并使用 `tools/ui_studio/package.json` 中 `packageManager` 声明的 pnpm 版本。WASM 构建还需要 Ninja、CMake 和 Emscripten `6.0.1`。
 
 准备 Emscripten。已安装该版本时，可设置 `EMSDK_ROOT` 或 `EMSDK` 指向安装目录。
 
 Bash 使用下面的命令。
 
 ```bash
-git clone https://github.com/emscripten-core/emsdk.git simulator/build/wasm_deps/emsdk
-./simulator/build/wasm_deps/emsdk/emsdk install 6.0.1
-./simulator/build/wasm_deps/emsdk/emsdk activate 6.0.1
+git clone https://github.com/emscripten-core/emsdk.git ~/.cache/brookesia-ui-studio/emsdk
+~/.cache/brookesia-ui-studio/emsdk/emsdk install 6.0.1
+~/.cache/brookesia-ui-studio/emsdk/emsdk activate 6.0.1
 ```
 
 Windows PowerShell 使用 `emsdk.bat`。
 
 ```powershell
-git clone https://github.com/emscripten-core/emsdk.git simulator/build/wasm_deps/emsdk
-& ./simulator/build/wasm_deps/emsdk/emsdk.bat install 6.0.1
-& ./simulator/build/wasm_deps/emsdk/emsdk.bat activate 6.0.1
+git clone https://github.com/emscripten-core/emsdk.git "$env:USERPROFILE\.cache\brookesia-ui-studio\emsdk"
+& "$env:USERPROFILE\.cache\brookesia-ui-studio\emsdk\emsdk.bat" install 6.0.1
+& "$env:USERPROFILE\.cache\brookesia-ui-studio\emsdk\emsdk.bat" activate 6.0.1
 ```
 
 然后进入 `tools/ui_studio` 安装依赖并构建画布引擎（`build-wasm.mjs` 首次会自动拉取 LVGL `v9.5.0` 到 `tools/ui_studio/.cache/lvgl`，也可通过 `LVGL_DIR` 指定本地路径）：
 
 ```bash
 cd tools/ui_studio
-corepack pnpm install
+corepack pnpm install --frozen-lockfile
 corepack pnpm run build:wasm
 ```
 

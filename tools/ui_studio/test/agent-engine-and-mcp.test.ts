@@ -6218,6 +6218,16 @@ describe('Studio Agent Collaboration Engine (0->1 Generation & Selection Micro-E
         }),
       });
       expect(inspectRes.status).toBe(409);
+
+      const interactRes = await fetch(`http://127.0.0.1:${hubPort}/__studio_agent/rpc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          method: 'interact',
+          params: { steps: [{ kind: 'click', targetPath: '/home/btn' }] },
+        }),
+      });
+      expect(interactRes.status).toBe(409);
     } finally {
       ws1.destroy();
       ws2.destroy();
