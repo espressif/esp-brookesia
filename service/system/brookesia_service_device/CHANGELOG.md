@@ -1,5 +1,12 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(build): add opt-in `BROOKESIA_SERVICE_DEVICE_NO_EXCEPTIONS` (disabled by default on ESP-IDF; keeps RTTI) to build with `-fno-exceptions`.
+
+
 ## v0.8.3 - 2026-10-27
 
 ### Enhancements:
