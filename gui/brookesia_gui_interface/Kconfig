@@ -11,6 +11,19 @@ menu "ESP-Brookesia: GUI Interface Configurations"
             allocation failures abort instead of throwing. Disabled by default
             to keep the standard ESP-IDF exception model for this component.
 
+    config BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
+        bool "Validate documents at load time"
+        default y
+        help
+            Run the document validator (structure, references, styles,
+            flows, fonts) whenever a document is parsed or (re)loaded.
+            Kept enabled by default: it turns malformed documents into
+            clean load errors instead of later runtime failures.
+            Disable only for firmware that ships pre-validated assets and
+            prefers the flash saving of excluding validator.cpp; invalid
+            documents will then fail later (or render incorrectly) instead
+            of being rejected at load.
+
     choice BROOKESIA_GUI_INTERFACE_RUNTIME_MODE
         prompt "JSON UI runtime inclusion"
         default BROOKESIA_GUI_INTERFACE_RUNTIME_FULL

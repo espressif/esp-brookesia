@@ -606,7 +606,11 @@ static std::expected<SparseParsedDocument, std::string> parse_document_impl(
     log_parser_internal_heap(base_dir, "after parse_flows_screens");
 
     stage_start = ParserProfileClock::now();
+#if BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
     auto validation = validate_sparse_document(document);
+#else
+    ValidationResult validation;
+#endif
     stage_end = ParserProfileClock::now();
     GUI_INTERFACE_PROFILE_LOGI(
         "GUI parser profile: base_dir(%1%), stage(validate_document), elapsed_ms(%2%), total_ms(%3%)",

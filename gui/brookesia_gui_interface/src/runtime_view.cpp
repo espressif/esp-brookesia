@@ -302,7 +302,11 @@ std::expected<void, std::string> Runtime::Impl::update(
         return std::unexpected("GUI document not loaded");
     }
 
+#if BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
     auto validation = validate_sparse_document(parsed_document.document);
+#else
+    ValidationResult validation;
+#endif
     if (!validation.success) {
         discard_asset_bundle_hold(parsed_document.asset_bundle_root, parsed_document.asset_bundle_hold);
         return std::unexpected(validation.errors.empty() ? "Invalid GUI document" : validation.errors.front());

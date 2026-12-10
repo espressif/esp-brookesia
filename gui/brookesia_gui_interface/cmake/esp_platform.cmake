@@ -1,6 +1,15 @@
 #
 # ESP Platform
 #
+# Optional validator: excluding the TU saves flash; call sites degrade to a
+# default-constructed (successful) ValidationResult via macro_configs.h.
+# Must run before idf_component_register consumes COMPONENT_SRCS_CPP.
+if(CONFIG_BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR)
+    list(REMOVE_ITEM COMPONENT_SRCS_CPP ${COMPONENT_SRC_DIR}/validator_stub.cpp)
+else()
+    list(REMOVE_ITEM COMPONENT_SRCS_CPP ${COMPONENT_SRC_DIR}/validator.cpp)
+endif()
+
 idf_component_register(
     SRCS ${COMPONENT_SRCS_C} ${COMPONENT_SRCS_CPP}
     INCLUDE_DIRS ${COMPONENT_INCLUDE_DIRS}

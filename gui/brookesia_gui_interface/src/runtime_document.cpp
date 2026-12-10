@@ -183,7 +183,11 @@ std::expected<DocumentId, std::string> Runtime::Impl::load(
     const std::string file_path = normalize_file_path(file_path_view);
     const auto total_start = RuntimeProfileClock::now();
     auto stage_start = total_start;
+#if BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
     auto validation = validate_sparse_document(document);
+#else
+    ValidationResult validation;
+#endif
     auto stage_end = RuntimeProfileClock::now();
     GUI_INTERFACE_PROFILE_LOGI(
         "GUI runtime load profile: file(%1%), stage(validate_document), elapsed_ms(%2%), total_ms(%3%)",

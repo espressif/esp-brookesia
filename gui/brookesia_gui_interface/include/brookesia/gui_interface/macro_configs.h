@@ -38,6 +38,28 @@
 #   endif
 #endif
 
+/**
+ * @brief Run the document validator at parse/load time (defaults to enabled).
+ *
+ * When zero, the validator translation unit is excluded from the build and
+ * load paths skip validation (ValidationResult defaults to success). Keep
+ * enabled unless assets are pre-validated and the flash saving matters.
+ *
+ * Platform default note: on ESP-IDF a disabled Kconfig bool is absent from
+ * sdkconfig.h, so "absent" must mean OFF there (a fresh IDF configure
+ * regenerates sdkconfig.h and the CMake CONFIG_ variables consistently);
+ * on PC without an explicit CONFIG_ definition the default stays enabled.
+ */
+#if !defined(BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR)
+#   if defined(CONFIG_BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR)
+#       define BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR  CONFIG_BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
+#   elif defined(ESP_PLATFORM)
+#       define BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR  (0)
+#   else
+#       define BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR  (1)
+#   endif
+#endif
+
 #if !defined(BROOKESIA_GUI_INTERFACE_ENABLE_ASSET_BUNDLE)
 #   if defined(CONFIG_BROOKESIA_GUI_INTERFACE_ENABLE_ASSET_BUNDLE)
 #       define BROOKESIA_GUI_INTERFACE_ENABLE_ASSET_BUNDLE  CONFIG_BROOKESIA_GUI_INTERFACE_ENABLE_ASSET_BUNDLE
