@@ -1,0 +1,319 @@
+{
+  "type": "viewScreen",
+  "id": "freeform_canvas",
+  "style": {
+    "bgColor": "${constant.colors.bgCanvas}",
+    "padding": "16dp"
+  },
+  "layout": {
+    "type": "none"
+  },
+  "placement": {
+    "mode": "absolute",
+    "x": 0,
+    "y": 0,
+    "width": "match",
+    "height": "match"
+  },
+  "children": [
+    {
+      "type": "container",
+      "id": "status_pill",
+      "styleRefs": ["hub.card"],
+      "style": {
+        "bgColor": "#16243B",
+        "padding": "10dp"
+      },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "row",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "center"
+      },
+      "placement": {
+        "mode": "absolute",
+        "x": "16dp",
+        "y": "14dp",
+        "width": "416dp",
+        "height": "48dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "freeform_heading",
+          "labelProps": {
+            "text": "自由画板 · 拖拽吸附与 8 向缩放实验区"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 16,
+            "textColor": "${constant.colors.textPrimary}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "label",
+          "id": "freeform_tag",
+          "labelProps": {
+            "text": "FREE LAYOUT"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 12,
+            "textColor": "${constant.colors.accentCyan}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "image",
+          "id": "image_1",
+          "imageProps": {
+            "src": "${image.studio_placeholder}",
+            "innerAlign": "contain"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "28dp",
+            "height": "28dp"
+          }
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "id": "thermo_widget",
+      "styleRefs": ["hub.card"],
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "start"
+      },
+      "placement": {
+        "mode": "absolute",
+        "x": "16dp",
+        "y": "82dp",
+        "width": "196dp",
+        "height": "168dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "thermo_lbl",
+          "labelProps": {
+            "text": "主区温度卡片"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 14,
+            "textColor": "${constant.colors.textSecondary}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "label",
+          "id": "thermo_big",
+          "labelProps": {
+            "text": "24.0°C"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 28,
+            "textColor": "${constant.colors.accentCyan}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "slider",
+          "id": "thermo_slider",
+          "rangeProps": {
+            "min": 16,
+            "max": 30,
+            "value": 24
+          },
+          "partStyles": {
+            "indicator": {
+              "style": {
+                "bgColor": "#38BDF8"
+              }
+            }
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "match",
+            "height": "12dp"
+          }
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "id": "energy_widget",
+      "styleRefs": ["hub.card"],
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "start"
+      },
+      "placement": {
+        "mode": "absolute",
+        "x": "236dp",
+        "y": "82dp",
+        "width": "196dp",
+        "height": "168dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "energy_lbl",
+          "labelProps": {
+            "text": "光伏储能监控"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 14,
+            "textColor": "${constant.colors.textSecondary}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "label",
+          "id": "energy_big",
+          "labelProps": {
+            "text": "86% 充盈"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 24,
+            "textColor": "${constant.colors.accentEmerald}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "progressBar",
+          "id": "energy_bar",
+          "rangeProps": {
+            "min": 0,
+            "max": 100,
+            "value": 86
+          },
+          "partStyles": {
+            "indicator": {
+              "style": {
+                "bgColor": "#34D399"
+              }
+            }
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "match",
+            "height": "12dp"
+          }
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "id": "quick_action_box",
+      "styleRefs": ["hub.card"],
+      "layout": {
+        "type": "flex",
+        "flexFlow": "row",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "center"
+      },
+      "placement": {
+        "mode": "absolute",
+        "x": "16dp",
+        "y": "274dp",
+        "width": "268dp",
+        "height": "132dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "qa_lbl",
+          "labelProps": {
+            "text": "拖拽边缘或角点测试智能吸附"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 14,
+            "textColor": "${constant.colors.textPrimary}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        }
+      ]
+    },
+    {
+      "type": "button",
+      "id": "boost_cta_btn",
+      "styleRefs": ["hub.pillButton"],
+      "style": {
+        "bgColor": "#0284C7",
+        "borderColor": "#38BDF8"
+      },
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "mainAlign": "center",
+        "crossAlign": "center"
+      },
+      "placement": {
+        "mode": "absolute",
+        "x": "304dp",
+        "y": "274dp",
+        "width": "128dp",
+        "height": "132dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "boost_cta_lbl",
+          "labelProps": {
+            "text": "强力速冷"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 16,
+            "textColor": "#F8FAFC"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        }
+      ]
+    }
+  ]
+}

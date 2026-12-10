@@ -1,0 +1,21 @@
+{
+  "type": "constant",
+  "data": {
+    "colors": {
+      "bgCanvas": "#090E17",
+      "surfaceCard": "#121B2B",
+      "surfaceElevated": "#1A263C",
+      "borderSubtle": "#263654",
+      "accentCyan": "#38BDF8",
+      "accentEmerald": "#34D399",
+      "accentAmber": "#FBBF24",
+      "textPrimary": "#F8FAFC",
+      "textSecondary": "#94A3B8",
+      "textMuted": "#64748B"
+    },
+    "radii": {
+      "card": "18dp",
+      "pill": "12dp"
+    }
+  }
+}

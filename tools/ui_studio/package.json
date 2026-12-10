@@ -1,0 +1,44 @@
+{
+  "name": "@brookesia/ui-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Brookesia UI Studio — Web visual designer for Brookesia JSON UI & native C/C++ generation",
+  "license": "Apache-2.0",
+  "bin": {
+    "brookesia-ui-studio": "./bin/brookesia-ui-studio.mjs",
+    "brookesia-ui-studio-mcp": "./bin/brookesia-ui-studio-mcp.mjs"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "skills"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5178",
+    "build": "node scripts/check-wasm-assets.mjs && tsc --noEmit && vite build",
+    "start": "node bin/brookesia-ui-studio.mjs",
+    "preview": "vite preview --port 5178",
+    "package:offline": "node scripts/package-offline.mjs",
+    "test": "vitest run",
+    "test:e2e": "node scripts/verify-e2e.mjs",
+    "export:handoff": "node scripts/export-handoff.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.544.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.21",
+    "@types/react": "^19.1.12",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.2",
+    "playwright": "1.62.1",
+    "typescript": "^6.0.3",
+    "vite": "^7.1.5",
+    "vitest": "^4.1.8"
+  },
+  "packageManager": "pnpm@11.7.0"
+}

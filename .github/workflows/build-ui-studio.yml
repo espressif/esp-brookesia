@@ -1,0 +1,245 @@
+name: Build Brookesia UI Studio
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "tools/ui_studio/**"
+      - "gui/brookesia_gui_interface/**"
+      - "gui/brookesia_gui_lvgl/**"
+      - "hal/brookesia_hal_wasm/**"
+      - "system/brookesia_system_super/resource/fonts/**"
+      - ".github/workflows/build-ui-studio.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Bundle version (e.g. 0.1.0; defaults to tools/ui_studio/package.json)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-frontend:
+    name: Build shared UI Studio dist + WASM
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: tools/ui_studio/pnpm-lock.yaml
+
+      - name: Resolve bundle version
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n "$INPUT_VERSION" ]]; then
+            RAW_VERSION="$INPUT_VERSION"
+          else
+            RAW_VERSION="$(node -p "require('./tools/ui_studio/package.json').version")"
+          fi
+          VER="$(node --input-type=module -e '
+            import { validateReleaseVersion } from "./tools/ui_studio/scripts/package-offline.mjs";
+            process.stdout.write(validateReleaseVersion(process.argv[1]));
+          ' -- "$RAW_VERSION")"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: pnpm --dir tools/ui_studio install --frozen-lockfile
+
+      - name: Fetch LVGL v9.5.0 and install Emscripten 6.0.1
+        run: |
+          git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git tools/ui_studio/.cache/lvgl
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git tools/ui_studio/.cache/emsdk
+          tools/ui_studio/.cache/emsdk/emsdk install 6.0.1
+          tools/ui_studio/.cache/emsdk/emsdk activate 6.0.1
+
+      - name: Build WASM and verify assets before frontend build
+        shell: bash
+        run: |
+          (
+            source tools/ui_studio/.cache/emsdk/emsdk_env.sh
+            embuilder build sdl2 boost_headers freetype libpng zlib
+          )
+          EMSDK_ROOT="$PWD/tools/ui_studio/.cache/emsdk" \
+            LVGL_DIR="$PWD/tools/ui_studio/.cache/lvgl" \
+            pnpm --dir tools/ui_studio run build:wasm
+          pnpm --dir tools/ui_studio run build
+
+      - name: Upload shared UI Studio dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-studio-dist
+          path: tools/ui_studio/dist
+          retention-days: 90
+
+  package-portable:
+    name: Package zero-Node bundle (${{ matrix.target }})
+    needs: build-frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: win-x64
+            os: windows-latest
+          - target: macos-arm64
+            os: macos-15
+          - target: macos-x64
+            os: macos-15-intel
+          - target: linux-x64
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download shared UI Studio dist
+        uses: actions/download-artifact@v4
+        with:
+          name: ui-studio-dist
+          path: tools/ui_studio/dist
+
+      - name: Build zero-Node versioned bundle
+        shell: bash
+        env:
+          VERSION: ${{ needs.build-frontend.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          NODE_BIN="$(node -p 'process.execPath')"
+          NODE_VERSION="$(node -p 'process.version')"
+          curl --fail --silent --show-error --retry 3 \
+            "https://raw.githubusercontent.com/nodejs/node/${NODE_VERSION}/LICENSE" -o "$RUNNER_TEMP/node-LICENSE"
+          node tools/ui_studio/scripts/package-offline.mjs \
+            --version "$VERSION" \
+            --platform "$TARGET" \
+            --bundle-node "$NODE_BIN" \
+            --node-license "$RUNNER_TEMP/node-LICENSE"
+
+      - name: Smoke-test bundled frontend, runtime, MCP, pairing and filesystem API
+        shell: bash
+        env:
+          VERSION: ${{ needs.build-frontend.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          BUNDLE_NAME="brookesia-ui-studio-v${VERSION}-${TARGET}"
+          ARCHIVE="$PWD/tools/ui_studio/release/$BUNDLE_NAME.zip"
+          PACKAGE_SCRIPT="$PWD/tools/ui_studio/scripts/package-offline.mjs"
+          SMOKE_DIR="$(mktemp -d)"
+          cd "$SMOKE_DIR"
+          if [[ "$TARGET" == win-* ]]; then
+            "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$ARCHIVE")"
+          else
+            unzip -q "$ARCHIVE"
+          fi
+          cd "$BUNDLE_NAME"
+          test -s runtime/LICENSE
+          args=(--port 15179 --strict-port --no-open --require-pairing-code --auto-exit-on-idle=1)
+          case "$TARGET" in
+            win-*)
+              test -f runtime/node.exe
+              MSYS2_ARG_CONV_EXCL='*' cmd.exe /d /c start-studio.bat "${args[@]}" < /dev/null & ;;
+            macos-*)
+              test -x runtime/node
+              ./start-studio.command "${args[@]}" & ;;
+            linux-*)
+              test -x runtime/node
+              ./start-studio.sh "${args[@]}" & ;;
+          esac
+          SRV_PID=$!
+          trap 'kill "$SRV_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$SRV_PID"
+            if curl --fail --silent http://127.0.0.1:15179/ > /dev/null; then break; fi
+            if [[ "$attempt" == 30 ]]; then echo 'Studio launcher did not become ready' >&2; exit 1; fi
+            sleep 1
+          done
+          node - "$PACKAGE_SCRIPT" <<'NODE'
+            (async () => {
+              const { pathToFileURL } = require("node:url");
+              const { listLocalStudioAssets } = await import(pathToFileURL(process.argv[2]).href);
+              const base = "http://127.0.0.1:15179/";
+              const index = await fetch(base);
+              if (index.status !== 200) throw new Error("Studio index returned HTTP " + index.status);
+              const html = await index.text();
+              if (!html.trim()) throw new Error("Studio index is empty");
+              const assets = listLocalStudioAssets(html);
+              await Promise.all(assets.map(async (asset) => {
+                const url = new URL(asset.split("/").map(encodeURIComponent).join("/"), base);
+                const response = await fetch(url);
+                if (response.status !== 200 || (await response.arrayBuffer()).byteLength === 0) {
+                  throw new Error("Missing or empty HTML-referenced Studio asset " + asset + " (HTTP " + response.status + ")");
+                }
+              }));
+              const cfg = await (await fetch("http://127.0.0.1:15179/__studio_agent/config")).json();
+              if (!cfg.ok || cfg.requirePairingCode !== true) throw new Error("Bad config: " + JSON.stringify(cfg));
+              const fsStatus = await (await fetch("http://127.0.0.1:15179/__studio_fs/status")).json();
+              if (!fsStatus.ok || !fsStatus.available) throw new Error("Bad fs status: " + JSON.stringify(fsStatus));
+              const ws = new WebSocket("ws://127.0.0.1:15179/__studio_agent/ws");
+              const pairingCode = await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error("Canvas pairing timed out")), 10000);
+                ws.addEventListener("message", (event) => {
+                  const message = JSON.parse(String(event.data));
+                  if (message.type === "welcome") {
+                    clearTimeout(timer);
+                    resolve(message.pairingCode);
+                  }
+                });
+                ws.addEventListener("error", reject, { once: true });
+              });
+              const initResp = await fetch("http://127.0.0.1:15179/mcp", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "X-Studio-Pairing-Code": pairingCode },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ci", version: "1.0.0" } } }),
+              });
+              const sid = initResp.headers.get("mcp-session-id");
+              if (initResp.status !== 200 || !sid) throw new Error("Paired MCP initialization failed");
+              const listResp = await fetch("http://127.0.0.1:15179/mcp", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "Mcp-Session-Id": sid },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+              });
+              const parsed = await listResp.json();
+              if (!Array.isArray(parsed.result?.tools) || parsed.result.tools.length < 8) {
+                throw new Error("Unexpected MCP tools: " + JSON.stringify(parsed));
+              }
+              await new Promise((resolve, reject) => {
+                ws.addEventListener("close", resolve, { once: true });
+                ws.addEventListener("error", reject, { once: true });
+                ws.close();
+              });
+              console.log("Smoke test passed:", parsed.result.tools.map((t) => t.name).join(", "));
+            })().catch((e) => { console.error(e); process.exit(1); });
+          NODE
+          for attempt in {1..10}; do
+            if ! kill -0 "$SRV_PID" 2>/dev/null; then break; fi
+            if [[ "$attempt" == 10 ]]; then echo 'Studio launcher did not exit after the smoke test' >&2; exit 1; fi
+            sleep 1
+          done
+          wait "$SRV_PID"
+
+      - name: Upload portable zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-bundle-${{ matrix.target }}
+          path: |
+            tools/ui_studio/release/brookesia-ui-studio-v*.zip
+            tools/ui_studio/release/SHA256SUMS.txt
+          retention-days: 90

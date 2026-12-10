@@ -1,0 +1,194 @@
+{
+  "type": "viewScreen",
+  "id": "scene_settings",
+  "mountMode": "dynamic",
+  "style": {
+    "bgColor": "${constant.colors.bgCanvas}",
+    "padding": "18dp"
+  },
+  "layout": {
+    "type": "flex",
+    "flexFlow": "column",
+    "mainAlign": "start",
+    "crossAlign": "stretch",
+    "gap": "14dp"
+  },
+  "placement": {
+    "mode": "absolute",
+    "x": 0,
+    "y": 0,
+    "width": "match",
+    "height": "match"
+  },
+  "children": [
+    {
+      "type": "container",
+      "id": "settings_header",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "row",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "center"
+      },
+      "placement": {
+        "mode": "flow",
+        "width": "match",
+        "height": "40dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "settings_title",
+          "labelProps": {
+            "text": "多区域联动与显示预设"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 18,
+            "textColor": "${constant.colors.textPrimary}"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "button",
+          "id": "back_hub_btn",
+          "styleRefs": ["hub.pillButton"],
+          "layout": {
+            "type": "flex",
+            "flexFlow": "row",
+            "mainAlign": "center",
+            "crossAlign": "center"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "34dp"
+          },
+          "events": [
+            {
+              "type": "clicked",
+              "action": "back_hub"
+            }
+          ],
+          "children": [
+            {
+              "type": "label",
+              "id": "back_hub_lbl",
+              "labelProps": {
+                "text": "返回主页"
+              },
+              "style": {
+                "font": "${font.zh_CN}",
+                "fontSize": 14,
+                "textColor": "#38BDF8"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "wrap",
+                "height": "wrap"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "id": "zone_card_1",
+      "styleRefs": ["hub.card"],
+      "layout": {
+        "type": "flex",
+        "flexFlow": "row",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "center"
+      },
+      "placement": {
+        "mode": "flow",
+        "width": "match",
+        "height": "74dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "zone_1_title",
+          "labelProps": {
+            "text": "主卧地暖夜间自动降频"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 16,
+            "textColor": "#F8FAFC"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "switch",
+          "id": "zone_1_sw",
+          "toggleProps": {
+            "checked": true
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "48dp",
+            "height": "26dp"
+          }
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "id": "zone_card_2",
+      "styleRefs": ["hub.card"],
+      "layout": {
+        "type": "flex",
+        "flexFlow": "row",
+        "mainAlign": "spaceBetween",
+        "crossAlign": "center"
+      },
+      "placement": {
+        "mode": "flow",
+        "width": "match",
+        "height": "74dp"
+      },
+      "children": [
+        {
+          "type": "label",
+          "id": "zone_2_title",
+          "labelProps": {
+            "text": "CO2 超标自动开启全热交换"
+          },
+          "style": {
+            "font": "${font.zh_CN}",
+            "fontSize": 16,
+            "textColor": "#F8FAFC"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "wrap",
+            "height": "wrap"
+          }
+        },
+        {
+          "type": "switch",
+          "id": "zone_2_sw",
+          "toggleProps": {
+            "checked": true
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "48dp",
+            "height": "26dp"
+          }
+        }
+      ]
+    }
+  ]
+}

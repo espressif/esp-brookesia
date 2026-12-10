@@ -1,0 +1,13 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    "constants/default.json",
+    "styles/hub.json",
+    "templates/metric_tile.json",
+    "images/index.json",
+    "screens/climate_hub.json",
+    "screens/freeform_canvas.json",
+    "screens/scene_settings.json",
+    "flows/main.json"
+  ]
+}
