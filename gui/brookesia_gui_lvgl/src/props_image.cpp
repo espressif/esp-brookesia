@@ -240,7 +240,7 @@ std::expected<std::vector<uint8_t>, std::string> read_storage_file_bytes(
 {
     std::expected<std::string, std::string> content = std::unexpected("Image read not attempted");
     if (can_read_image_file_locally()) {
-        if (auto bundled = esp_brookesia::gui::read_bundled_asset(std::filesystem::path(path));
+        if (auto bundled = esp_brookesia::gui::read_bundled_asset(esp_brookesia::lib_utils::Path(path));
                 bundled.has_value()) {
             content = std::move(*bundled);
         } else {

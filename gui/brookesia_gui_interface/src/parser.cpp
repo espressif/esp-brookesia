@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "brookesia/lib_utils/path.hpp"
+#include <unordered_set>
 #include "private/parser_impl.hpp"
 #include "private/gui_json_storage.hpp"
 
@@ -86,7 +88,7 @@ static std::expected<SparseParsedDocument, std::string> parse_document_impl(
     document.version = *version;
     parsed_document.dependency_files = std::move(dependency_files);
 
-    const std::filesystem::path resolved_base_dir = std::filesystem::path(base_dir).lexically_normal();
+    const esp_brookesia::lib_utils::Path resolved_base_dir = esp_brookesia::lib_utils::Path(base_dir).lexically_normal();
     // One open for the whole document instead of one per asset. Null when the feature is off, the
     // file is missing, or the caller has no local filesystem (Storage-worker path).
     // A successful open takes one registry hold. The runtime releases that hold when the document
@@ -94,7 +96,7 @@ static std::expected<SparseParsedDocument, std::string> parse_document_impl(
     // is taken leaves every existing holder in place.
     const auto asset_bundle = use_asset_bundle ? open_asset_bundle(resolved_base_dir) : nullptr;
     boost::json::value constants(boost::json::object(), make_gui_json_storage());
-    boost::unordered_flat_set<std::string> loaded_asset_paths;
+    std::unordered_set<std::string> loaded_asset_paths;
     std::vector<RootAssetEntry> asset_entries;
 
     if (const auto *root_screen_flow_value = find_child_value(root_object, "screenFlow");
@@ -685,12 +687,12 @@ std::expected<std::vector<FontAsset>, std::string> parse_font_asset_set_json(
     if (!value.is_object()) {
         return std::unexpected("Font asset set JSON must be an object");
     }
-    return parse_font_asset_set(value.as_object(), std::filesystem::path(base_dir));
+    return parse_font_asset_set(value.as_object(), esp_brookesia::lib_utils::Path(base_dir));
 }
 
 std::expected<std::vector<FontAsset>, std::string> parse_font_asset_set_file(std::string_view path)
 {
-    const std::filesystem::path file_path = std::filesystem::path(path).lexically_normal();
+    const esp_brookesia::lib_utils::Path file_path = esp_brookesia::lib_utils::Path(path).lexically_normal();
     auto text = read_text_file(file_path);
     if (!text) {
         return std::unexpected(text.error());
@@ -710,12 +712,12 @@ std::expected<std::vector<ImageAsset>, std::string> parse_image_asset_set_json(
     if (!value.is_object()) {
         return std::unexpected("Image asset set JSON must be an object");
     }
-    return parse_image_asset_set(value.as_object(), std::filesystem::path(base_dir));
+    return parse_image_asset_set(value.as_object(), esp_brookesia::lib_utils::Path(base_dir));
 }
 
 std::expected<std::vector<ImageAsset>, std::string> parse_image_asset_set_file(std::string_view path)
 {
-    const std::filesystem::path file_path = std::filesystem::path(path).lexically_normal();
+    const esp_brookesia::lib_utils::Path file_path = esp_brookesia::lib_utils::Path(path).lexically_normal();
     auto text = read_text_file(file_path);
     if (!text) {
         return std::unexpected(text.error());
@@ -744,14 +746,14 @@ std::expected<SparseThemeAsset, std::string> parse_sparse_theme_asset_json(
     if (*type != "theme") {
         return std::unexpected("Theme asset must use type='theme'");
     }
-    return parse_theme_asset(object, std::filesystem::path(base_dir).lexically_normal(), environment);
+    return parse_theme_asset(object, esp_brookesia::lib_utils::Path(base_dir).lexically_normal(), environment);
 }
 
 std::expected<SparseThemeAsset, std::string> parse_sparse_theme_asset_file(
     std::string_view path,
     const Environment &environment)
 {
-    const std::filesystem::path file_path = std::filesystem::path(path).lexically_normal();
+    const esp_brookesia::lib_utils::Path file_path = esp_brookesia::lib_utils::Path(path).lexically_normal();
     auto text = read_text_file(file_path);
     if (!text) {
         return std::unexpected(text.error());
@@ -768,7 +770,7 @@ std::expected<SparseParsedDocument, std::string> parse_sparse_document_file_with
 
     BROOKESIA_LOGD("Params: path(%1%), environment(%2%)", path, environment);
 
-    const std::filesystem::path file_path = std::filesystem::path(path).lexically_normal();
+    const esp_brookesia::lib_utils::Path file_path = esp_brookesia::lib_utils::Path(path).lexically_normal();
     auto text = read_text_file(file_path);
     if (!text) {
         return std::unexpected(text.error());

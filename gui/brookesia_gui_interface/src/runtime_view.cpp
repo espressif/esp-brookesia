@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_set>
 #include "private/runtime_impl.hpp"
 
 namespace esp_brookesia::gui {
@@ -323,7 +324,7 @@ std::expected<void, std::string> Runtime::Impl::update(
     }
     stop_screen_flows_for_document(document_id);
 
-    boost::unordered_flat_set<std::string> built_before_update;
+    std::unordered_set<std::string> built_before_update;
     built_before_update.reserve(tree->screen_roots.size());
     for (const auto &[screen_id, unused_uid] : tree->screen_roots) {
         (void)unused_uid;
@@ -438,7 +439,7 @@ std::expected<void, std::string> Runtime::Impl::update(
     // Unbuilt screens that load() deferred stay in the idle-warm queue.
     tree->pending_warm_screens.clear();
     tree->idle_warm_scheduled = false;
-    boost::unordered_flat_set<std::string> entry_screen_ids;
+    std::unordered_set<std::string> entry_screen_ids;
     for (const auto &[unused_id, flow] : tree->screen_flows) {
         (void)unused_id;
         if (!flow.initial.empty()) {
@@ -660,7 +661,7 @@ size_t Runtime::Impl::reapply_mounted_styles_for_all_trees()
 }
 size_t Runtime::Impl::reapply_mounted_styles(TreeRecord &tree)
 {
-    boost::unordered_flat_set<uint64_t> refreshed_roots;
+    std::unordered_set<uint64_t> refreshed_roots;
     size_t applied_count = 0;
     auto refresh_screen = [&](std::string_view absolute_path) {
         const auto screen_id = trim_slashes(absolute_path);

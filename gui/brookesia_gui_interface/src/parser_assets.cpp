@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "brookesia/lib_utils/path.hpp"
+#include <unordered_set>
 #include "private/parser_impl.hpp"
 #include "private/gui_json_storage.hpp"
 
@@ -12,7 +14,7 @@ namespace esp_brookesia::gui::parser_detail {
 
 std::expected<std::vector<ImageFontGlyph>, std::string> parse_image_font_glyphs(
     const boost::json::object &object,
-    const std::filesystem::path &asset_dir,
+    const esp_brookesia::lib_utils::Path &asset_dir,
     std::string_view owner)
 {
     const auto *glyphs_value = find_child_value(object, "glyphs");
@@ -24,7 +26,7 @@ std::expected<std::vector<ImageFontGlyph>, std::string> parse_image_font_glyphs(
     }
 
     std::vector<ImageFontGlyph> glyphs;
-    boost::unordered_flat_set<uint32_t> codepoints;
+    std::unordered_set<uint32_t> codepoints;
     for (const auto &glyph_value : glyphs_value->as_array()) {
         if (!glyph_value.is_object()) {
             return std::unexpected(std::string(owner) + " glyph entries must be objects");
@@ -71,7 +73,7 @@ std::vector<uint32_t> sorted_image_font_codepoints(const std::vector<ImageFontGl
 }
 
 std::expected<FontAsset, std::string> parse_font_asset(
-    const boost::json::object &object, const std::filesystem::path &asset_dir)
+    const boost::json::object &object, const esp_brookesia::lib_utils::Path &asset_dir)
 {
     FontAsset font;
 
@@ -97,7 +99,7 @@ std::expected<FontAsset, std::string> parse_font_asset(
     if (font.kind == "file" && languages->empty()) {
         return std::unexpected("Field 'languages' must not be empty");
     }
-    boost::unordered_flat_set<std::string> unique_languages;
+    std::unordered_set<std::string> unique_languages;
     for (const auto &language : *languages) {
         if (language.empty()) {
             return std::unexpected("Field 'languages' must not contain empty strings");
@@ -144,7 +146,7 @@ std::expected<FontAsset, std::string> parse_font_asset(
                 return std::unexpected("imageFont field 'sizes' must not be empty");
             }
 
-            boost::unordered_flat_set<int32_t> heights;
+            std::unordered_set<int32_t> heights;
             std::optional<std::vector<uint32_t>> reference_codepoints;
             size_t size_index = 0;
             for (const auto &size_value : sizes_value->as_array()) {
@@ -230,7 +232,7 @@ std::expected<FontAsset, std::string> parse_font_asset(
 }
 
 std::expected<ImageAsset, std::string> parse_image_asset(
-    const boost::json::object &object, const std::filesystem::path &asset_dir)
+    const boost::json::object &object, const esp_brookesia::lib_utils::Path &asset_dir)
 {
     ImageAsset image;
 
@@ -278,7 +280,7 @@ std::expected<ImageAsset, std::string> parse_image_asset(
 
 std::expected<std::vector<FontAsset>, std::string> parse_font_asset_set(
     const boost::json::object &object,
-    const std::filesystem::path &asset_dir)
+    const esp_brookesia::lib_utils::Path &asset_dir)
 {
     auto type = parse_string_field(object, "type");
     if (!type) {
@@ -300,7 +302,7 @@ std::expected<std::vector<FontAsset>, std::string> parse_font_asset_set(
     }
 
     std::vector<FontAsset> fonts;
-    boost::unordered_flat_set<std::string> ids;
+    std::unordered_set<std::string> ids;
     for (const auto &font_value : fonts_value->as_array()) {
         if (!font_value.is_object()) {
             return std::unexpected("fontSet entries must be objects");
@@ -323,7 +325,7 @@ std::expected<std::vector<FontAsset>, std::string> parse_font_asset_set(
 
 std::expected<std::vector<ImageAsset>, std::string> parse_image_asset_set(
     const boost::json::object &object,
-    const std::filesystem::path &asset_dir)
+    const esp_brookesia::lib_utils::Path &asset_dir)
 {
     auto type = parse_string_field(object, "type");
     if (!type) {
@@ -347,7 +349,7 @@ std::expected<std::vector<ImageAsset>, std::string> parse_image_asset_set(
     }
 
     std::vector<ImageAsset> images;
-    boost::unordered_flat_set<std::string> ids;
+    std::unordered_set<std::string> ids;
     for (const auto &image_value : images_value->as_array()) {
         if (!image_value.is_object()) {
             return std::unexpected("imageSet entries must be objects");
@@ -402,8 +404,8 @@ std::expected<void, std::string> merge_theme_constant_asset(
 std::expected<void, std::string> append_and_merge_theme_constant_assets(
     const boost::json::object &object,
     std::string_view key,
-    const std::filesystem::path &base_dir,
-    boost::unordered_flat_set<std::string> &loaded_paths,
+    const esp_brookesia::lib_utils::Path &base_dir,
+    std::unordered_set<std::string> &loaded_paths,
     boost::json::value &constants,
     std::string_view inline_entry_label)
 {
@@ -432,7 +434,7 @@ std::expected<void, std::string> append_and_merge_theme_constant_assets(
 
 std::expected<SparseThemeAsset, std::string> parse_theme_asset(
     const boost::json::object &object,
-    const std::filesystem::path &base_dir,
+    const esp_brookesia::lib_utils::Path &base_dir,
     const Environment &environment)
 {
     SparseThemeAsset theme;
@@ -456,7 +458,7 @@ std::expected<SparseThemeAsset, std::string> parse_theme_asset(
     }
 
     boost::json::value constants(boost::json::object(), make_gui_json_storage());
-    boost::unordered_flat_set<std::string> loaded_paths;
+    std::unordered_set<std::string> loaded_paths;
     auto merge_result = append_and_merge_theme_constant_assets(
                             object,
                             "assets",

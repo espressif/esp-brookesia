@@ -10,6 +10,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_map>
 #include "brookesia/gui_interface/parser.hpp"
 #include "private/sparse_parser.hpp"
 #include "private/sparse_validator.hpp"
@@ -26,7 +27,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
+#include "brookesia/lib_utils/path.hpp"
 #include <iterator>
 #include <map>
 #include <optional>
@@ -37,8 +38,6 @@
 #include <vector>
 
 #include "boost/json.hpp"
-#include "boost/unordered/unordered_flat_map.hpp"
-#include "boost/unordered/unordered_flat_set.hpp"
 #include "brookesia/service_helper/system/storage.hpp"
 
 #include "private/asset_bundle.hpp"
@@ -135,27 +134,27 @@ struct ExpressionToken {
 
 struct RootAssetEntry {
     boost::json::value value;
-    std::filesystem::path base_dir;
+    esp_brookesia::lib_utils::Path base_dir;
     std::string source_label;
 };
 
 struct PendingRootAssetEntry {
     boost::json::value value;
-    std::filesystem::path path;
-    std::filesystem::path base_dir;
+    esp_brookesia::lib_utils::Path path;
+    esp_brookesia::lib_utils::Path base_dir;
     std::string source_label;
     bool file_backed = false;
 };
 
 struct ResolvedAssetEntry {
     boost::json::value value;
-    std::filesystem::path base_dir;
+    esp_brookesia::lib_utils::Path base_dir;
     std::string source_label;
     std::string type;
 };
 
-using TemplateRawMap = boost::unordered_flat_map<std::string, boost::json::object>;
-using InteractionTemplateRawMap = boost::unordered_flat_map<std::string, boost::json::object>;
+using TemplateRawMap = std::unordered_map<std::string, boost::json::object>;
+using InteractionTemplateRawMap = std::unordered_map<std::string, boost::json::object>;
 
 enum class TokenType {
     Identifier,
@@ -450,7 +449,13 @@ private:
         case TokenType::Identifier:
             return parse_identifier();
         case TokenType::Number: {
-            const auto value = std::stod(current_.text);
+            char *parse_end = nullptr;
+            errno = 0;
+            const double value = std::strtod(current_.text.c_str(), &parse_end);
+            if ((errno != 0) || (parse_end == current_.text.c_str()) || (*parse_end != '\0') ||
+                    !std::isfinite(value)) {
+                return std::unexpected("Invalid number in when expression: " + current_.text);
+            }
             auto advance_result = advance();
             if (!advance_result) {
                 return std::unexpected(advance_result.error());
@@ -586,22 +591,22 @@ private:
 };
 
 std::expected<std::string, std::string> read_text_file(
-    const std::filesystem::path &path, const parser_detail::AssetBundle *bundle = nullptr)
+    const esp_brookesia::lib_utils::Path &path, const parser_detail::AssetBundle *bundle = nullptr)
 ;
 // Opens <root_dir>/assets.bundle when the build enables bundles and the caller can read a local
 // filesystem. Returns nullptr otherwise so every caller keeps the per-file path.
-std::shared_ptr<parser_detail::AssetBundle> open_asset_bundle(const std::filesystem::path &root_dir)
+std::shared_ptr<parser_detail::AssetBundle> open_asset_bundle(const esp_brookesia::lib_utils::Path &root_dir)
 ;
-std::expected<std::vector<std::string>, std::string> read_text_files(const std::vector<std::filesystem::path> &paths)
+std::expected<std::vector<std::string>, std::string> read_text_files(const std::vector<esp_brookesia::lib_utils::Path> &paths)
 ;
 
 std::expected<boost::json::value, std::string> parse_json_text(
-    const std::filesystem::path &path,
+    const esp_brookesia::lib_utils::Path &path,
     const std::string &text)
 ;
 
-std::filesystem::path resolve_path(
-    const std::filesystem::path &base_dir, const std::string &path_string)
+esp_brookesia::lib_utils::Path resolve_path(
+    const esp_brookesia::lib_utils::Path &base_dir, const std::string &path_string)
 ;
 
 std::string normalize_object_key(std::string_view key)
@@ -625,8 +630,8 @@ const boost::json::value *find_child_value(const boost::json::object &object, st
 std::expected<void, std::string> append_root_asset_entries(
     const boost::json::object &object,
     std::string_view key,
-    const std::filesystem::path &base_dir,
-    boost::unordered_flat_set<std::string> &loaded_paths,
+    const esp_brookesia::lib_utils::Path &base_dir,
+    std::unordered_set<std::string> &loaded_paths,
     std::vector<std::string> *dependency_files,
     std::vector<RootAssetEntry> &ordered_entries,
     std::string_view inline_entry_label,
@@ -1406,7 +1411,7 @@ std::expected<SparseStyleSet, std::string> parse_style_set_object(
     const Environment &environment)
 ;
 
-const boost::unordered_flat_set<std::string> &get_theme_subtype_style_keys()
+const std::unordered_set<std::string> &get_theme_subtype_style_keys()
 ;
 
 std::expected<std::map<std::string, SparseStyleSet>, std::string> parse_named_style_map(
@@ -1563,7 +1568,7 @@ std::expected<SparseNode, std::string> parse_view_node(
     ParserNodeTiming *timing = nullptr,
     const std::string *id_override = nullptr);
 std::expected<FontAsset, std::string> parse_font_asset(
-    const boost::json::object &object, const std::filesystem::path &asset_dir);
+    const boost::json::object &object, const esp_brookesia::lib_utils::Path &asset_dir);
 
 std::vector<std::string> split_template_path(std::string_view path)
 ;
@@ -1581,7 +1586,7 @@ std::expected<void, std::string> apply_template_overrides(
 std::expected<void, std::string> expand_template_slots_in_children(
     boost::json::array &children,
     const boost::json::object *slots,
-    boost::unordered_flat_set<std::string> &declared_slots)
+    std::unordered_set<std::string> &declared_slots)
 ;
 
 std::expected<void, std::string> apply_template_slots(
@@ -1661,7 +1666,7 @@ std::expected<uint32_t, std::string> parse_image_font_codepoint(std::string_view
 
 std::expected<std::vector<ImageFontGlyph>, std::string> parse_image_font_glyphs(
     const boost::json::object &object,
-    const std::filesystem::path &asset_dir,
+    const esp_brookesia::lib_utils::Path &asset_dir,
     std::string_view owner)
 ;
 
@@ -1669,21 +1674,21 @@ std::vector<uint32_t> sorted_image_font_codepoints(const std::vector<ImageFontGl
 ;
 
 std::expected<FontAsset, std::string> parse_font_asset(
-    const boost::json::object &object, const std::filesystem::path &asset_dir)
+    const boost::json::object &object, const esp_brookesia::lib_utils::Path &asset_dir)
 ;
 
 std::expected<ImageAsset, std::string> parse_image_asset(
-    const boost::json::object &object, const std::filesystem::path &asset_dir)
+    const boost::json::object &object, const esp_brookesia::lib_utils::Path &asset_dir)
 ;
 
 std::expected<std::vector<FontAsset>, std::string> parse_font_asset_set(
     const boost::json::object &object,
-    const std::filesystem::path &asset_dir)
+    const esp_brookesia::lib_utils::Path &asset_dir)
 ;
 
 std::expected<std::vector<ImageAsset>, std::string> parse_image_asset_set(
     const boost::json::object &object,
-    const std::filesystem::path &asset_dir)
+    const esp_brookesia::lib_utils::Path &asset_dir)
 ;
 
 std::expected<void, std::string> merge_theme_constant_asset(
@@ -1694,15 +1699,15 @@ std::expected<void, std::string> merge_theme_constant_asset(
 std::expected<void, std::string> append_and_merge_theme_constant_assets(
     const boost::json::object &object,
     std::string_view key,
-    const std::filesystem::path &base_dir,
-    boost::unordered_flat_set<std::string> &loaded_paths,
+    const esp_brookesia::lib_utils::Path &base_dir,
+    std::unordered_set<std::string> &loaded_paths,
     boost::json::value &constants,
     std::string_view inline_entry_label)
 ;
 
 std::expected<SparseThemeAsset, std::string> parse_theme_asset(
     const boost::json::object &object,
-    const std::filesystem::path &base_dir,
+    const esp_brookesia::lib_utils::Path &base_dir,
     const Environment &environment)
 ;
 

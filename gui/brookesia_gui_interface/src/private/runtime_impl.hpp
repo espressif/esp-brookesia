@@ -10,6 +10,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_set>
 #include "brookesia/gui_interface/asset_source.hpp"
 #include "brookesia/gui_interface/runtime.hpp"
 #include "brookesia/gui_interface/data_store.hpp"
@@ -42,7 +43,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <exception>
-#include <filesystem>
+#include "brookesia/lib_utils/path.hpp"
 #include <functional>
 #include <iterator>
 #include <map>
@@ -59,8 +60,6 @@
 
 #include "brookesia/lib_utils/signal.hpp"
 #include "boost/json.hpp"
-#include "boost/unordered/unordered_flat_map.hpp"
-#include "boost/unordered/unordered_flat_set.hpp"
 #include "boost/unordered/unordered_node_map.hpp"
 #include "brookesia/service_helper/system/storage.hpp"
 
@@ -98,7 +97,7 @@ static double runtime_profile_us_to_ms(int64_t value_us)
 
 static std::string normalize_file_path(std::string_view file_path)
 {
-    return std::filesystem::path(file_path).lexically_normal().string();
+    return esp_brookesia::lib_utils::Path(file_path).lexically_normal().string();
 }
 
 static bool is_fast_action_event_type(EventType type)
@@ -641,7 +640,7 @@ static std::vector<std::string> normalize_dependency_files(std::vector<std::stri
 {
     std::vector<std::string> normalized;
     normalized.reserve(dependency_files.size());
-    boost::unordered_flat_set<std::string> seen;
+    std::unordered_set<std::string> seen;
     for (auto &file : dependency_files) {
         auto normalized_file = normalize_file_path(file);
         if (seen.insert(normalized_file).second) {
@@ -753,7 +752,7 @@ public:
     friend class Runtime;
 
     struct SubscriptionRegistry {
-        boost::unordered_flat_map<SubscriptionId, std::shared_ptr<std::function<void()>>> disconnect_handlers;
+        std::unordered_map<SubscriptionId, std::shared_ptr<std::function<void()>>> disconnect_handlers;
     };
 
     struct ActionSlot {
@@ -1435,16 +1434,16 @@ public:
         std::chrono::steady_clock::time_point last_live_preview_poll = std::chrono::steady_clock::time_point::min();
         // Round-robin cursor into dependency_files so each poll scans only a time-budgeted slice.
         size_t live_preview_poll_cursor = 0;
-        boost::unordered_flat_map<std::string, ImageAsset> images;
+        std::unordered_map<std::string, ImageAsset> images;
         std::map<std::string, SparseStyleSet> styles;
-        boost::unordered_flat_map<std::string, ScreenFlow> screen_flows;
+        std::unordered_map<std::string, ScreenFlow> screen_flows;
         // NodeRecord keeps pointers into these canonical definitions. SparseNode-based maps preserve
         // references across map growth and make that lifetime guarantee explicit.
         boost::unordered_node_map<std::string, SparseNode> screens;
         boost::unordered_node_map<std::string, SparseNode> templates;
         // Canonical definitions already have stable addresses. Cache their resolved style by pointer
         // instead of retaining a serialized SparseStyle/StateStyle/PartStyle string for every definition.
-        boost::unordered_flat_map<const SparseNode *, std::shared_ptr<const SparseResolvedStyle>> definition_style_cache;
+        std::unordered_map<const SparseNode *, std::shared_ptr<const SparseResolvedStyle>> definition_style_cache;
         // Different definitions often resolve to the same immutable 708-byte SparseResolvedStyle. Keep only
         // weak references here: NodeRecord/definition caches own live results, while the
         // interner provides exact result sharing without extending their lifetime.
@@ -1452,7 +1451,7 @@ public:
         // avoids one hash-table slot and one bucket allocation per unique result.
         std::vector<std::weak_ptr<const SparseResolvedStyle>> resolved_style_intern_cache;
         std::vector<PreloadedImageRecord> preloaded_images;
-        boost::unordered_flat_map<std::string, uint64_t> screen_roots;
+        std::unordered_map<std::string, uint64_t> screen_roots;
         // Eager screens not built during load; warmed on idle or first mount.
         std::vector<std::string> pending_warm_screens;
         // Earliest time the idle warm pass may start. Set when prewarm queues Dynamic screens so
@@ -1475,10 +1474,10 @@ public:
         // ESP this reuses their existing Boost hash template code; specializing every index for a
         // 32-bit value costs several KB of flash. Stored values still originate from 32-bit NodeUid.
         boost::unordered_node_map<uint64_t, NodeRecord> nodes;
-        boost::unordered_flat_map<BackendHandle::Value, uint64_t> handle_to_uid;
+        std::unordered_map<BackendHandle::Value, uint64_t> handle_to_uid;
         // Keys borrow the immutable absolute_path owned by stable NodeRecord allocations. This
         // removes a second path string per node; erase the index entry before erasing the record.
-        boost::unordered_flat_map<std::string_view, uint64_t> absolute_path_to_uid;
+        std::unordered_map<std::string_view, uint64_t> absolute_path_to_uid;
         // Local C++ signal state is rare (8 connected nodes among ~195 live nodes in the measured
         // workload). Keep it sparse instead of embedding an empty shared_ptr in every NodeRecord.
         std::vector<InteractionRecord> interaction_records;
@@ -1504,28 +1503,28 @@ public:
 
     Impl(std::unique_ptr<IBackend> backend_in, RuntimeTaskConfig task_config_in = {});
 
-    boost::unordered_flat_map<std::string, RuntimeFontResource> global_fonts;
-    boost::unordered_flat_map<std::string, RuntimeImageResource> global_images;
-    boost::unordered_flat_map<std::string, SparseThemeAsset> global_themes;
-    boost::unordered_flat_set<std::string> unregistered_global_fonts;
+    std::unordered_map<std::string, RuntimeFontResource> global_fonts;
+    std::unordered_map<std::string, RuntimeImageResource> global_images;
+    std::unordered_map<std::string, SparseThemeAsset> global_themes;
+    std::unordered_set<std::string> unregistered_global_fonts;
     std::vector<std::string> font_registration_order;
     std::vector<std::string> theme_registration_order;
-    boost::unordered_flat_map<std::string, std::string> default_fonts_by_language;
+    std::unordered_map<std::string, std::string> default_fonts_by_language;
     std::string current_language = "en";
     std::string current_theme = "default";
     uint64_t current_style_revision_ = 1;
     // Tracks when the per-document definition caches and exact resolved-style intern pools must be
     // invalidated after the global style inputs change.
     uint64_t style_cache_revision_ = 0;
-    boost::unordered_flat_map<std::string, RunningScreenFlow> running_screen_flows_;
-    boost::unordered_flat_map<std::string, SubscriptionId> event_animation_ids_;
+    std::unordered_map<std::string, RunningScreenFlow> running_screen_flows_;
+    std::unordered_map<std::string, SubscriptionId> event_animation_ids_;
     SubscriptionId next_subscription_id_ = 1;
     std::shared_ptr<SubscriptionRegistry> subscription_registry_ = std::make_shared<SubscriptionRegistry>();
     // Maps every active SubscriptionId returned from subscribe_*_with_id / start_view_animation_with_result
     // to its owning document. Used by unload(document_id) to release subscriptions that the caller
     // forgot (or never bothered) to unsubscribe explicitly, e.g. fire-and-forget animations whose
     // RuntimeAnimationStartResult::subscription_id is discarded.
-    boost::unordered_flat_map<SubscriptionId, DocumentId::Value> subscription_document_ids_;
+    std::unordered_map<SubscriptionId, DocumentId::Value> subscription_document_ids_;
 
     void register_document_subscription(SubscriptionId subscription_id, DocumentId document_id)
     ;
@@ -2064,12 +2063,12 @@ public:
     RuntimeTaskConfig task_config;
     std::shared_ptr<ActionRegistry> action_registry_ = std::make_shared<ActionRegistry>();
     std::mutex fast_action_mutex_;
-    boost::unordered_flat_map<std::string, Event> fast_action_events_;
-    boost::unordered_flat_map<DocumentId::Value, TreeRecord> trees;
+    std::unordered_map<std::string, Event> fast_action_events_;
+    std::unordered_map<DocumentId::Value, TreeRecord> trees;
     // Unmounted Dynamic screens kept resident by BROOKESIA_GUI_INTERFACE_KEEP_DYNAMIC_SCREENS,
     // in least-recently-unmounted order. Kept outside TreeRecord so the tree stays trivially
     // movable for the flat map that stores it.
-    boost::unordered_flat_map<DocumentId::Value, std::deque<std::string>> resident_unmounted_screens;
+    std::unordered_map<DocumentId::Value, std::deque<std::string>> resident_unmounted_screens;
     // A3: null when BROOKESIA_GUI_INTERFACE_STYLE_POOL_SLOTS is 0. Interior styles hold a
     // shared_ptr to it through their deleter, so the slab outlives every interned style.
     std::shared_ptr<SparseResolvedStylePool> resolved_style_pool_;

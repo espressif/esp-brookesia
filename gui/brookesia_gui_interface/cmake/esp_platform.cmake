@@ -10,3 +10,12 @@ idf_component_register(
 
 include(package_manager)
 cu_pkg_define_version(${COMPONENT_DIR})
+
+# ESP-IDF profile: compile without C++ exceptions. Keep RTTI enabled so public
+# polymorphic types (e.g. MemoryDataStore : public IDataStore) still emit
+# typeinfo for downstream RTTI callers. The parser/runtime are
+# std::expected/error_code based throughout; with exceptions disabled,
+# out-of-memory during document load aborts instead of returning an error.
+if(CONFIG_BROOKESIA_GUI_INTERFACE_NO_EXCEPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -fno-exceptions)
+endif()

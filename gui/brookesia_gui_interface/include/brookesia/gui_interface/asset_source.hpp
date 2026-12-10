@@ -6,7 +6,7 @@
 #pragma once
 
 #include <cstdint>
-#include <filesystem>
+#include "brookesia/lib_utils/path.hpp"
 #include <optional>
 #include <string>
 
@@ -23,7 +23,7 @@ namespace esp_brookesia::gui {
  * A thread-local AssetBundleReadScope can restrict the lookup to one document's hold,
  * or skip the bundle for a root whose document is reading source files.
  */
-std::optional<std::string> read_bundled_asset(const std::filesystem::path &path);
+std::optional<std::string> read_bundled_asset(const esp_brookesia::lib_utils::Path &path);
 
 // Active while one document's images are loaded or released. The image cache appends
 // bundled_asset_read_token() so two documents can keep different bytes for one path.
