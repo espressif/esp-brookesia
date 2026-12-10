@@ -1114,11 +1114,15 @@ export function getLocalProjectInfo(rawDirPath) {
   };
 }
 
-export function startProjectFolderOpener(command, args, { waitForStartup = true } = {}) {
+export function startProjectFolderOpener(
+  command,
+  args,
+  { waitForStartup = true, windowsHide = false } = {},
+) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer;
-    const child = spawn(command, args, { detached: true, windowsHide: true, stdio: 'ignore' });
+    const child = spawn(command, args, { detached: true, windowsHide, stdio: 'ignore' });
     const finish = (error) => {
       if (settled) {
         if (error && waitForStartup) console.warn('Project folder opener failed:', error.message);

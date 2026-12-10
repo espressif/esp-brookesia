@@ -393,7 +393,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         "const fs=require('node:fs'); const [release,exited]=process.argv.slice(1); const poll=setInterval(()=>{if(fs.existsSync(release)){fs.writeFileSync(exited,'');clearInterval(poll)}},20);",
         release,
         exited,
-      ]);
+      ], { windowsHide: true });
       expect(fs.existsSync(release)).toBe(false);
       expect(fs.existsSync(exited)).toBe(false);
     } finally {
@@ -406,10 +406,10 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
   it('reports missing and immediately failing folder launchers', async () => {
     const directory = makeTempDir('studio-opener-failure-');
     await expect(
-      startProjectFolderOpener(path.join(directory, 'missing-opener'), []),
+      startProjectFolderOpener(path.join(directory, 'missing-opener'), [], { windowsHide: true }),
     ).rejects.toThrow(/ENOENT/);
     await expect(
-      startProjectFolderOpener(process.execPath, ['-e', 'process.exit(23)']),
+      startProjectFolderOpener(process.execPath, ['-e', 'process.exit(23)'], { windowsHide: true }),
     ).rejects.toThrow(/code 23/);
   });
 
@@ -430,7 +430,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           "import cp from 'node:child_process';",
           "import {syncBuiltinESMExports} from 'node:module';",
           'const launches=[];const original=cp.spawn;',
-          "cp.spawn=(command,args,options)=>{launches.push({command,args});return original(process.execPath,['-e',''],options)};",
+          "cp.spawn=(command,args,options)=>{launches.push({command,args,windowsHide:options?.windowsHide});return original(process.execPath,['-e',''],{...options,windowsHide:true})};",
           'syncBuiltinESMExports();',
           `const {revealLocalProjectDirectory}=await import(${JSON.stringify(workspaceFsUrl)});`,
           'const [directory,file,missing]=process.argv.slice(1);',
@@ -455,6 +455,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     });
     expect(result.launches).toHaveLength(1);
     expect(result.launches[0].args).toEqual([project.dirPath]);
+    expect(result.launches[0].windowsHide).toBe(false);
     expect(fs.readFileSync(metadata, 'utf8')).toBe('{broken');
   });
 

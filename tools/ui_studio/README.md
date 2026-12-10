@@ -220,7 +220,7 @@ Agent 的修改也能通过顶部的撤销按钮撤回。完成后确认顶部�
 | `studio_interact`          | 在实测模式中点击、拖动或输入       |
 | `studio_export_project`    | 执行导出预检、生成截图与 ZIP       |
 
-还需要应用构建、仿真和部署工具时，可使用 [Brookesia App Dev 插件](../../plugins/brookesia-app-dev/README.md#ui-studio-live-canvas)。自动启动 Studio 的 stdio 配置见 [开发者文档](./DEVELOPMENT.md#stdio-连接)。
+还需要应用构建、仿真和部署工具时，可配合使用 `@brookesia/app-dev-plugin`。自动启动 Studio 的 stdio 配置见 [开发者文档](./DEVELOPMENT.md#stdio-连接)。
 
 ## 导出与固件交付
 
