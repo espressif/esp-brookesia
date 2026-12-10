@@ -1,5 +1,14 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(path): add `brookesia/lib_utils/path.hpp`, a minimal header-only `Path` replacement for `std::filesystem::path` (join/decompose/normalize/iterate/hash, supporting POSIX `/` and Windows drive `X:/` roots) to avoid linking libstdc++ filesystem.
+- feat(check): `BROOKESIA_CHECK_EXCEPTION_*` macros degrade to plain execution in `-fno-exceptions` translation units; signal, FunctionGuard and describe helpers gained no-exceptions paths (strtoull/strtoll parsing, noexcept disconnect semantics preserved).
+- feat(build): provide a weak `boost::throw_exception()` fallback (`src/no_exceptions.cpp`) for `-fno-exceptions` translation units instantiating Boost headers; abort semantics per Boost contract.
+
+
 ## v0.8.5 - 2026-11-26
 
 ### Enhancements:

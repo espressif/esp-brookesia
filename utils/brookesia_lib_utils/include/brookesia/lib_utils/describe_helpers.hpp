@@ -6,7 +6,9 @@
 #pragma once
 
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -611,16 +613,19 @@ bool describe_from_json(const boost::json::value &j, T &value)
         if (hex_str.empty()) {
             return false;
         }
-        try {
-            // Parse hex string to uintptr_t
-            uintptr_t addr = std::stoull(hex_str, nullptr, 16);
-            // Convert to pointer: first to void*, then to target pointer type
-            void *void_ptr = reinterpret_cast<void *>(addr);
-            value = reinterpret_cast<T>(void_ptr);
-            return true;
-        } catch (const std::exception &) {
+        // Parse hex string to uintptr_t without throwing so this works under
+        // both exception-enabled and -fno-exceptions builds.
+        char *end_ptr = nullptr;
+        errno = 0;
+        unsigned long long addr_ll = std::strtoull(hex_str.c_str(), &end_ptr, 16);
+        if ((errno == ERANGE) || (end_ptr == hex_str.c_str())) {
             return false; // Invalid hex format
         }
+        uintptr_t addr = static_cast<uintptr_t>(addr_ll);
+        // Convert to pointer: first to void*, then to target pointer type
+        void *void_ptr = reinterpret_cast<void *>(addr);
+        value = reinterpret_cast<T>(void_ptr);
+        return true;
     }
     // std::monostate - deserialize from null
     else if constexpr (std::is_same_v<T, std::monostate>) {
@@ -720,14 +725,20 @@ bool describe_from_json(const boost::json::value &j, T &value)
             } else if constexpr (std::is_integral_v<typename T::key_type>) {
                 // Optimize: avoid temporary string construction
                 std::string key_string(key_str);
-                try {
-                    if constexpr (std::is_signed_v<typename T::key_type>) {
-                        key = static_cast<typename T::key_type>(std::stoll(key_string));
-                    } else {
-                        key = static_cast<typename T::key_type>(std::stoull(key_string));
+                char *end_ptr = nullptr;
+                errno = 0;
+                if constexpr (std::is_signed_v<typename T::key_type>) {
+                    long long parsed = std::strtoll(key_string.c_str(), &end_ptr, 10);
+                    if ((errno == ERANGE) || (end_ptr == key_string.c_str())) {
+                        return false;  // Invalid key format
                     }
-                } catch (const std::exception &) {
-                    return false;  // Invalid key format
+                    key = static_cast<typename T::key_type>(parsed);
+                } else {
+                    unsigned long long parsed = std::strtoull(key_string.c_str(), &end_ptr, 10);
+                    if ((errno == ERANGE) || (end_ptr == key_string.c_str())) {
+                        return false;  // Invalid key format
+                    }
+                    key = static_cast<typename T::key_type>(parsed);
                 }
             } else if constexpr (detail::is_described_enum_v<typename T::key_type>) {
                 if (!describe_string_to_enum(std::string(key_str), key)) {

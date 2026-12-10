@@ -50,6 +50,7 @@
  * @param process_code Code block executed when @p expression throws `std::exception`.
  * @param ... Compatibility arguments kept for legacy call sites and ignored in this mode.
  */
+#if defined(__cpp_exceptions) && __cpp_exceptions
 #define BROOKESIA_CHECK_EXCEPTION_EXECUTE(expression, process_code, ...) do { \
         try { \
             expression; \
@@ -57,6 +58,13 @@
             { process_code } \
         } \
     } while(0)
+#else
+/* No-exceptions build (-fno-exceptions): exceptions cannot be caught, so
+ * the fallback code is unreachable; execute the expression directly. */
+#define BROOKESIA_CHECK_EXCEPTION_EXECUTE(expression, process_code, ...) do { \
+        expression; \
+    } while(0)
+#endif
 
 /**
  * @brief Execute a fallback code block when an ESP-IDF error code is not `ESP_OK`.
@@ -124,6 +132,7 @@
  * @param process_code Code block executed when @p expression throws `std::exception`.
  * @param ... Optional code block executed after the built-in log and before @p process_code.
  */
+#if defined(__cpp_exceptions) && __cpp_exceptions
 #define BROOKESIA_CHECK_EXCEPTION_EXECUTE(expression, process_code, ...) do { \
         try { \
             expression; \
@@ -133,6 +142,12 @@
             { process_code } \
         } \
     } while(0)
+#else
+/* No-exceptions build (-fno-exceptions): see the NONE-mode variant above. */
+#define BROOKESIA_CHECK_EXCEPTION_EXECUTE(expression, process_code, ...) do { \
+        expression; \
+    } while(0)
+#endif
 
 /**
  * @brief Log an ESP-IDF error check failure and execute a fallback code block.
@@ -204,13 +219,20 @@
  * @param expression Expression to evaluate inside a `try` block.
  * @param ... Compatibility arguments kept for legacy call sites and ignored in this mode.
  */
+#if defined(__cpp_exceptions) && __cpp_exceptions
 #define BROOKESIA_CHECK_EXCEPTION_EXECUTE(expression, ...) do { \
         try {  \
             expression;  \
         } catch (const std::exception &e) {  \
             assert(false);  \
         }  \
-    } while(0)  \
+    } while(0)
+#else
+/* No-exceptions build (-fno-exceptions): see the NONE-mode variant above. */
+#define BROOKESIA_CHECK_EXCEPTION_EXECUTE(expression, ...) do { \
+        expression; \
+    } while(0)
+#endif
 
 /**
  * @brief Assert when an ESP-IDF error code is not `ESP_OK`.

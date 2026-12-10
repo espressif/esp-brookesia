@@ -155,30 +155,43 @@ struct SlotControl {
     bool disconnect_and_wait() noexcept
     {
         std::function<void()> detach;
-        try {
+        auto take_detach = [this, &detach]() -> bool {
             std::unique_lock<std::mutex> lock(mutex);
             connected = false;
-            if (inflight == 0) {
+            if (inflight == 0)
+            {
                 detach = std::move(detach_fn);
-            } else if (running_on_this_thread_locked() || inside_signal_emission()) {
+            } else if (running_on_this_thread_locked() || inside_signal_emission())
+            {
                 // Already inside a callback: do not wait. Two callbacks that
                 // cancel each other would otherwise wait forever.
                 return false;
-            } else {
+            } else
+            {
                 wait_until_idle(lock);
                 detach = std::move(detach_fn);
+            }
+            return true;
+        };
+#if defined(__cpp_exceptions) && __cpp_exceptions
+        try {
+            if (!take_detach()) {
+                return false;
+            }
+            if (detach) {
+                detach();
             }
         } catch (...) {
             return false;
         }
-        if (!detach) {
-            return true;
-        }
-        try {
-            detach();
-        } catch (...) {
+#else
+        if (!take_detach()) {
             return false;
         }
+        if (detach) {
+            detach();
+        }
+#endif
         return true;
     }
 
@@ -189,8 +202,8 @@ struct SlotControl {
 
     void disconnect_without_wait() noexcept
     {
-        std::function<void()> detach;
-        try {
+        auto run = [this]() {
+            std::function<void()> detach;
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 connected = false;
@@ -201,9 +214,16 @@ struct SlotControl {
             if (detach) {
                 detach();
             }
+        };
+#if defined(__cpp_exceptions) && __cpp_exceptions
+        try {
+            run();
         } catch (...) {
             // Destruction of the connection must not throw.
         }
+#else
+        run();
+#endif
     }
 
     bool is_connected() const
