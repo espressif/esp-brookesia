@@ -1,4 +1,15 @@
 menu "ESP-Brookesia: GUI LVGL Configurations"
+
+    config BROOKESIA_GUI_LVGL_NO_EXCEPTIONS
+        bool "Build without C++ exceptions"
+        default n
+        help
+            Compile this component with -fno-exceptions on ESP-IDF to reduce
+            firmware size (RTTI remains enabled so public polymorphic types
+            such as lvgl::Backend retain typeinfo for RTTI callers). The
+            component's APIs are std::expected/error_code based; when enabled,
+            allocation failures abort instead of throwing. Disabled by default
+            to keep the standard ESP-IDF exception model for this component.
     config BROOKESIA_GUI_LVGL_DEFAULT_CONFIGS
         bool
         select LV_USE_LABEL
