@@ -1755,6 +1755,22 @@ export function reorderChildInBundle(
   });
 }
 
+function stripRelativePlacementForMode(
+  child: JsonUiNode,
+  placement: NonNullable<JsonUiNode['placement']>,
+  templatesById: Map<string, JsonUiTemplateAsset>,
+): NonNullable<JsonUiNode['placement']> {
+  const { relativeTo: _rel, align: _align, offsetX: _ox, offsetY: _oy, ...rest } = placement;
+  const cleaned: NonNullable<JsonUiNode['placement']> = { ...rest };
+  if (child.type === 'templateRef') {
+    const masterRel = templatesById.get(child.templateId ?? '')?.node?.placement?.relativeTo;
+    if (typeof masterRel === 'string' && masterRel.trim().length > 0) {
+      cleaned.relativeTo = '';
+    }
+  }
+  return cleaned;
+}
+
 export function convertContainerLayoutMode(
   bundle: JsonUiPackageBundle,
   containerPath: string,
@@ -1781,15 +1797,22 @@ export function convertContainerLayoutMode(
         const f = frameByPath.get(childPath);
         if (!f) return child;
         const prevPl = readEffectivePlacementForMove(child, templatesById) ?? {};
-        return writeNodePlacementRespectingTemplateRef(child, {
-          ...prevPl,
-          mode: 'absolute',
-          x: formatScalarPreservingUnit(f.localX, prevPl.x, density),
-          y: formatScalarPreservingUnit(f.localY, prevPl.y, density),
-          width: formatScalarPreservingUnit(f.width, prevPl.width, density, true),
-          height: formatScalarPreservingUnit(f.height, prevPl.height, density, true),
-          flexGrow: 0,
-        });
+        return writeNodePlacementRespectingTemplateRef(
+          child,
+          stripRelativePlacementForMode(
+            child,
+            {
+              ...prevPl,
+              mode: 'absolute',
+              x: formatScalarPreservingUnit(f.localX, prevPl.x, density),
+              y: formatScalarPreservingUnit(f.localY, prevPl.y, density),
+              width: formatScalarPreservingUnit(f.width, prevPl.width, density, true),
+              height: formatScalarPreservingUnit(f.height, prevPl.height, density, true),
+              flexGrow: 0,
+            },
+            templatesById,
+          ),
+        );
       });
     } else if (nextLayoutType === 'flex' && prevLayoutType === 'none') {
       const flow = targetFlexFlow ?? container.layout?.flexFlow ?? 'column';
@@ -1803,10 +1826,17 @@ export function convertContainerLayoutMode(
         })
         .map((child) => {
           const prevPl = readEffectivePlacementForMove(child, templatesById) ?? {};
-          return writeNodePlacementRespectingTemplateRef(child, {
-            ...prevPl,
-            mode: 'flow',
-          });
+          return writeNodePlacementRespectingTemplateRef(
+            child,
+            stripRelativePlacementForMode(
+              child,
+              {
+                ...prevPl,
+                mode: 'flow',
+              },
+              templatesById,
+            ),
+          );
         });
     } else if (nextLayoutType === 'grid') {
       const existingCols = container.layout?.gridTemplateColumns;
@@ -1814,15 +1844,22 @@ export function convertContainerLayoutMode(
         Array.isArray(existingCols) && existingCols.length > 0 ? existingCols.length : 2;
       nextChildren = children.map((child, idx) => {
         const prevPl = readEffectivePlacementForMove(child, templatesById) ?? {};
-        return writeNodePlacementRespectingTemplateRef(child, {
-          ...prevPl,
-          mode: 'flow',
-          gridColumn: prevPl.gridColumn ?? idx % colCount,
-          gridRow: prevPl.gridRow ?? Math.floor(idx / colCount),
-          gridColumnSpan: Math.max(1, prevPl.gridColumnSpan ?? 1),
-          gridRowSpan: Math.max(1, prevPl.gridRowSpan ?? 1),
-          alignSelf: prevPl.alignSelf ?? 'stretch',
-        });
+        return writeNodePlacementRespectingTemplateRef(
+          child,
+          stripRelativePlacementForMode(
+            child,
+            {
+              ...prevPl,
+              mode: 'flow',
+              gridColumn: prevPl.gridColumn ?? idx % colCount,
+              gridRow: prevPl.gridRow ?? Math.floor(idx / colCount),
+              gridColumnSpan: Math.max(1, prevPl.gridColumnSpan ?? 1),
+              gridRowSpan: Math.max(1, prevPl.gridRowSpan ?? 1),
+              alignSelf: prevPl.alignSelf ?? 'stretch',
+            },
+            templatesById,
+          ),
+        );
       });
     }
 
@@ -2481,9 +2518,13 @@ export function groupNodesIntoContainer(
   selectedPaths: string[],
   frameByPath: Map<string, WasmResolvedFrame>,
   density = 1,
-): { bundle: JsonUiPackageBundle; groupPath: string | null } {
+): {
+  bundle: JsonUiPackageBundle;
+  groupPath: string | null;
+  remappedPaths: Array<{ oldPath: string; newPath: string }>;
+} {
   const validPaths = selectedPaths.filter((p) => p.split('/').filter(Boolean).length >= 2);
-  if (validPaths.length === 0) return { bundle, groupPath: null };
+  if (validPaths.length === 0) return { bundle, groupPath: null, remappedPaths: [] };
 
   const firstSegs = validPaths[0].split('/').filter(Boolean);
   const parentPath = `/${firstSegs.slice(0, -1).join('/')}`;
@@ -2491,11 +2532,11 @@ export function groupNodesIntoContainer(
   const sameParentPaths = validPaths.filter(
     (p) => `/${p.split('/').filter(Boolean).slice(0, -1).join('/')}` === parentPath,
   );
-  if (sameParentPaths.length === 0) return { bundle, groupPath: null };
+  if (sameParentPaths.length === 0) return { bundle, groupPath: null, remappedPaths: [] };
 
   const parentNode = findNodeInBundle(bundle, parentPath);
   if (!parentNode || !Array.isArray(parentNode.children)) {
-    return { bundle, groupPath: null };
+    return { bundle, groupPath: null, remappedPaths: [] };
   }
 
   const selectedIdSet = new Set(
@@ -2510,12 +2551,14 @@ export function groupNodesIntoContainer(
   const templatesById = new Map(listTemplatesInBundle(bundle).map((t) => [t.id, t.asset]));
 
   let createdGroupPath: string | null = null;
+  let groupedChildIds: string[] = [];
   const nextBundle = updateNodeInBundle(bundle, parentPath, (parent) => {
     const children = Array.isArray(parent.children) ? [...parent.children] : [];
     const firstIdx = children.findIndex((c) => c.id && selectedIdSet.has(c.id));
     if (firstIdx < 0) return parent;
 
     const groupedChildren = children.filter((c) => c.id && selectedIdSet.has(c.id));
+    groupedChildIds = groupedChildren.map((c) => c.id).filter((id): id is string => Boolean(id));
     const remainingChildren = children.filter((c) => !c.id || !selectedIdSet.has(c.id));
 
     const groupId = generateUniqueChildId({ ...parent, children: remainingChildren }, 'group');
@@ -2591,7 +2634,18 @@ export function groupNodesIntoContainer(
     return { ...parent, children: remainingChildren };
   });
 
-  return { bundle: nextBundle, groupPath: createdGroupPath };
+  const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
+  let finalBundle = nextBundle;
+  if (createdGroupPath) {
+    for (const childId of groupedChildIds) {
+      const oldPath = `${parentPath}/${childId}`;
+      const newPath = `${createdGroupPath}/${childId}`;
+      remappedPaths.push({ oldPath, newPath });
+      finalBundle = remapScreenNodeReferences(finalBundle, oldPath, newPath);
+    }
+  }
+
+  return { bundle: finalBundle, groupPath: createdGroupPath, remappedPaths };
 }
 
 /**
@@ -2603,9 +2657,13 @@ export function ungroupContainerNode(
   containerPath: string,
   frameByPath: Map<string, WasmResolvedFrame>,
   density = 1,
-): { bundle: JsonUiPackageBundle; releasedPaths: string[] } {
+): {
+  bundle: JsonUiPackageBundle;
+  releasedPaths: string[];
+  remappedPaths: Array<{ oldPath: string; newPath: string }>;
+} {
   const segs = containerPath.split('/').filter(Boolean);
-  if (segs.length < 2) return { bundle, releasedPaths: [] };
+  if (segs.length < 2) return { bundle, releasedPaths: [], remappedPaths: [] };
 
   const containerId = segs[segs.length - 1];
   const parentPath = `/${segs.slice(0, -1).join('/')}`;
@@ -2619,7 +2677,7 @@ export function ungroupContainerNode(
     containerNode.children.length === 0 ||
     !parentNode
   ) {
-    return { bundle, releasedPaths: [] };
+    return { bundle, releasedPaths: [], remappedPaths: [] };
   }
 
   const parentLayout = parentNode.layout?.type ?? 'none';
@@ -2627,6 +2685,7 @@ export function ungroupContainerNode(
   const containerFrame = frameByPath.get(containerPath);
   const templatesById = new Map(listTemplatesInBundle(bundle).map((t) => [t.id, t.asset]));
   const releasedPaths: string[] = [];
+  const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
 
   const nextBundle = updateNodeInBundle(bundle, parentPath, (parent) => {
     const siblings = Array.isArray(parent.children) ? [...parent.children] : [];
@@ -2655,10 +2714,17 @@ export function ungroupContainerNode(
       const prevPl = readEffectivePlacementForMove(cloned, templatesById) ?? {};
 
       if (parentLayout === 'flex' || parentLayout === 'grid') {
-        cloned = writeNodePlacementRespectingTemplateRef(cloned, {
-          ...prevPl,
-          mode: 'flow',
-        });
+        cloned = writeNodePlacementRespectingTemplateRef(
+          cloned,
+          stripRelativePlacementForMode(
+            cloned,
+            {
+              ...prevPl,
+              mode: 'flow',
+            },
+            templatesById,
+          ),
+        );
       } else {
         const fallbackX = (containerFrame?.localX ?? 0) + (parseScalarPx(prevPl.x, density) ?? 0);
         const fallbackY = (containerFrame?.localY ?? 0) + (parseScalarPx(prevPl.y, density) ?? 0);
@@ -2666,15 +2732,26 @@ export function ungroupContainerNode(
           childFrame && parentFrame ? childFrame.x - parentFrame.contentX : fallbackX;
         const newLocalY =
           childFrame && parentFrame ? childFrame.y - parentFrame.contentY : fallbackY;
-        cloned = writeNodePlacementRespectingTemplateRef(cloned, {
-          ...prevPl,
-          mode: 'absolute',
-          x: formatScalarPreservingUnit(newLocalX, prevPl.x, density, true),
-          y: formatScalarPreservingUnit(newLocalY, prevPl.y, density, true),
-        });
+        cloned = writeNodePlacementRespectingTemplateRef(
+          cloned,
+          stripRelativePlacementForMode(
+            cloned,
+            {
+              ...prevPl,
+              mode: 'absolute',
+              x: formatScalarPreservingUnit(newLocalX, prevPl.x, density, true),
+              y: formatScalarPreservingUnit(newLocalY, prevPl.y, density, true),
+            },
+            templatesById,
+          ),
+        );
       }
 
-      releasedPaths.push(`${parentPath}/${nextId}`);
+      const newNodePath = `${parentPath}/${nextId}`;
+      releasedPaths.push(newNodePath);
+      if (child.id) {
+        remappedPaths.push({ oldPath: `${containerPath}/${origId}`, newPath: newNodePath });
+      }
       return cloned;
     });
 
@@ -2682,7 +2759,12 @@ export function ungroupContainerNode(
     return { ...parent, children: siblings };
   });
 
-  return { bundle: nextBundle, releasedPaths };
+  let finalBundle = nextBundle;
+  for (const { oldPath, newPath } of remappedPaths) {
+    finalBundle = remapScreenNodeReferences(finalBundle, oldPath, newPath);
+  }
+
+  return { bundle: finalBundle, releasedPaths, remappedPaths };
 }
 
 export function deleteNodesFromBundle(
@@ -2800,6 +2882,42 @@ export function ensurePlaceholderImageInBundle(bundle: JsonUiPackageBundle): Jso
   });
 }
 
+function getImageSetDir(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const idx = normalized.lastIndexOf('/');
+  return idx >= 0 ? normalized.slice(0, idx + 1) : '';
+}
+
+function resolveImageBinaryKey(imageSetDir: string, src: string): string {
+  const clean = String(src || '').replace(/^\.\//, '');
+  if (!clean) return '';
+  if (clean.startsWith('/') || !imageSetDir) return clean.replace(/^\/+/, '');
+  return `${imageSetDir}${clean}`;
+}
+
+export function allocateUniqueImageId(bundle: JsonUiPackageBundle, rawId: string): string {
+  const baseId = rawId.replace(/[^a-zA-Z0-9_]/g, '_') || `img_${Date.now()}`;
+  const usedIds = new Set<string>();
+  for (const asset of listAuthoredBundleAssets(bundle)) {
+    if (
+      asset &&
+      typeof asset === 'object' &&
+      (asset as { type?: string }).type === 'imageSet' &&
+      Array.isArray((asset as JsonUiImageSetAsset).images)
+    ) {
+      for (const img of (asset as JsonUiImageSetAsset).images) {
+        if (img && typeof img.id === 'string') usedIds.add(img.id);
+      }
+    }
+  }
+  if (!usedIds.has(baseId)) return baseId;
+  let suffix = 2;
+  while (usedIds.has(`${baseId}_${suffix}`)) {
+    suffix++;
+  }
+  return `${baseId}_${suffix}`;
+}
+
 export function registerImageAssetInBundle(
   bundle: JsonUiPackageBundle,
   params: {
@@ -2812,18 +2930,51 @@ export function registerImageAssetInBundle(
 ): JsonUiPackageBundle {
   const nextFiles = structuredClone(bundle.files);
   const nextBinary = { ...bundle.binaryAssets };
-  const cleanId = params.id.replace(/[^a-zA-Z0-9_]/g, '_') || `img_${Date.now()}`;
-  const cleanFileName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const binPath = `images/${cleanFileName}`;
-  nextBinary[binPath] = params.bytes;
+  const cleanId = allocateUniqueImageId(bundle, params.id);
+  const cleanFileName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_') || `${cleanId}.png`;
 
   const indexKey = 'images/index.json';
+  const targetDir = getImageSetDir(indexKey);
+  const existingBinaryKeys = new Set<string>(
+    Object.keys(nextBinary).map((k) => k.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase()),
+  );
+  for (const [fp, asset] of Object.entries(bundle.files)) {
+    if (
+      asset &&
+      typeof asset === 'object' &&
+      (asset as { type?: string }).type === 'imageSet' &&
+      Array.isArray((asset as JsonUiImageSetAsset).images)
+    ) {
+      const dir = getImageSetDir(fp);
+      for (const img of (asset as JsonUiImageSetAsset).images) {
+        const key = resolveImageBinaryKey(dir, img.src);
+        if (key) existingBinaryKeys.add(key.toLowerCase());
+      }
+    }
+  }
+
+  let finalFileName = cleanFileName;
+  if (existingBinaryKeys.has(resolveImageBinaryKey(targetDir, finalFileName).toLowerCase())) {
+    const dotIdx = cleanFileName.lastIndexOf('.');
+    const stem = dotIdx > 0 ? cleanFileName.slice(0, dotIdx) : cleanFileName;
+    const ext = dotIdx > 0 ? cleanFileName.slice(dotIdx) : '';
+    let suffix = 2;
+    let candidate = `${stem}_${suffix}${ext}`;
+    while (existingBinaryKeys.has(resolveImageBinaryKey(targetDir, candidate).toLowerCase())) {
+      suffix++;
+      candidate = `${stem}_${suffix}${ext}`;
+    }
+    finalFileName = candidate;
+  }
+
+  const binPath = resolveImageBinaryKey(targetDir, finalFileName);
+  nextBinary[binPath] = params.bytes;
+
   const existingIndex = nextFiles[indexKey] as JsonUiImageSetAsset | undefined;
   const currentImages = Array.isArray(existingIndex?.images) ? [...existingIndex.images] : [];
-  const filtered = currentImages.filter((img) => img.id !== cleanId);
-  filtered.push({
+  currentImages.push({
     id: cleanId,
-    src: cleanFileName,
+    src: finalFileName,
     width: params.width,
     height: params.height,
     preload: true,
@@ -2831,7 +2982,7 @@ export function registerImageAssetInBundle(
 
   nextFiles[indexKey] = {
     type: 'imageSet',
-    images: filtered,
+    images: currentImages,
   } satisfies JsonUiImageSetAsset;
 
   ensureRootAssetRegistered(nextFiles, indexKey, true);
@@ -3370,8 +3521,16 @@ export function duplicateScreenInBundle(
     for (const ev of events) {
       if (!ev || !Array.isArray(ev.effects)) continue;
       for (const eff of ev.effects) {
-        if (eff && typeof eff.target === 'string') {
+        if (!eff) continue;
+        if (typeof eff.target === 'string') {
           eff.target = rewritePathForDuplicatedScreen(eff.target);
+        }
+        if (Array.isArray(eff.updates)) {
+          for (const upd of eff.updates) {
+            if (upd && typeof upd.target === 'string') {
+              upd.target = rewritePathForDuplicatedScreen(upd.target);
+            }
+          }
         }
       }
     }
@@ -3385,16 +3544,41 @@ export function duplicateScreenInBundle(
           String(cur.keyboardProps.targetTextInput),
         );
       }
+      if (cur.placement?.relativeTo && typeof cur.placement.relativeTo === 'string') {
+        cur.placement.relativeTo = rewritePathForDuplicatedScreen(cur.placement.relativeTo);
+      }
       rewriteEventsTargets(cur.events);
       if (cur.overrides && typeof cur.overrides === 'object') {
         for (const ov of Object.values(cur.overrides)) {
           if (ov && typeof ov === 'object') {
-            rewriteEventsTargets((ov as { events?: JsonUiEventBinding[] }).events);
+            const ovObj = ov as {
+              events?: JsonUiEventBinding[];
+              keyboardProps?: { targetTextInput?: string };
+              placement?: { relativeTo?: string };
+            };
+            rewriteEventsTargets(ovObj.events);
+            if (ovObj.keyboardProps?.targetTextInput) {
+              ovObj.keyboardProps.targetTextInput = rewritePathForDuplicatedScreen(
+                String(ovObj.keyboardProps.targetTextInput),
+              );
+            }
+            if (ovObj.placement?.relativeTo && typeof ovObj.placement.relativeTo === 'string') {
+              ovObj.placement.relativeTo = rewritePathForDuplicatedScreen(
+                ovObj.placement.relativeTo,
+              );
+            }
           }
         }
       }
       if (Array.isArray(cur.children)) {
         for (const ch of cur.children) fixScreenRefs(ch);
+      }
+      if (cur.slots) {
+        for (const slot of Object.values(cur.slots)) {
+          if (Array.isArray(slot)) {
+            for (const ch of slot) fixScreenRefs(ch);
+          }
+        }
       }
     };
     fixScreenRefs(deduped);
@@ -3602,23 +3786,79 @@ export function renameScreenInBundle(
   }
 
   const oldScreenPrefix = `/${oldScreenId}/`;
-  const patchKeyboardTargetsOnScreen = (node: JsonUiNode) => {
+  const rewriteScreenTarget = (raw: string): string => {
+    if (raw.startsWith(oldScreenPrefix)) {
+      return `/${cleanNewId}/${raw.slice(oldScreenPrefix.length)}`;
+    }
+    if (raw === `/${oldScreenId}`) {
+      return `/${cleanNewId}`;
+    }
+    return raw;
+  };
+  const rewriteScreenEvents = (events?: JsonUiEventBinding[]) => {
+    if (!Array.isArray(events)) return;
+    for (const ev of events) {
+      if (!ev || !Array.isArray(ev.effects)) continue;
+      for (const eff of ev.effects) {
+        if (!eff) continue;
+        if (typeof eff.target === 'string') {
+          eff.target = rewriteScreenTarget(eff.target);
+        }
+        if (Array.isArray(eff.updates)) {
+          for (const upd of eff.updates) {
+            if (upd && typeof upd.target === 'string') {
+              upd.target = rewriteScreenTarget(upd.target);
+            }
+          }
+        }
+      }
+    }
+  };
+  const patchScreenNodeRefs = (node: JsonUiNode) => {
     if (node.keyboardProps?.targetTextInput) {
-      const raw = String(node.keyboardProps.targetTextInput);
-      if (raw.startsWith(oldScreenPrefix)) {
-        node.keyboardProps.targetTextInput = `/${cleanNewId}/${raw.slice(oldScreenPrefix.length)}`;
-      } else if (raw === `/${oldScreenId}`) {
-        node.keyboardProps.targetTextInput = `/${cleanNewId}`;
+      node.keyboardProps.targetTextInput = rewriteScreenTarget(
+        String(node.keyboardProps.targetTextInput),
+      );
+    }
+    if (node.placement?.relativeTo && typeof node.placement.relativeTo === 'string') {
+      node.placement.relativeTo = rewriteScreenTarget(node.placement.relativeTo);
+    }
+    rewriteScreenEvents(node.events);
+    if (node.overrides && typeof node.overrides === 'object') {
+      for (const ov of Object.values(node.overrides)) {
+        if (ov && typeof ov === 'object') {
+          const ovObj = ov as {
+            events?: JsonUiEventBinding[];
+            keyboardProps?: { targetTextInput?: string };
+            placement?: { relativeTo?: string };
+          };
+          rewriteScreenEvents(ovObj.events);
+          if (ovObj.keyboardProps?.targetTextInput) {
+            ovObj.keyboardProps.targetTextInput = rewriteScreenTarget(
+              String(ovObj.keyboardProps.targetTextInput),
+            );
+          }
+          if (ovObj.placement?.relativeTo && typeof ovObj.placement.relativeTo === 'string') {
+            ovObj.placement.relativeTo = rewriteScreenTarget(ovObj.placement.relativeTo);
+          }
+        }
       }
     }
     if (Array.isArray(node.children)) {
-      for (const ch of node.children) patchKeyboardTargetsOnScreen(ch);
+      for (const ch of node.children) patchScreenNodeRefs(ch);
+    }
+    if (node.slots) {
+      for (const slot of Object.values(node.slots)) {
+        if (Array.isArray(slot)) {
+          for (const ch of slot) patchScreenNodeRefs(ch);
+        }
+      }
     }
   };
   if (clonedScreen.node) {
-    patchKeyboardTargetsOnScreen(clonedScreen.node);
+    patchScreenNodeRefs(clonedScreen.node);
   } else if (Array.isArray(clonedScreen.children)) {
-    for (const ch of clonedScreen.children) patchKeyboardTargetsOnScreen(ch);
+    for (const ch of clonedScreen.children) patchScreenNodeRefs(ch);
   }
 
   let next = replaceResolvedStudioAsset(bundle, target, clonedScreen);
@@ -3834,8 +4074,8 @@ export function replaceImageAssetInBundle(
   const nextBinary: Record<string, Uint8Array | string> = { ...bundle.binaryAssets };
   let found = false;
 
-  const usedByOtherImages = new Set<string>();
-  for (const asset of listAuthoredBundleAssets(bundle)) {
+  const usedByOtherBinaryKeys = new Set<string>();
+  const collectImageSetKeys = (dir: string, asset: unknown) => {
     if (
       asset &&
       typeof asset === 'object' &&
@@ -3844,17 +4084,37 @@ export function replaceImageAssetInBundle(
     ) {
       for (const item of (asset as JsonUiImageSetAsset).images) {
         if (item.id === imageId) continue;
-        const clean = String(item.src || '').replace(/^\.\//, '');
-        if (clean) usedByOtherImages.add(clean.toLowerCase());
+        const resolved = resolveImageBinaryKey(dir, item.src);
+        if (resolved) usedByOtherBinaryKeys.add(resolved.toLowerCase());
+      }
+    }
+  };
+  for (const [fp, asset] of Object.entries(bundle.files)) {
+    collectImageSetKeys(getImageSetDir(fp), asset);
+  }
+  const rootAsset = bundle.files['root.json'] as
+    | { assets?: unknown[]; variants?: Array<{ assets?: unknown[] }> }
+    | undefined;
+  if (Array.isArray(rootAsset?.assets)) {
+    for (const entry of rootAsset.assets) collectImageSetKeys('', entry);
+  }
+  if (Array.isArray(rootAsset?.variants)) {
+    for (const variant of rootAsset.variants) {
+      if (Array.isArray(variant?.assets)) {
+        for (const entry of variant.assets) collectImageSetKeys('', entry);
       }
     }
   }
 
   const safeBase = replacement.fileName.replace(/^.*[\\/]/, '').replace(/[^a-zA-Z0-9._-]/g, '_');
   const desiredFileName = safeBase.toLowerCase().endsWith('.png') ? safeBase : `${imageId}.png`;
-  const hasCollision = (name: string) =>
-    usedByOtherImages.has(name.toLowerCase()) ||
-    Object.prototype.hasOwnProperty.call(nextBinary, `images/${name}`);
+  const hasCollision = (dir: string, name: string) => {
+    const resolved = resolveImageBinaryKey(dir, name);
+    return (
+      usedByOtherBinaryKeys.has(resolved.toLowerCase()) ||
+      Object.prototype.hasOwnProperty.call(nextBinary, resolved)
+    );
+  };
 
   for (const [filePath, raw] of Object.entries(nextFiles)) {
     if (
@@ -3863,23 +4123,26 @@ export function replaceImageAssetInBundle(
       (raw as { type?: string }).type === 'imageSet' &&
       Array.isArray((raw as JsonUiImageSetAsset).images)
     ) {
+      const dir = getImageSetDir(filePath);
       const imgSet = raw as JsonUiImageSetAsset;
       const idx = imgSet.images.findIndex((i) => i.id === imageId);
       if (idx >= 0) {
         const prev = imgSet.images[idx];
         const prevCleanSrc = String(prev.src || '').replace(/^\.\//, '');
+        const prevResolvedKey = resolveImageBinaryKey(dir, prevCleanSrc);
         let finalFileName = desiredFileName;
+        const desiredResolvedKey = resolveImageBinaryKey(dir, finalFileName);
         if (
-          usedByOtherImages.has(finalFileName.toLowerCase()) ||
-          (finalFileName !== prevCleanSrc && hasCollision(finalFileName))
+          usedByOtherBinaryKeys.has(desiredResolvedKey.toLowerCase()) ||
+          (finalFileName !== prevCleanSrc && hasCollision(dir, finalFileName))
         ) {
-          if (prevCleanSrc && !usedByOtherImages.has(prevCleanSrc.toLowerCase())) {
+          if (prevCleanSrc && !usedByOtherBinaryKeys.has(prevResolvedKey.toLowerCase())) {
             finalFileName = prevCleanSrc;
           } else {
             const stem = desiredFileName.replace(/\.png$/i, '');
             let candidate = `${stem}_${imageId}.png`;
             let suffix = 2;
-            while (hasCollision(candidate)) {
+            while (hasCollision(dir, candidate)) {
               candidate = `${stem}_${imageId}_${suffix++}.png`;
             }
             finalFileName = candidate;
@@ -3888,9 +4151,9 @@ export function replaceImageAssetInBundle(
         if (
           prevCleanSrc &&
           prevCleanSrc !== finalFileName &&
-          !usedByOtherImages.has(prevCleanSrc.toLowerCase())
+          !usedByOtherBinaryKeys.has(prevResolvedKey.toLowerCase())
         ) {
-          delete nextBinary[`images/${prevCleanSrc}`];
+          delete nextBinary[prevResolvedKey];
           delete nextBinary[prev.src];
         }
         imgSet.images[idx] = {
@@ -3899,7 +4162,7 @@ export function replaceImageAssetInBundle(
           width: replacement.width,
           height: replacement.height,
         };
-        nextBinary[`images/${finalFileName}`] = replacement.bytes;
+        nextBinary[resolveImageBinaryKey(dir, finalFileName)] = replacement.bytes;
         nextFiles[filePath] = imgSet;
         found = true;
         break;
@@ -4072,8 +4335,8 @@ export function deleteImageAssetFromBundle(
 
   const nextFiles = structuredClone(bundle.files);
   const nextBinary = { ...bundle.binaryAssets };
-  const removedTargets: Array<{ rawSrc: string; cleanSrc: string }> = [];
-  const remainingSrcs = new Set<string>();
+  const removedTargets: Array<{ rawSrc: string; resolvedKey: string }> = [];
+  const remainingResolvedKeys = new Set<string>();
   for (const [filePath, raw] of Object.entries(nextFiles)) {
     if (
       raw &&
@@ -4081,40 +4344,50 @@ export function deleteImageAssetFromBundle(
       (raw as { type?: string }).type === 'imageSet' &&
       Array.isArray((raw as JsonUiImageSetAsset).images)
     ) {
+      const dir = getImageSetDir(filePath);
       const imgSet = raw as JsonUiImageSetAsset;
       const target = imgSet.images.find((i) => i.id === imageId);
       if (target) {
         imgSet.images = imgSet.images.filter((i) => i.id !== imageId);
         removedTargets.push({
           rawSrc: target.src,
-          cleanSrc: String(target.src || '').replace(/^\.\//, ''),
+          resolvedKey: resolveImageBinaryKey(dir, target.src),
         });
       }
       for (const item of imgSet.images) {
-        const clean = String(item.src || '').replace(/^\.\//, '');
-        if (clean) remainingSrcs.add(clean.toLowerCase());
+        const resolved = resolveImageBinaryKey(dir, item.src);
+        if (resolved) remainingResolvedKeys.add(resolved.toLowerCase());
       }
       nextFiles[filePath] = imgSet;
     }
   }
-  const nextBundleDraft: JsonUiPackageBundle = { files: nextFiles };
-  for (const asset of listAuthoredBundleAssets(nextBundleDraft)) {
-    if (
-      asset &&
-      typeof asset === 'object' &&
-      (asset as { type?: string }).type === 'imageSet' &&
-      Array.isArray((asset as JsonUiImageSetAsset).images)
-    ) {
-      for (const item of (asset as JsonUiImageSetAsset).images) {
-        if (item.id === imageId) continue;
-        const clean = String(item.src || '').replace(/^\.\//, '');
-        if (clean) remainingSrcs.add(clean.toLowerCase());
+  const nextRoot = nextFiles['root.json'] as
+    | { assets?: unknown[]; variants?: Array<{ assets?: unknown[] }> }
+    | undefined;
+  const collectInlineRemaining = (entries: unknown) => {
+    if (!Array.isArray(entries)) return;
+    for (const asset of entries) {
+      if (
+        asset &&
+        typeof asset === 'object' &&
+        (asset as { type?: string }).type === 'imageSet' &&
+        Array.isArray((asset as JsonUiImageSetAsset).images)
+      ) {
+        for (const item of (asset as JsonUiImageSetAsset).images) {
+          if (item.id === imageId) continue;
+          const resolved = resolveImageBinaryKey('', item.src);
+          if (resolved) remainingResolvedKeys.add(resolved.toLowerCase());
+        }
       }
     }
+  };
+  collectInlineRemaining(nextRoot?.assets);
+  if (Array.isArray(nextRoot?.variants)) {
+    for (const variant of nextRoot.variants) collectInlineRemaining(variant?.assets);
   }
-  for (const { rawSrc, cleanSrc } of removedTargets) {
-    if (cleanSrc && !remainingSrcs.has(cleanSrc.toLowerCase())) {
-      delete nextBinary[`images/${cleanSrc}`];
+  for (const { rawSrc, resolvedKey } of removedTargets) {
+    if (resolvedKey && !remainingResolvedKeys.has(resolvedKey.toLowerCase())) {
+      delete nextBinary[resolvedKey];
       delete nextBinary[rawSrc];
     }
   }

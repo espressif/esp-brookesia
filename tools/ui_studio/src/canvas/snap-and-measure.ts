@@ -801,3 +801,36 @@ export function pickCanvasNodeWithScope(params: {
 export function rectsIntersect(a: RectBox, b: RectBox): boolean {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
+
+export function computeCanvasDrawBoxDp(params: {
+  canvasBox: { x: number; y: number; width: number; height: number };
+  cx: number;
+  cy: number;
+  wasDragged: boolean;
+  parentContentX?: number;
+  parentContentY?: number;
+  defaultWidth: number;
+  defaultHeight: number;
+  density: number;
+}): { x: number; y: number; width: number; height: number } {
+  const scale = params.density > 0 ? params.density : 1;
+  const toDp = (px: number) => Math.round(px / scale);
+  const contentX = params.parentContentX ?? 0;
+  const contentY = params.parentContentY ?? 0;
+  const width = params.wasDragged ? Math.max(16, toDp(params.canvasBox.width)) : params.defaultWidth;
+  const height = params.wasDragged
+    ? Math.max(12, toDp(params.canvasBox.height))
+    : params.defaultHeight;
+  const localX = params.wasDragged
+    ? toDp(params.canvasBox.x - contentX)
+    : Math.round(toDp(params.cx - contentX) - width / 2);
+  const localY = params.wasDragged
+    ? toDp(params.canvasBox.y - contentY)
+    : Math.round(toDp(params.cy - contentY) - height / 2);
+  return {
+    x: Math.max(0, localX),
+    y: Math.max(0, localY),
+    width,
+    height,
+  };
+}

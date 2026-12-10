@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { createClimateHubBenchmarkBundle } from '../src/ir/benchmark-climate-hub.ts';
 import {
+  allocateUniqueImageId,
   buildScreenLayerTree,
+  convertContainerLayoutMode,
   countImageUsagesInBundle,
   deleteImageAssetFromBundle,
   diagnoseBundleCompatibility,
+  duplicateScreenInBundle,
+  groupNodesIntoContainer,
   importJsonUiPayload,
   listScreensInBundle,
+  registerImageAssetInBundle,
+  renameScreenInBundle,
   replaceImageAssetInBundle,
+  ungroupContainerNode,
   updateNodeInBundle,
 } from '../src/ir/bundle-ops.ts';
+import type { JsonUiScreenAsset, WasmResolvedFrame } from '../src/ir/types.ts';
 
 describe('Brookesia UI Studio IR operations', () => {
   it('validates the Climate Hub complex benchmark with 0 compatibility issues', () => {
@@ -154,5 +162,235 @@ describe('Brookesia UI Studio IR operations', () => {
     const deleted = deleteImageAssetFromBundle(bundle, 'unused');
     expect(deleted.error).toBeUndefined();
     expect(deleted.bundle.binaryAssets?.['images/unused.png']).toBeUndefined();
+  });
+
+  it('allocates non-colliding IDs and binary paths when uploading new images', () => {
+    const existingBytes = new Uint8Array([1, 2, 3]);
+    const uploadedBytes = new Uint8Array([9, 8, 7]);
+    const bundle = {
+      files: {
+        'root.json': {
+          type: 'root',
+          version: '0.1.1',
+          assets: ['images/index.json'],
+        },
+        'images/index.json': {
+          type: 'imageSet',
+          images: [{ id: 'banner', src: 'logo.png', width: 20, height: 20, preload: true }],
+        },
+      },
+      binaryAssets: {
+        'images/logo.png': existingBytes,
+      },
+    };
+
+    const nextId = allocateUniqueImageId(bundle, 'banner');
+    expect(nextId).toBe('banner_2');
+
+    const uploaded = registerImageAssetInBundle(bundle, {
+      id: 'banner',
+      fileName: 'logo.png',
+      bytes: uploadedBytes,
+      width: 40,
+      height: 40,
+    });
+    expect(uploaded.binaryAssets?.['images/logo.png']).toEqual(existingBytes);
+    const imgSet = uploaded.files['images/index.json'] as {
+      images: Array<{ id: string; src: string }>;
+    };
+    const added = imgSet.images.find((i) => i.id === 'banner_2')!;
+    expect(added).toBeDefined();
+    expect(added.src).not.toBe('logo.png');
+    expect(uploaded.binaryAssets?.[`images/${added.src}`]).toEqual(uploadedBytes);
+  });
+
+  it('resolves replacement and deletion binary paths relative to the imageSet directory', () => {
+    const oldBytes = new Uint8Array([1, 1, 1]);
+    const newBytes = new Uint8Array([2, 2, 2]);
+    const bundle = {
+      files: {
+        'root.json': {
+          type: 'root',
+          version: '0.1.1',
+          assets: ['assets/icons.json'],
+        },
+        'assets/icons.json': {
+          type: 'imageSet',
+          images: [{ id: 'gear', src: 'gear.png', width: 16, height: 16, preload: true }],
+        },
+      },
+      binaryAssets: {
+        'assets/gear.png': oldBytes,
+      },
+    };
+
+    const replaced = replaceImageAssetInBundle(bundle, 'gear', {
+      fileName: 'gear_v2.png',
+      bytes: newBytes,
+      width: 24,
+      height: 24,
+    });
+    expect(replaced.error).toBeUndefined();
+    expect(replaced.bundle.binaryAssets?.['assets/gear_v2.png']).toEqual(newBytes);
+    expect(replaced.bundle.binaryAssets?.['assets/gear.png']).toBeUndefined();
+    expect(replaced.bundle.binaryAssets?.['images/gear_v2.png']).toBeUndefined();
+
+    const deleted = deleteImageAssetFromBundle(replaced.bundle, 'gear');
+    expect(deleted.error).toBeUndefined();
+    expect(deleted.bundle.binaryAssets?.['assets/gear_v2.png']).toBeUndefined();
+  });
+
+  it('strips relativeTo on direct children and templateRef overrides when converting to flow layout', () => {
+    const bundle = {
+      files: {
+        'root.json': {
+          type: 'root',
+          version: '0.1.1',
+          assets: ['templates/badge.json', 'screens/home.json'],
+        },
+        'templates/badge.json': {
+          type: 'viewTemplate',
+          id: 'badge',
+          node: {
+            type: 'label',
+            placement: { mode: 'relative', relativeTo: '${view.anchor}', align: 'rightMid' },
+            labelProps: { text: 'Badge' },
+          },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          node: {
+            type: 'container',
+            id: 'home',
+            layout: { type: 'none' },
+            children: [
+              {
+                type: 'container',
+                id: 'panel',
+                layout: { type: 'none' },
+                children: [
+                  { type: 'label', id: 'anchor', labelProps: { text: 'A' } },
+                  {
+                    type: 'label',
+                    id: 'direct_rel',
+                    placement: { mode: 'relative', relativeTo: '${view.anchor}', align: 'bottomMid' },
+                    labelProps: { text: 'B' },
+                  },
+                  {
+                    type: 'templateRef',
+                    id: 'tpl_rel',
+                    templateId: 'badge',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const converted = convertContainerLayoutMode(
+      bundle,
+      '/home/panel',
+      'flex',
+      new Map<string, WasmResolvedFrame>(),
+      1,
+      'column',
+    );
+    const panel = (converted.files['screens/home.json'] as JsonUiScreenAsset).node!.children![0];
+    const directRel = panel.children!.find((c) => c.id === 'direct_rel')!;
+    const tplRel = panel.children!.find((c) => c.id === 'tpl_rel')!;
+    expect(directRel.placement?.mode).toBe('flow');
+    expect(directRel.placement?.relativeTo).toBeUndefined();
+    expect(tplRel.overrides?.['.']?.placement?.mode).toBe('flow');
+    expect(tplRel.overrides?.['.']?.placement?.relativeTo).toBe('');
+  });
+
+  it('rewrites nested setProperties targets and event targets on duplicate, rename, group, and ungroup', () => {
+    const bundle = {
+      files: {
+        'root.json': {
+          type: 'root',
+          version: '0.1.1',
+          assets: ['screens/home.json'],
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          node: {
+            type: 'container',
+            id: 'home',
+            layout: { type: 'none' },
+            children: [
+              { type: 'label', id: 'caption', labelProps: { text: 'Hi' } },
+              {
+                type: 'textInput',
+                id: 'input_a',
+                placement: { mode: 'relative', relativeTo: '/home/caption' },
+              },
+              {
+                type: 'keyboard',
+                id: 'kb',
+                keyboardProps: { targetTextInput: '/home/input_a' },
+              },
+              {
+                type: 'button',
+                id: 'btn',
+                events: [
+                  {
+                    trigger: 'clicked',
+                    action: 'go_hi',
+                    effects: [
+                      {
+                        type: 'setProperties',
+                        updates: [{ target: '/home/caption', property: 'text', value: 'Yo' }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const dup = duplicateScreenInBundle(bundle, 'home');
+    expect(dup.newScreenId).toBe('home_2');
+    const dupScreen = dup.bundle.files['screens/home_2.json'] as JsonUiScreenAsset;
+    const dupBtn = dupScreen.node!.children!.find((c) => c.id === 'btn')!;
+    expect(dupBtn.events?.[0].effects?.[0].updates?.[0].target).toBe('/home_2/caption');
+
+    const renamed = renameScreenInBundle(bundle, 'home', 'main');
+    expect(renamed.newScreenId).toBe('main');
+    const renamedScreen = renamed.bundle.files['screens/main.json'] as JsonUiScreenAsset;
+    const renamedBtn = renamedScreen.node!.children!.find((c) => c.id === 'btn')!;
+    const renamedInput = renamedScreen.node!.children!.find((c) => c.id === 'input_a')!;
+    expect(renamedBtn.events?.[0].effects?.[0].updates?.[0].target).toBe('/main/caption');
+    expect(renamedInput.placement?.relativeTo).toBe('/main/caption');
+
+    const grouped = groupNodesIntoContainer(
+      bundle,
+      ['/home/caption', '/home/input_a'],
+      new Map<string, WasmResolvedFrame>(),
+    );
+    expect(grouped.groupPath).toBe('/home/group_1');
+    const groupedScreen = grouped.bundle.files['screens/home.json'] as JsonUiScreenAsset;
+    const groupedBtn = groupedScreen.node!.children!.find((c) => c.id === 'btn')!;
+    const groupedKb = groupedScreen.node!.children!.find((c) => c.id === 'kb')!;
+    expect(groupedBtn.events?.[0].effects?.[0].updates?.[0].target).toBe('/home/group_1/caption');
+    expect(groupedKb.keyboardProps?.targetTextInput).toBe('/home/group_1/input_a');
+
+    const ungrouped = ungroupContainerNode(
+      grouped.bundle,
+      '/home/group_1',
+      new Map<string, WasmResolvedFrame>(),
+    );
+    const ungroupedScreen = ungrouped.bundle.files['screens/home.json'] as JsonUiScreenAsset;
+    const ungroupedBtn = ungroupedScreen.node!.children!.find((c) => c.id === 'btn')!;
+    const ungroupedKb = ungroupedScreen.node!.children!.find((c) => c.id === 'kb')!;
+    expect(ungroupedBtn.events?.[0].effects?.[0].updates?.[0].target).toBe('/home/caption');
+    expect(ungroupedKb.keyboardProps?.targetTextInput).toBe('/home/input_a');
   });
 });

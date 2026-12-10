@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { remapSidecarPathMetadata } from '../src/agent/studio-agent-engine.ts';
 import {
+  computeCanvasDrawBoxDp,
   computeDistanceMeasurements,
   computeFlexReorderTarget,
   computeResizedRect,
@@ -18,7 +20,7 @@ import {
   listScreensInBundle,
   reorderChildInBundle,
 } from '../src/ir/bundle-ops.ts';
-import type { WasmResolvedFrame } from '../src/ir/types.ts';
+import type { StudioSidecarMeta, WasmResolvedFrame } from '../src/ir/types.ts';
 
 function makeFrame(partial: Partial<WasmResolvedFrame> & { path: string }): WasmResolvedFrame {
   const parts = partial.path.split('/').filter(Boolean);
@@ -386,5 +388,78 @@ describe('Direct manipulation IR transforms & Snap/Measure engine', () => {
       (s) => s.screen.id === 'freeform_canvas',
     )!;
     expect(freeAfter.screen.children!.some((c) => c.id === 'thermo_widget_copy')).toBe(false);
+  });
+
+  it('remaps sidecar metadata paths when moving nodes and scales canvas draw coordinates by density', () => {
+    const bundle = {
+      files: {
+        'root.json': { type: 'root', version: '0.1.1', assets: ['screens/home.json'] },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          node: {
+            type: 'container',
+            id: 'home',
+            children: [
+              {
+                type: 'container',
+                id: 'panel',
+                children: [{ type: 'label', id: 'temp', labelProps: { text: '24' } }],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const meta: StudioSidecarMeta = {
+      schemaVersion: 1,
+      projectName: 'Demo',
+      canvasResolution: {
+        width: 480,
+        height: 480,
+        density: 2,
+        fontScale: 1,
+        language: 'zh_CN',
+        theme: 'default',
+      },
+      bindingFormats: {
+        '/home/temp': { suffix: '°C' },
+      },
+      nodes: {
+        '/home/temp': { displayName: '室内温度', locked: true },
+      },
+    };
+
+    const remapped = remapSidecarPathMetadata(bundle, meta, '/home/temp', '/home/panel/temp');
+    expect(remapped.bindingFormats?.['/home/panel/temp']).toEqual({ suffix: '°C' });
+    expect(remapped.bindingFormats?.['/home/temp']).toBeUndefined();
+    expect(remapped.nodes?.['/home/panel/temp']).toEqual({ displayName: '室内温度', locked: true });
+    expect(remapped.nodes?.['/home/temp']).toBeUndefined();
+
+    const dragged = computeCanvasDrawBoxDp({
+      canvasBox: { x: 20, y: 40, width: 100, height: 80 },
+      cx: 0,
+      cy: 0,
+      wasDragged: true,
+      parentContentX: 0,
+      parentContentY: 0,
+      defaultWidth: 120,
+      defaultHeight: 40,
+      density: 2,
+    });
+    expect(dragged).toEqual({ x: 10, y: 20, width: 50, height: 40 });
+
+    const clicked = computeCanvasDrawBoxDp({
+      canvasBox: { x: 0, y: 0, width: 0, height: 0 },
+      cx: 200,
+      cy: 100,
+      wasDragged: false,
+      parentContentX: 40,
+      parentContentY: 20,
+      defaultWidth: 80,
+      defaultHeight: 40,
+      density: 2,
+    });
+    expect(clicked).toEqual({ x: 40, y: 20, width: 80, height: 40 });
   });
 });

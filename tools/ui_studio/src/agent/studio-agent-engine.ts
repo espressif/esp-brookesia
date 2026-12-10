@@ -747,7 +747,7 @@ function allocateAssetFilePath(
   return `${dir}/${baseId}_${suffix}.json`;
 }
 
-function remapSidecarPathMetadata(
+export function remapSidecarPathMetadata(
   bundle: JsonUiPackageBundle,
   meta: StudioSidecarMeta,
   oldPath: string,

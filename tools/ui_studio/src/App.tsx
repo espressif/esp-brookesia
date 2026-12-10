@@ -34,7 +34,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { remapSidecarPathMetadata } from './agent/studio-agent-engine.ts';
 import {
+  computeCanvasDrawBoxDp,
   computeDistanceMeasurements,
   computeFlexReorderTarget,
   computeResizedRect,
@@ -99,6 +101,7 @@ import {
   alignSelectedNodes2DInBundle,
   alignSelectedNodesInBundle,
   type AlignmentKind,
+  allocateUniqueImageId,
   analyzeInteractionCompleteness,
   applyFreeMoveToBundle,
   applyResizeToBundle,
@@ -3308,23 +3311,26 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
       const parentFrame = frameByPath.get(containerPath);
       const inFlexParent = parentFrame?.layoutType === 'flex';
-      const w = wasDragged ? Math.max(16, Math.round(canvasBox.width)) : preset.defaultWidth;
-      const h = wasDragged ? Math.max(12, Math.round(canvasBox.height)) : preset.defaultHeight;
-      const localX = wasDragged
-        ? Math.round(canvasBox.x - (parentFrame?.contentX ?? 0))
-        : Math.round(cx - w / 2 - (parentFrame?.contentX ?? 0));
-      const localY = wasDragged
-        ? Math.round(canvasBox.y - (parentFrame?.contentY ?? 0))
-        : Math.round(cy - h / 2 - (parentFrame?.contentY ?? 0));
+      const drawBox = computeCanvasDrawBoxDp({
+        canvasBox,
+        cx,
+        cy,
+        wasDragged,
+        parentContentX: parentFrame?.contentX,
+        parentContentY: parentFrame?.contentY,
+        defaultWidth: preset.defaultWidth,
+        defaultHeight: preset.defaultHeight,
+        density: sidecarMeta.canvasResolution.density,
+      });
 
       const result = editScreen(bundle, containerPath, (screenBundle) =>
         insertNodeIntoBundle(screenBundle, containerPath, (uniqueId) =>
           preset.buildNode(uniqueId, {
             inFlexParent,
-            x: Math.max(0, localX),
-            y: Math.max(0, localY),
-            width: w,
-            height: h,
+            x: drawBox.x,
+            y: drawBox.y,
+            width: drawBox.width,
+            height: drawBox.height,
           }),
         ),
       );
@@ -3339,7 +3345,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         });
       }
     },
-    [bundle, commitBundleChange, editScreen, frameByPath, frames, layerMap, screenRootPath],
+    [
+      bundle,
+      commitBundleChange,
+      editScreen,
+      frameByPath,
+      frames,
+      layerMap,
+      screenRootPath,
+      sidecarMeta.canvasResolution.density,
+    ],
   );
 
   // Create new Screen artboard (blank free/flex or pre-wired detail/cards skeleton)
@@ -4130,10 +4145,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (gen !== workspaceGenRef.current) return;
       const baseName = fileName.replace(/\.[^.]+$/, '');
       const cleanId = baseName.replace(/[^a-zA-Z0-9_]/g, '_') || `img_${Date.now()}`;
+      let uploadedId = cleanId;
       commitBundleTransform(
         (latest) => {
+          uploadedId = allocateUniqueImageId(latest, cleanId);
           const nextBundle = registerImageAssetInBundle(latest, {
-            id: cleanId,
+            id: uploadedId,
             fileName,
             bytes,
             width,
@@ -4147,7 +4164,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               (screenBundle) => ({
                 bundle: updateNodeInBundle(screenBundle, targetNodePath, (node) => ({
                   ...node,
-                  imageProps: { ...node.imageProps, src: `\${image.${cleanId}}` },
+                  imageProps: { ...node.imageProps, src: `\${image.${uploadedId}}` },
                 })),
               }),
               resolution,
@@ -4156,7 +4173,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         },
         undefined,
         undefined,
-        { label: `上传图片 ${cleanId}` },
+        { label: `上传图片 ${uploadedId}` },
       );
     },
     [commitBundleTransform, editScreen],
@@ -4251,11 +4268,21 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       ),
     );
     if (result?.groupPath) {
-      const { bundle: nextBundle, groupPath } = result;
+      const { bundle: nextBundle, groupPath, remappedPaths } = result;
       setSelectedPaths([groupPath]);
-      commitBundleChange(nextBundle, undefined, undefined, {
-        label: `编组为 ${groupPath.split('/').pop() ?? 'group'}`,
-      });
+      commitBundleChange(
+        nextBundle,
+        undefined,
+        (prevMeta) =>
+          remappedPaths.reduce(
+            (meta, { oldPath, newPath }) =>
+              remapSidecarPathMetadata(nextBundle, meta, oldPath, newPath),
+            prevMeta,
+          ),
+        {
+          label: `编组为 ${groupPath.split('/').pop() ?? 'group'}`,
+        },
+      );
     }
   }, [
     bundle,
@@ -4278,11 +4305,21 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       ),
     );
     if (result?.releasedPaths.length) {
-      const { bundle: nextBundle, releasedPaths } = result;
+      const { bundle: nextBundle, releasedPaths, remappedPaths } = result;
       setSelectedPaths(releasedPaths);
-      commitBundleChange(nextBundle, undefined, undefined, {
-        label: `解组 ${primarySelectedPath.split('/').pop() ?? '容器'}`,
-      });
+      commitBundleChange(
+        nextBundle,
+        undefined,
+        (prevMeta) =>
+          remappedPaths.reduce(
+            (meta, { oldPath, newPath }) =>
+              remapSidecarPathMetadata(nextBundle, meta, oldPath, newPath),
+            prevMeta,
+          ),
+        {
+          label: `解组 ${primarySelectedPath.split('/').pop() ?? '容器'}`,
+        },
+      );
     }
   }, [
     bundle,
@@ -4399,10 +4436,17 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         ),
       );
       if (res?.newPath) {
-        setSelectedPaths([res.newPath]);
-        commitBundleChange(res.bundle, undefined, undefined, {
-          label: `调整 ${sourcePath.split('/').pop() ?? '控件'} 层级`,
-        });
+        const nextBundle = res.bundle;
+        const nextPath = res.newPath;
+        setSelectedPaths([nextPath]);
+        commitBundleChange(
+          nextBundle,
+          undefined,
+          (prevMeta) => remapSidecarPathMetadata(nextBundle, prevMeta, sourcePath, nextPath),
+          {
+            label: `调整 ${sourcePath.split('/').pop() ?? '控件'} 层级`,
+          },
+        );
       }
     },
     [bundle, commitBundleChange, editScreen, frameByPath, sidecarMeta.canvasResolution.density],
