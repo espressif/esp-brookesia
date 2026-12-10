@@ -938,6 +938,12 @@ public:
         return {};
     }
 
+    // Rename a file or directory. A trailing-slash (directory-qualified)
+    // path requires the moved object to be a directory: enforced by the
+    // kernel on host/POSIX, and explicitly rejected on ESP VFS, whose FATFS
+    // rename ignores trailing separators and offers no public API to hold
+    // the volume lock across the type check and rename; use plain paths for
+    // directory renames on ESP (see the storage service CHANGELOG).
     static std::expected<void, std::string> fs_rename(
         const std::string &from, const std::string &to, uint32_t timeout_ms = 0
     )

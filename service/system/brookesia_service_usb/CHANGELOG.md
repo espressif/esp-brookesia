@@ -1,5 +1,12 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- refactor(fs): upload-path validation and temporary-file handling use `lib_utils::Path` and POSIX operations instead of `std::filesystem`.
+
+
 ## v0.8.1 - 2026-09-10
 
 ### Enhancements:

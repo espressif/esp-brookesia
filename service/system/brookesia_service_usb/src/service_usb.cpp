@@ -12,7 +12,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <limits>
 #include <memory>
@@ -33,6 +33,7 @@
 #include "esp_log_write.h"
 #include "unistd.h"
 
+#include "brookesia/lib_utils/path.hpp"
 #include "brookesia/lib_utils/plugin.hpp"
 #include "brookesia/service_usb/macro_configs.h"
 #include "brookesia/service_usb/service_usb.hpp"
@@ -42,6 +43,8 @@
 namespace esp_brookesia::service {
 
 namespace {
+
+using Path = esp_brookesia::lib_utils::Path;
 
 using Helper = Usb::Helper;
 using FrameType = usb_internal::FrameType;
@@ -114,7 +117,45 @@ std::string lower_copy(std::string value)
     return value;
 }
 
-bool path_is_same_or_child(const std::filesystem::path &path, const std::filesystem::path &root)
+bool create_directories_p(const Path &path)
+{
+    if (path.empty()) {
+        return true;
+    }
+    const Path normalized = path.lexically_normal();
+    std::vector<Path> missing;
+    Path probe = normalized;
+    while (!probe.empty()) {
+        struct stat st {};
+        if (::stat(probe.c_str(), &st) == 0) {
+            if (!S_ISDIR(st.st_mode)) {
+                return false;
+            }
+            break;
+        }
+        missing.push_back(probe);
+        const Path parent = probe.parent_path();
+        if (parent == probe) {
+            break;
+        }
+        probe = parent;
+    }
+    for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
+        const Path &current = *it;
+        if (::mkdir(current.c_str(), 0777) != 0) {
+            if (errno != EEXIST) {
+                return false;
+            }
+            struct stat existing {};
+            if (::stat(current.c_str(), &existing) != 0 || !S_ISDIR(existing.st_mode)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool path_is_same_or_child(const Path &path, const Path &root)
 {
     const auto normalized_path = path.lexically_normal();
     const auto normalized_root = root.lexically_normal();
@@ -127,43 +168,50 @@ bool path_is_same_or_child(const std::filesystem::path &path, const std::filesys
     return true;
 }
 
-bool path_has_parent_reference(const std::filesystem::path &path)
+bool path_has_parent_reference(const Path &path)
 {
+    // Reject backslashes too: Path splits on '/', but some VFS layers
+    // (e.g. FatFs) also treat '\\' as a separator (see service_storage).
     return std::any_of(path.begin(), path.end(), [](const auto & part) {
-        return part == "..";
+        return (part == "..") || (part.generic_string().find('\\') != std::string::npos);
     });
 }
 
-bool path_contains_symlink(const std::filesystem::path &path, const std::filesystem::path &root)
+bool path_contains_symlink(const Path &path, const Path &root)
 {
     (void)root;
-    std::error_code error_code;
-    auto current = path.root_path();
+#if defined(ESP_PLATFORM)
+    // ESP VFS backends (LittleFS/FATFS/SPIFFS) have no symlinks and no
+    // lstat; the check is a no-op there (see service_storage counterpart).
+    (void)path;
+    return false;
+#else
+    Path current = path.root_path();
     for (const auto &part : path.relative_path()) {
         current /= part;
-        const auto status = std::filesystem::symlink_status(current, error_code);
-        if (error_code) {
-            error_code.clear();
+        struct stat st {};
+        if (::lstat(current.c_str(), &st) != 0) {
             continue;
         }
-        if (std::filesystem::is_symlink(status)) {
+        if (S_ISLNK(st.st_mode)) {
             return true;
         }
     }
     return false;
+#endif
 }
 
-std::expected<std::filesystem::path, std::string> validate_upload_path(std::string_view remote_path)
+std::expected<Path, std::string> validate_upload_path(std::string_view remote_path)
 {
     if (remote_path.empty()) {
         return std::unexpected("path is empty");
     }
-    const std::filesystem::path relative(remote_path);
+    const Path relative(remote_path);
     if (relative.is_absolute() || path_has_parent_reference(relative)) {
-        return std::unexpected("path must be relative and must not contain '..'");
+        return std::unexpected("path must be relative and must not contain '..' or '\\'");
     }
 
-    const std::filesystem::path root(BROOKESIA_SERVICE_USB_UPLOAD_ROOT);
+    const Path root(BROOKESIA_SERVICE_USB_UPLOAD_ROOT);
     const auto candidate = (root / relative).lexically_normal();
     if (!path_is_same_or_child(candidate, root)) {
         return std::unexpected("path escapes upload root");
@@ -744,25 +792,23 @@ private:
             }
             transfer->destination = target->generic_string();
             transfer->overwrite = get_bool_or_default(params, "overwrite", false);
-            std::error_code error_code;
             if (!transfer->overwrite) {
-                const bool target_exists = std::filesystem::exists(*target, error_code);
-                if (error_code) {
+                struct stat target_stat {};
+                const int stat_ret = ::stat(target->c_str(), &target_stat);
+                if (stat_ret != 0 && errno != ENOENT) {
                     send_error(request_id, "path_denied", "failed to inspect upload destination");
                     return;
                 }
-                if (target_exists) {
+                if (stat_ret == 0) {
                     send_error(request_id, "path_denied", "destination already exists");
                     return;
                 }
             }
         }
 
-        const std::filesystem::path root(BROOKESIA_SERVICE_USB_UPLOAD_ROOT);
-        const std::filesystem::path temp_directory = root / ".brookesia_usb";
-        std::error_code error_code;
-        std::filesystem::create_directories(temp_directory, error_code);
-        if (error_code) {
+        const Path root(BROOKESIA_SERVICE_USB_UPLOAD_ROOT);
+        const Path temp_directory = root / ".brookesia_usb";
+        if (!create_directories_p(temp_directory)) {
             send_error(request_id, "storage_full", "failed to create USB temporary directory");
             return;
         }
@@ -780,13 +826,13 @@ private:
         if (sha256_info == nullptr ||
                 mbedtls_md_setup(&transfer->sha256_context, sha256_info, 0) != 0 ||
                 mbedtls_md_starts(&transfer->sha256_context) != 0) {
-            std::error_code cleanup_error;
-            std::filesystem::remove(transfer->temporary_path, cleanup_error);
-            if (cleanup_error) {
+            const int unlink_result = ::unlink(transfer->temporary_path.c_str());
+            const int unlink_error = errno;
+            if ((unlink_result != 0) && (unlink_error != ENOENT)) {
                 BROOKESIA_LOGW(
                     "Failed to remove temporary USB transfer file: path(%1%), error(%2%)",
                     transfer->temporary_path,
-                    cleanup_error.message()
+                    std::strerror(unlink_error)
                 );
             }
             send_error(request_id, "storage_full", "failed to initialize SHA-256");
@@ -921,8 +967,7 @@ private:
             return;
         }
 
-        std::error_code error_code;
-        std::filesystem::remove(transfer_->temporary_path, error_code);
+        (void)::unlink(transfer_->temporary_path.c_str());
         transfer_status_.state = Helper::TransferState::Completed;
         transfer_status_.error.clear();
         publish_transfer_finished();
@@ -951,12 +996,11 @@ private:
             return std::unexpected("request id does not match active transfer");
         }
         const auto active_request_id = transfer_->request_id;
-        std::error_code error_code;
         if (transfer_->file_descriptor >= 0) {
             close(transfer_->file_descriptor);
             transfer_->file_descriptor = -1;
         }
-        std::filesystem::remove(transfer_->temporary_path, error_code);
+        (void)::unlink(transfer_->temporary_path.c_str());
         transfer_status_.state = Helper::TransferState::Aborted;
         transfer_status_.error = std::string(reason);
         transfer_.reset();
@@ -976,12 +1020,11 @@ private:
     {
         const uint32_t request_id = transfer_ ? transfer_->request_id : 0;
         if (transfer_) {
-            std::error_code file_error;
             if (transfer_->file_descriptor >= 0) {
                 close(transfer_->file_descriptor);
                 transfer_->file_descriptor = -1;
             }
-            std::filesystem::remove(transfer_->temporary_path, file_error);
+            (void)::unlink(transfer_->temporary_path.c_str());
             transfer_status_.state = Helper::TransferState::Failed;
             transfer_status_.error = std::string(message);
             transfer_.reset();

@@ -9,7 +9,10 @@
 #include <cstring>
 #include <cstdint>
 #include <expected>
+#include <sys/stat.h>
+#if !defined(ESP_PLATFORM)
 #include <filesystem>
+#endif
 #include <fstream>
 #include <string_view>
 #include <system_error>
@@ -41,7 +44,8 @@ using StorageFsIface = hal::storage::FileSystemIface;
 using StorageFileInfo = helper::Storage::FileInfo;
 using StorageFileEntry = helper::Storage::FileEntry;
 using StorageFileType = helper::Storage::FileType;
-using ValidatedPathSet = std::unordered_set<std::filesystem::path>;
+using Path = esp_brookesia::lib_utils::Path;
+using ValidatedPathSet = std::unordered_set<Path>;
 
 constexpr uint64_t FNV1A64_OFFSET_BASIS = 14695981039346656037ULL;
 constexpr uint64_t FNV1A64_PRIME = 1099511628211ULL;
@@ -224,17 +228,100 @@ std::string get_last_error_or_default(const StorageKvIface &iface, const std::st
     return default_error;
 }
 
-bool path_has_parent_reference(const std::filesystem::path &path)
+struct QueriedStatus {
+    bool exists = false;
+    bool is_symlink = false;
+    bool is_directory = false;
+    bool is_regular = false;
+    uint64_t size = 0;
+};
+
+QueriedStatus query_status(const Path &path, bool follow_symlinks)
+{
+    struct stat st {};
+#if defined(ESP_PLATFORM)
+    /* ESP-IDF VFS has no lstat, and none of the supported backends
+     * (SPIFFS/LittleFS/FATFS) expose symlinks, so stat is equivalent. */
+    (void)follow_symlinks;
+    const int ret = ::stat(path.c_str(), &st);
+#else
+    const int ret = follow_symlinks ? ::stat(path.c_str(), &st) : ::lstat(path.c_str(), &st);
+#endif
+    if (ret != 0) {
+        return {};
+    }
+    QueriedStatus status;
+    status.exists = true;
+    status.is_symlink = S_ISLNK(st.st_mode);
+    status.is_directory = S_ISDIR(st.st_mode);
+    status.is_regular = S_ISREG(st.st_mode);
+    status.size = (st.st_size > 0) ? static_cast<uint64_t>(st.st_size) : 0;
+    return status;
+}
+
+// mkdir -p over VFS (replaces std::filesystem::create_directories).
+// Walks upward from the target to the deepest existing ancestor before
+// creating missing segments top-down, matching libstdc++ create_directories
+// so multi-segment mount points (e.g. "/mnt/sdcard") never stat/mkdir the
+// unmounted parent prefix ("/mnt") on ESP VFS.
+std::expected<void, std::string> create_directories_p(const Path &path)
+{
+    if (path.empty()) {
+        return {};
+    }
+    const Path normalized = path.lexically_normal();
+    std::vector<Path> missing;
+    Path probe = normalized;
+    while (!probe.empty()) {
+        struct stat st {};
+        if (::stat(probe.c_str(), &st) == 0) {
+            if (!S_ISDIR(st.st_mode)) {
+                return std::unexpected("Path exists and is not a directory: '" + probe.generic_string() + "'");
+            }
+            break;
+        }
+        missing.push_back(probe);
+        const Path parent = probe.parent_path();
+        if (parent == probe) {
+            break;
+        }
+        probe = parent;
+    }
+    for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
+        const Path &current = *it;
+        if (::mkdir(current.c_str(), 0777) != 0) {
+            const int mkdir_error = errno;
+            if (mkdir_error != EEXIST) {
+                return std::unexpected(
+                           "Failed to create directory '" + current.generic_string() + "': " +
+                           std::strerror(mkdir_error)
+                       );
+            }
+            struct stat existing {};
+            if (::stat(current.c_str(), &existing) != 0 || !S_ISDIR(existing.st_mode)) {
+                return std::unexpected(
+                           "Path exists and is not a directory: '" + current.generic_string() + "'"
+                       );
+            }
+        }
+    }
+    return {};
+}
+
+bool path_has_parent_reference(const Path &path)
 {
     for (const auto &part : path) {
-        if (part == "..") {
+        // Reject backslashes too: Path splits on '/', but some VFS layers
+        // (e.g. FatFs) also treat '\\' as a separator, which would let a
+        // "..\\..\\x" component escape the mount-root checks below.
+        if ((part == "..") || (part.generic_string().find('\\') != std::string::npos)) {
             return true;
         }
     }
     return false;
 }
 
-bool path_is_same_or_child(const std::filesystem::path &path, const std::filesystem::path &root)
+bool path_is_same_or_child(const Path &path, const Path &root)
 {
     const auto normalized_path = path.lexically_normal();
     const auto normalized_root = root.lexically_normal();
@@ -247,13 +334,13 @@ bool path_is_same_or_child(const std::filesystem::path &path, const std::filesys
     return true;
 }
 
-bool path_is_same(const std::filesystem::path &a, const std::filesystem::path &b)
+bool path_is_same(const Path &a, const Path &b)
 {
     return a.lexically_normal() == b.lexically_normal();
 }
 
 std::expected<void, std::string> validate_no_symlink_components(
-    const std::filesystem::path &path, ValidatedPathSet *validated_directories = nullptr
+    const Path &path, ValidatedPathSet *validated_directories = nullptr
 )
 {
 #if defined(ESP_PLATFORM)
@@ -265,30 +352,26 @@ std::expected<void, std::string> validate_no_symlink_components(
     (void)validated_directories;
     return {};
 #else
-    std::filesystem::path current = path.root_path();
+    Path current = path.root_path();
     for (const auto &part : path.relative_path()) {
         current /= part;
         if ((validated_directories != nullptr) && validated_directories->contains(current)) {
             continue;
         }
-        std::error_code error_code;
-        const auto status = std::filesystem::symlink_status(current, error_code);
-        if (error_code == std::errc::no_such_file_or_directory) {
-            return {};
-        }
-        if (error_code) {
+        struct stat st {};
+        if (::lstat(current.c_str(), &st) != 0) {
+            if (errno == ENOENT) {
+                return {};
+            }
             return std::unexpected(
                        "Failed to inspect Storage FS path '" + current.generic_string() + "': " +
-                       error_code.message()
+                       std::strerror(errno)
                    );
         }
-        if (std::filesystem::is_symlink(status)) {
+        if (S_ISLNK(st.st_mode)) {
             return std::unexpected("Storage FS path must not contain symbolic links: " + current.generic_string());
         }
-        if (!std::filesystem::exists(status)) {
-            return {};
-        }
-        if ((validated_directories != nullptr) && std::filesystem::is_directory(status)) {
+        if ((validated_directories != nullptr) && S_ISDIR(st.st_mode)) {
             validated_directories->insert(current);
         }
     }
@@ -296,7 +379,7 @@ std::expected<void, std::string> validate_no_symlink_components(
 #endif
 }
 
-std::expected<std::filesystem::path, std::string> make_weakly_canonical(const std::filesystem::path &path)
+std::expected<Path, std::string> make_weakly_canonical(const Path &path)
 {
 #if defined(ESP_PLATFORM)
     // ESP storage backends currently exposed by FileSystemIface are SPIFFS, LittleFS
@@ -309,25 +392,25 @@ std::expected<std::filesystem::path, std::string> make_weakly_canonical(const st
     return path.lexically_normal();
 #else
     std::error_code error_code;
-    auto canonical_path = std::filesystem::weakly_canonical(path, error_code);
+    auto canonical_path = std::filesystem::weakly_canonical(std::filesystem::path(path.generic_string()), error_code);
     if (error_code) {
         return std::unexpected(
                    "Failed to canonicalize Storage FS path '" + path.generic_string() + "': " +
                    error_code.message()
                );
     }
-    return canonical_path;
+    return Path(canonical_path.generic_string());
 #endif
 }
 
-std::vector<std::filesystem::path> get_file_system_roots(const StorageFsIface::Info &info)
+std::vector<Path> get_file_system_roots(const StorageFsIface::Info &info)
 {
-    std::vector<std::filesystem::path> roots;
+    std::vector<Path> roots;
     auto append_root = [&roots](std::string root) {
         if (root.empty()) {
             return;
         }
-        auto normalized = std::filesystem::path(std::move(root)).lexically_normal();
+        auto normalized = Path(std::move(root)).lexically_normal();
         auto duplicated = std::any_of(roots.begin(), roots.end(), [&normalized](const auto & existing) {
             return path_is_same(existing, normalized);
         });
@@ -343,9 +426,9 @@ std::vector<std::filesystem::path> get_file_system_roots(const StorageFsIface::I
     return roots;
 }
 
-std::expected<std::vector<std::filesystem::path>, std::string> make_file_system_roots(const StorageFsIface &iface)
+std::expected<std::vector<Path>, std::string> make_file_system_roots(const StorageFsIface &iface)
 {
-    std::vector<std::filesystem::path> roots;
+    std::vector<Path> roots;
     for (const auto &info : iface.get_all_info()) {
         for (const auto &root : get_file_system_roots(info)) {
             if (!root.is_absolute()) {
@@ -370,21 +453,36 @@ std::expected<std::vector<std::filesystem::path>, std::string> make_file_system_
     return roots;
 }
 
-std::expected<std::filesystem::path, std::string> resolve_file_system_path_internal(
-    const std::vector<std::filesystem::path> &roots, const std::string &raw_path,
-    ValidatedPathSet *validated_directories
+bool raw_path_requires_directory(std::string_view raw_path)
+{
+    if (raw_path.empty()) {
+        return false;
+    }
+    if (raw_path.back() == '/') {
+        return true;
+    }
+    // Trailing "/." also requires a directory in POSIX and
+    // std::filesystem::path::lexically_normal().
+    return raw_path == "." || (raw_path.size() >= 2 && raw_path.ends_with("/."));
+}
+
+std::expected<Path, std::string> resolve_file_system_path_internal(
+    const std::vector<Path> &roots, const std::string &raw_path,
+    ValidatedPathSet *validated_directories,
+    bool *requires_directory = nullptr
 )
 {
     if (raw_path.empty()) {
         return std::unexpected("Storage FS path is empty");
     }
 
-    std::filesystem::path path(raw_path);
+    const bool dir_required = raw_path_requires_directory(raw_path);
+    Path path(raw_path);
     if (!path.is_absolute()) {
         return std::unexpected("Storage FS path must be absolute: " + raw_path);
     }
     if (path_has_parent_reference(path)) {
-        return std::unexpected("Storage FS path must not contain '..': " + raw_path);
+        return std::unexpected("Storage FS path must not contain '..' or '\\': " + raw_path);
     }
 
     path = path.lexically_normal();
@@ -400,13 +498,27 @@ std::expected<std::filesystem::path, std::string> resolve_file_system_path_inter
         if (!validation) {
             return std::unexpected(validation.error());
         }
+        if (dir_required) {
+            // Path::lexically_normal() drops trailing separators, so preserve POSIX
+            // directory semantics explicitly before any file I/O: if the target already
+            // exists and is not a directory, reject it rather than operating on a file.
+            const auto target_status = query_status(path, false);
+            if (target_status.exists && !target_status.is_directory) {
+                return std::unexpected(
+                           "Storage FS path requires a directory, but target is not a directory: " + raw_path
+                       );
+            }
+        }
+        if (requires_directory != nullptr) {
+            *requires_directory = dir_required;
+        }
         return path;
     }
 
     return std::unexpected("Storage FS path is outside mounted file systems: " + raw_path);
 }
 
-bool is_file_system_root(const std::vector<std::filesystem::path> &roots, const std::filesystem::path &path)
+bool is_file_system_root(const std::vector<Path> &roots, const Path &path)
 {
     for (const auto &root : roots) {
         if (path_is_same(path, root)) {
@@ -416,7 +528,7 @@ bool is_file_system_root(const std::vector<std::filesystem::path> &roots, const 
     return false;
 }
 
-std::expected<void, std::string> ensure_parent_directory(const std::filesystem::path &path)
+std::expected<void, std::string> ensure_parent_directory(const Path &path)
 {
     auto parent_path = path.parent_path();
     if (parent_path.empty()) {
@@ -428,66 +540,52 @@ std::expected<void, std::string> ensure_parent_directory(const std::filesystem::
         return std::unexpected(validation.error());
     }
 
-    std::error_code error_code;
-    std::filesystem::create_directories(parent_path, error_code);
-    if (error_code) {
+    if (auto mkdir_result = create_directories_p(parent_path); !mkdir_result) {
         return std::unexpected(
                    "Failed to create parent directory '" + parent_path.generic_string() + "': " +
-                   error_code.message()
+                   mkdir_result.error()
                );
     }
     return validate_no_symlink_components(parent_path);
 }
 
-std::expected<void, std::string> create_directory_tree(const std::filesystem::path &path)
+std::expected<void, std::string> create_directory_tree(const Path &path)
 {
-    std::error_code error_code;
-    std::filesystem::create_directories(path, error_code);
-    if (error_code) {
+    if (auto mkdir_result = create_directories_p(path); !mkdir_result) {
         return std::unexpected(
-                   "Failed to create directory '" + path.generic_string() + "': " + error_code.message()
+                   "Failed to create directory '" + path.generic_string() + "': " + mkdir_result.error()
                );
     }
     return {};
 }
 
-uint64_t make_mtime_ms(const std::filesystem::path &path)
+uint64_t make_mtime_ms(const Path &path)
 {
-    std::error_code error_code;
-    auto time = std::filesystem::last_write_time(path, error_code);
-    if (error_code) {
+    struct stat st {};
+    if (::stat(path.c_str(), &st) != 0 || st.st_mtime < 0) {
         return 0;
     }
-
-    auto count = std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch()).count();
-    if (count < 0) {
-        return 0;
-    }
-    return static_cast<uint64_t>(count);
+    return static_cast<uint64_t>(st.st_mtime) * 1000ULL;
 }
 
-StorageFileInfo make_file_info(const std::filesystem::path &path)
+StorageFileInfo make_file_info(const Path &path)
 {
-    std::error_code error_code;
-    const auto status = std::filesystem::symlink_status(path, error_code);
-    if (error_code || !std::filesystem::exists(status)) {
+    const auto status = query_status(path, false);
+    if (!status.exists) {
         return {};
     }
 
     StorageFileInfo info;
     info.exists = true;
-    if (std::filesystem::is_symlink(status)) {
+    if (status.is_symlink) {
         info.type = StorageFileType::Other;
         return info;
     }
     info.mtime_ms = make_mtime_ms(path);
-    if (std::filesystem::is_regular_file(status)) {
+    if (status.is_regular) {
         info.type = StorageFileType::File;
-        auto size = std::filesystem::file_size(path, error_code);
-        if (!error_code) {
-            info.size = size;
-        }
-    } else if (std::filesystem::is_directory(status)) {
+        info.size = status.size;
+    } else if (status.is_directory) {
         info.type = StorageFileType::Directory;
     } else {
         info.type = StorageFileType::Other;
@@ -495,7 +593,7 @@ StorageFileInfo make_file_info(const std::filesystem::path &path)
     return info;
 }
 
-std::expected<size_t, std::string> read_file_to_buffer(const std::filesystem::path &path, const RawBuffer &buffer)
+std::expected<size_t, std::string> read_file_to_buffer(const Path &path, const RawBuffer &buffer)
 {
     if (buffer.data_size == 0) {
         return 0;
@@ -506,7 +604,7 @@ std::expected<size_t, std::string> read_file_to_buffer(const std::filesystem::pa
         return std::unexpected("Storage FS read requires a mutable output buffer");
     }
 
-    std::ifstream input(path, std::ios::binary);
+    std::ifstream input(path.generic_string(), std::ios::binary);
     if (!input) {
         return std::unexpected("Failed to open file for read: " + path.generic_string());
     }
@@ -535,9 +633,9 @@ std::expected<size_t, std::string> read_file_to_buffer(const std::filesystem::pa
     return total_read;
 }
 
-std::expected<std::string, std::string> read_file_to_string(const std::filesystem::path &path)
+std::expected<std::string, std::string> read_file_to_string(const Path &path)
 {
-    std::ifstream input(path, std::ios::binary);
+    std::ifstream input(path.generic_string(), std::ios::binary);
     if (!input) {
         return std::unexpected("Failed to open file for read: " + path.generic_string());
     }
@@ -548,13 +646,11 @@ std::expected<std::string, std::string> read_file_to_string(const std::filesyste
     }
 
     std::string result;
-    std::error_code size_error;
-    const auto expected_size = std::filesystem::file_size(path, size_error);
-    if (!size_error) {
-        if (expected_size > static_cast<uintmax_t>(result.max_size())) {
+    if (const auto status = query_status(path, true); status.exists && status.is_regular) {
+        if (status.size > static_cast<uint64_t>(result.max_size())) {
             return std::unexpected("Storage FS text file is too large: " + path.generic_string());
         }
-        result.reserve(static_cast<size_t>(expected_size));
+        result.reserve(static_cast<size_t>(status.size));
     }
     while (input) {
         input.read(reinterpret_cast<char *>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
@@ -570,7 +666,7 @@ std::expected<std::string, std::string> read_file_to_string(const std::filesyste
 }
 
 std::expected<void, std::string> write_bytes_to_file(
-    const std::filesystem::path &path, const uint8_t *data, size_t data_size
+    const Path &path, const uint8_t *data, size_t data_size
 )
 {
     if (data == nullptr && data_size > 0) {
@@ -582,7 +678,7 @@ std::expected<void, std::string> write_bytes_to_file(
         return std::unexpected(parent_result.error());
     }
 
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    std::ofstream output(path.generic_string(), std::ios::binary | std::ios::trunc);
     if (!output) {
         return std::unexpected("Failed to open file for write: " + path.generic_string());
     }
@@ -606,12 +702,17 @@ std::expected<void, std::string> write_bytes_to_file(
 }
 
 std::expected<void, std::string> copy_file_chunked(
-    const std::filesystem::path &source_path, const std::filesystem::path &destination_path, bool overwrite
+    const Path &source_path, const Path &destination_path, bool overwrite
 )
 {
     auto destination_info = make_file_info(destination_path);
     if (destination_info.exists && !overwrite) {
         return {};
+    }
+    if (path_is_same(source_path, destination_path)) {
+        return std::unexpected(
+                   "Storage FS copy source and destination are the same file: " + source_path.generic_string()
+               );
     }
 
     auto parent_result = ensure_parent_directory(destination_path);
@@ -619,12 +720,12 @@ std::expected<void, std::string> copy_file_chunked(
         return std::unexpected(parent_result.error());
     }
 
-    std::ifstream input(source_path, std::ios::binary);
+    std::ifstream input(source_path.generic_string(), std::ios::binary);
     if (!input) {
         return std::unexpected("Failed to open source file for copy: " + source_path.generic_string());
     }
 
-    std::ofstream output(destination_path, std::ios::binary | std::ios::trunc);
+    std::ofstream output(destination_path.generic_string(), std::ios::binary | std::ios::trunc);
     if (!output) {
         return std::unexpected("Failed to open destination file for copy: " + destination_path.generic_string());
     }
@@ -650,8 +751,15 @@ std::expected<void, std::string> copy_file_chunked(
     return {};
 }
 
+std::expected<std::vector<Path>, std::string> list_directory_children_for_remove(const Path &path);
+
+#if !defined(ESP_PLATFORM)
+using FsBeforeExecHook = void (*)(const char *op, const char *from_path, const char *to_path);
+FsBeforeExecHook g_fs_before_exec_hook = nullptr;
+#endif
+
 std::expected<void, std::string> copy_path_tree(
-    const std::filesystem::path &source_path, const std::filesystem::path &destination_path, bool overwrite
+    const Path &source_path, const Path &destination_path, bool overwrite, bool require_directory = false
 )
 {
     auto source_validation = validate_no_symlink_components(source_path);
@@ -668,14 +776,42 @@ std::expected<void, std::string> copy_path_tree(
         return std::unexpected("Storage FS copy source does not exist: " + source_path.generic_string());
     }
 
-    if (source_info.type == StorageFileType::File) {
-        return copy_file_chunked(source_path, destination_path, overwrite);
-    }
-    if (source_info.type != StorageFileType::Directory) {
-        return std::unexpected("Storage FS copy source is not a file or directory: " + source_path.generic_string());
+    if (require_directory) {
+        if (source_info.type != StorageFileType::Directory) {
+            return std::unexpected(
+                       "Storage FS copy path requires a directory, but source is not a directory: " +
+                       source_path.generic_string()
+                   );
+        }
+    } else {
+        if (source_info.type == StorageFileType::File) {
+            return copy_file_chunked(source_path, destination_path, overwrite);
+        }
+        if (source_info.type != StorageFileType::Directory) {
+            return std::unexpected(
+                       "Storage FS copy source is not a file or directory: " + source_path.generic_string()
+                   );
+        }
     }
     if (path_is_same_or_child(destination_path, source_path)) {
         return std::unexpected("Storage FS copy destination must not be inside source directory");
+    }
+
+#if !defined(ESP_PLATFORM)
+    if (g_fs_before_exec_hook != nullptr) {
+        g_fs_before_exec_hook("copy_before_opendir", source_path.c_str(), destination_path.c_str());
+    }
+#endif
+
+    // Open and list source directory BEFORE creating destination_path so that
+    // if source_path was replaced with a regular file after make_file_info(),
+    // ::opendir() rejects it with ENOTDIR and leaves destination untouched.
+    auto children = list_directory_children_for_remove(source_path);
+    if (!children) {
+        return std::unexpected(
+                   "Failed to list source directory for copy '" + source_path.generic_string() + "': " +
+                   children.error()
+               );
     }
 
     auto create_result = create_directory_tree(destination_path);
@@ -683,17 +819,8 @@ std::expected<void, std::string> copy_path_tree(
         return std::unexpected(create_result.error());
     }
 
-    std::error_code error_code;
-    std::filesystem::directory_iterator iterator(source_path, error_code);
-    if (error_code) {
-        return std::unexpected(
-                   "Failed to list source directory for copy '" + source_path.generic_string() + "': " +
-                   error_code.message()
-               );
-    }
-
-    for (const auto &entry : iterator) {
-        auto child_result = copy_path_tree(entry.path(), destination_path / entry.path().filename(), overwrite);
+    for (const auto &child : *children) {
+        auto child_result = copy_path_tree(child, destination_path / child.filename(), overwrite, false);
         if (!child_result) {
             return std::unexpected(child_result.error());
         }
@@ -701,13 +828,13 @@ std::expected<void, std::string> copy_path_tree(
     return {};
 }
 
-std::string make_posix_error_message(std::string_view action, const std::filesystem::path &path)
+std::string make_posix_error_message(std::string_view action, const Path &path)
 {
     return std::string(action) + " '" + path.generic_string() + "': " + std::strerror(errno);
 }
 
-std::expected<std::vector<std::filesystem::path>, std::string> list_directory_children_for_remove(
-    const std::filesystem::path &path
+std::expected<std::vector<Path>, std::string> list_directory_children_for_remove(
+    const Path &path
 )
 {
     const auto path_text = path.generic_string();
@@ -716,7 +843,7 @@ std::expected<std::vector<std::filesystem::path>, std::string> list_directory_ch
         return std::unexpected(make_posix_error_message("Failed to open Storage FS directory", path));
     }
 
-    std::vector<std::filesystem::path> children;
+    std::vector<Path> children;
     errno = 0;
     while (auto *entry = ::readdir(dir)) {
         const std::string_view name(entry->d_name);
@@ -736,7 +863,7 @@ std::expected<std::vector<std::filesystem::path>, std::string> list_directory_ch
     return children;
 }
 
-std::expected<void, std::string> remove_path_tree(const std::filesystem::path &path)
+std::expected<void, std::string> remove_path_tree(const Path &path, bool require_directory = false)
 {
     auto validation = validate_no_symlink_components(path);
     if (!validation) {
@@ -749,13 +876,18 @@ std::expected<void, std::string> remove_path_tree(const std::filesystem::path &p
     }
 
     const auto path_text = path.generic_string();
-    if (info.type == StorageFileType::Directory) {
+    if (require_directory || info.type == StorageFileType::Directory) {
+        if (info.type != StorageFileType::Directory) {
+            return std::unexpected(
+                       "Storage FS remove path requires a directory, but target is not a directory: " + path_text
+                   );
+        }
         auto children = list_directory_children_for_remove(path);
         if (!children) {
             return std::unexpected(children.error());
         }
         for (const auto &child : *children) {
-            auto child_result = remove_path_tree(child);
+            auto child_result = remove_path_tree(child, false);
             if (!child_result) {
                 return std::unexpected(child_result.error());
             }
@@ -773,6 +905,17 @@ std::expected<void, std::string> remove_path_tree(const std::filesystem::path &p
 }
 
 } // namespace
+
+#if !defined(ESP_PLATFORM)
+namespace detail {
+
+void set_fs_before_exec_hook_for_test(FsBeforeExecHook hook)
+{
+    g_fs_before_exec_hook = hook;
+}
+
+} // namespace detail
+#endif
 
 std::string Storage::get_component_version()
 {
@@ -852,11 +995,13 @@ void Storage::on_function_batch_end()
     validated_batch_directories_.clear();
 }
 
-std::expected<std::filesystem::path, std::string> Storage::resolve_file_system_path(const std::string &path)
+std::expected<Path, std::string> Storage::resolve_file_system_path(
+    const std::string &path, bool *requires_directory
+)
 {
     auto *validated_directories = batch_path_validation_cache_enabled_ ?
                                   &validated_batch_directories_ : nullptr;
-    return resolve_file_system_path_internal(file_system_roots_, path, validated_directories);
+    return resolve_file_system_path_internal(file_system_roots_, path, validated_directories, requires_directory);
 }
 
 std::expected<boost::json::array, std::string> Storage::function_list(const std::string &nspace)
@@ -947,12 +1092,20 @@ std::expected<boost::json::object, std::string> Storage::function_fs_stat(const 
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto path = resolve_file_system_path(raw_path);
+    bool requires_directory = false;
+    auto path = resolve_file_system_path(raw_path, &requires_directory);
     if (!path) {
         return std::unexpected(path.error());
     }
 
-    return BROOKESIA_DESCRIBE_TO_JSON(make_file_info(path.value())).as_object();
+    auto info = make_file_info(path.value());
+    if (requires_directory && info.exists && info.type != StorageFileType::Directory) {
+        return std::unexpected(
+                   "Storage FS stat path requires a directory, but target is not a directory: " + raw_path
+               );
+    }
+
+    return BROOKESIA_DESCRIBE_TO_JSON(info).as_object();
 }
 
 std::expected<boost::json::array, std::string> Storage::function_fs_list(const std::string &raw_path)
@@ -978,22 +1131,21 @@ std::expected<boost::json::array, std::string> Storage::function_fs_list(const s
     }
 
     std::vector<StorageFileEntry> entries;
-    std::error_code error_code;
-    std::filesystem::directory_iterator iterator(path.value(), error_code);
-    if (error_code) {
+    auto children = list_directory_children_for_remove(path.value());
+    if (!children) {
         return std::unexpected(
-                   "Failed to list Storage FS directory '" + path->generic_string() + "': " + error_code.message()
+                   "Failed to list Storage FS directory '" + path->generic_string() + "': " + children.error()
                );
     }
 
-    for (const auto &entry : iterator) {
-        auto entry_validation = validate_no_symlink_components(entry.path());
+    for (const auto &child : *children) {
+        auto entry_validation = validate_no_symlink_components(child);
         if (!entry_validation) {
             return std::unexpected(entry_validation.error());
         }
         entries.emplace_back(StorageFileEntry{
-            .name = entry.path().filename().generic_string(),
-            .info = make_file_info(entry.path()),
+            .name = child.filename().generic_string(),
+            .info = make_file_info(child),
         });
     }
 
@@ -1027,9 +1179,13 @@ std::expected<std::string, std::string> Storage::function_fs_read_text(const std
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto path = resolve_file_system_path(raw_path);
+    bool requires_directory = false;
+    auto path = resolve_file_system_path(raw_path, &requires_directory);
     if (!path) {
         return std::unexpected(path.error());
+    }
+    if (requires_directory) {
+        return std::unexpected("Storage FS read path must not refer to a directory: " + raw_path);
     }
 
     auto result = read_file_to_string(path.value());
@@ -1046,9 +1202,13 @@ std::expected<double, std::string> Storage::function_fs_read(const std::string &
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto path = resolve_file_system_path(raw_path);
+    bool requires_directory = false;
+    auto path = resolve_file_system_path(raw_path, &requires_directory);
     if (!path) {
         return std::unexpected(path.error());
+    }
+    if (requires_directory) {
+        return std::unexpected("Storage FS read path must not refer to a directory: " + raw_path);
     }
 
     auto result = read_file_to_buffer(path.value(), buffer);
@@ -1069,9 +1229,13 @@ std::expected<void, std::string> Storage::function_fs_write_text(
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto path = resolve_file_system_path(raw_path);
+    bool requires_directory = false;
+    auto path = resolve_file_system_path(raw_path, &requires_directory);
     if (!path) {
         return std::unexpected(path.error());
+    }
+    if (requires_directory) {
+        return std::unexpected("Storage FS write path must not refer to a directory: " + raw_path);
     }
 
     return write_bytes_to_file(path.value(), reinterpret_cast<const uint8_t *>(data.data()), data.size());
@@ -1086,9 +1250,13 @@ std::expected<void, std::string> Storage::function_fs_write(const std::string &r
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto path = resolve_file_system_path(raw_path);
+    bool requires_directory = false;
+    auto path = resolve_file_system_path(raw_path, &requires_directory);
     if (!path) {
         return std::unexpected(path.error());
+    }
+    if (requires_directory) {
+        return std::unexpected("Storage FS write path must not refer to a directory: " + raw_path);
     }
 
     return write_bytes_to_file(path.value(), data.to_const_ptr<uint8_t>(), data.data_size);
@@ -1103,7 +1271,8 @@ std::expected<void, std::string> Storage::function_fs_remove(const std::string &
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto path = resolve_file_system_path(raw_path);
+    bool requires_directory = false;
+    auto path = resolve_file_system_path(raw_path, &requires_directory);
     if (!path) {
         return std::unexpected(path.error());
     }
@@ -1111,7 +1280,7 @@ std::expected<void, std::string> Storage::function_fs_remove(const std::string &
         return std::unexpected("Storage FS remove path must not be a mounted file-system root");
     }
 
-    return remove_path_tree(path.value());
+    return remove_path_tree(path.value(), requires_directory);
 }
 
 std::expected<void, std::string> Storage::function_fs_rename(
@@ -1125,11 +1294,13 @@ std::expected<void, std::string> Storage::function_fs_rename(
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto from = resolve_file_system_path(raw_from);
+    bool from_requires_directory = false;
+    auto from = resolve_file_system_path(raw_from, &from_requires_directory);
     if (!from) {
         return std::unexpected(from.error());
     }
-    auto to = resolve_file_system_path(raw_to);
+    bool to_requires_directory = false;
+    auto to = resolve_file_system_path(raw_to, &to_requires_directory);
     if (!to) {
         return std::unexpected(to.error());
     }
@@ -1137,18 +1308,58 @@ std::expected<void, std::string> Storage::function_fs_rename(
             is_file_system_root(file_system_roots_, to.value())) {
         return std::unexpected("Storage FS rename source/destination must not be a mounted file-system root");
     }
+    const bool require_directory = from_requires_directory || to_requires_directory;
+#if defined(ESP_PLATFORM)
+    if (require_directory) {
+        // Support boundary: ESP VFS backends such as FATFS ignore trailing
+        // separators in rename (create_name() treats the terminating
+        // separator as end-of-path and never checks the final segment is a
+        // directory), and ESP-IDF exposes no public API to hold the volume
+        // lock across a type check and rename, so the directory constraint
+        // cannot be enforced atomically here. Reject the request explicitly
+        // instead of moving a regular file swapped in after the check (or
+        // attempting a compensating rollback move afterwards).
+        return std::unexpected(
+                   "Storage FS rename with a directory-qualified (trailing-slash) path is not supported "
+                   "on ESP VFS: FATFS rename ignores trailing separators and no public VFS API can hold "
+                   "the volume lock across the type check and rename, so the directory constraint cannot "
+                   "be enforced atomically. Rename directories with plain paths instead; the plain-path "
+                   "form does not enforce the directory constraint under concurrent modification");
+    }
+#endif
+    if (require_directory) {
+        const auto from_status = query_status(from.value(), false);
+        if (from_status.exists && !from_status.is_directory) {
+            return std::unexpected(
+                       "Storage FS rename path requires a directory, but source is not a directory: " +
+                       (from_requires_directory ? raw_from : raw_to)
+                   );
+        }
+    }
 
     auto parent_result = ensure_parent_directory(to.value());
     if (!parent_result) {
         return std::unexpected(parent_result.error());
     }
 
-    std::error_code error_code;
-    std::filesystem::rename(from.value(), to.value(), error_code);
-    if (error_code) {
+#if !defined(ESP_PLATFORM)
+    if (g_fs_before_exec_hook != nullptr) {
+        g_fs_before_exec_hook("rename_before_syscall", from->c_str(), to->c_str());
+    }
+#endif
+
+    // Preserve the trailing slash on the rename source whenever either side
+    // requires a directory so the POSIX kernel atomically (same syscall as
+    // the move) rejects a regular file with ENOTDIR even if local VFS swapped
+    // the source after the stat check. Directory-qualified requests never
+    // reach this point on ESP (rejected above), so this kernel-enforced path
+    // is host-only in practice and no post-rename compensation is attempted.
+    const std::string from_exec = require_directory ? (from->generic_string() + "/") : from->generic_string();
+    const std::string to_exec = to_requires_directory ? (to->generic_string() + "/") : to->generic_string();
+    if (::rename(from_exec.c_str(), to_exec.c_str()) != 0) {
         return std::unexpected(
                    "Failed to rename Storage FS path '" + from->generic_string() + "' to '" +
-                   to->generic_string() + "': " + error_code.message()
+                   to->generic_string() + "': " + std::strerror(errno)
                );
     }
     return {};
@@ -1165,19 +1376,37 @@ std::expected<void, std::string> Storage::function_fs_copy_tree(
         return std::unexpected("Storage file-system HAL interface is not available");
     }
 
-    auto from = resolve_file_system_path(raw_from);
+    bool from_requires_directory = false;
+    auto from = resolve_file_system_path(raw_from, &from_requires_directory);
     if (!from) {
         return std::unexpected(from.error());
     }
-    auto to = resolve_file_system_path(raw_to);
+    bool to_requires_directory = false;
+    auto to = resolve_file_system_path(raw_to, &to_requires_directory);
     if (!to) {
         return std::unexpected(to.error());
     }
     if (is_file_system_root(file_system_roots_, to.value())) {
         return std::unexpected("Storage FS copy destination must not be a mounted file-system root");
     }
+    const bool require_directory = from_requires_directory || to_requires_directory;
+    if (require_directory) {
+        const auto from_status = query_status(from.value(), false);
+        if (from_status.exists && !from_status.is_directory) {
+            return std::unexpected(
+                       "Storage FS copy path requires a directory, but source is not a directory: " +
+                       (from_requires_directory ? raw_from : raw_to)
+                   );
+        }
+    }
 
-    return copy_path_tree(from.value(), to.value(), overwrite);
+#if !defined(ESP_PLATFORM)
+    if (g_fs_before_exec_hook != nullptr) {
+        g_fs_before_exec_hook("copy_before_tree", from->c_str(), to->c_str());
+    }
+#endif
+
+    return copy_path_tree(from.value(), to.value(), overwrite, require_directory);
 }
 
 std::expected<boost::json::object, std::string> Storage::function_get(const std::string &nspace, boost::json::array &&keys)
