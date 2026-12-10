@@ -24,6 +24,8 @@ namespace esp_brookesia::hal::display {
  */
 class BacklightIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(BacklightIface, Interface)
+
     static constexpr const char *NAME = "DisplayBacklight";  ///< Interface registry name.
 
     /**

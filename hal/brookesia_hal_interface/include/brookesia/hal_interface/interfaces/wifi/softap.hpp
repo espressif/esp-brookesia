@@ -21,6 +21,8 @@ namespace esp_brookesia::hal::wifi {
  */
 class SoftApIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(SoftApIface, Interface)
+
     static constexpr const char *NAME = "WifiSoftAp"; ///< Interface registry name.
 
     struct Callbacks {

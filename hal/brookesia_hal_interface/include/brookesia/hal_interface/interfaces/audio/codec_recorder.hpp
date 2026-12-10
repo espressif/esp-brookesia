@@ -26,6 +26,8 @@ namespace esp_brookesia::hal::audio {
  */
 class CodecRecorderIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(CodecRecorderIface, Interface)
+
     static constexpr const char *NAME = "AudioCodecRecorder";  ///< Interface registry name.
 
     /**

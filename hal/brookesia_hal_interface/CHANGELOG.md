@@ -1,5 +1,12 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(interface): add `cast_interface<T>()` and isolate RTTI vs `-fno-rtti` `cast_interface`/`acquire_*` instantiations in separate inline namespaces (`rtti` / `no_rtti`). Canonical interfaces declaring `BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY` always use `Interface::query_interface_ptr()` (safe across mixed-RTTI links), while concrete subclasses without their own type query preserve `std::dynamic_pointer_cast<T>` in RTTI builds.
+
+
 ## v0.8.4 - 2026-11-10
 
 ### Breaking Changes:

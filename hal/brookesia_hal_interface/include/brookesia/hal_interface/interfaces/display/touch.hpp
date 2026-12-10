@@ -25,6 +25,8 @@ namespace esp_brookesia::hal::display {
  */
 class TouchIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(TouchIface, Interface)
+
     static constexpr const char *NAME = "DisplayTouch";  ///< Interface registry name.
 
     /**

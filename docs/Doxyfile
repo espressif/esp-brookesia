@@ -166,11 +166,13 @@ EXPAND_ONLY_PREDEF = YES
 SKIP_FUNCTION_MACROS = NO
 PREDEFINED = \
     $(ENV_DOXYGEN_DEFINES) \
+    DOXYGEN=1 \
     __attribute__(x)= \
     IRAM_ATTR= \
     ESP_PLATFORM=1 \
     unlikely(x)=x \
-    requires(...)=
+    requires(...)= \
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(DerivedType,BaseType):=
 
 GENERATE_XML = YES
 GENERATE_HTML = NO

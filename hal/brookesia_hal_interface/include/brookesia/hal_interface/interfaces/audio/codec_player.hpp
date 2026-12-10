@@ -24,6 +24,8 @@ namespace esp_brookesia::hal::audio {
  */
 class CodecPlayerIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(CodecPlayerIface, Interface)
+
     static constexpr const char *NAME = "AudioCodecPlayer";  ///< Interface registry name.
 
     /**

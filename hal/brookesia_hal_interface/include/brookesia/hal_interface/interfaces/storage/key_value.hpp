@@ -25,6 +25,8 @@ namespace esp_brookesia::hal::storage {
  */
 class KeyValueIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(KeyValueIface, Interface)
+
     static constexpr const char *NAME = "StorageKeyValue";  ///< Interface registry name.
 
     /**

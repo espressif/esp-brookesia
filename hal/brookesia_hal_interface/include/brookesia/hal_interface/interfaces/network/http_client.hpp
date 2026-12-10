@@ -27,6 +27,8 @@ namespace esp_brookesia::hal::network {
  */
 class HttpClientIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(HttpClientIface, Interface)
+
     static constexpr const char *NAME = "NetworkHttpClient";  ///< Interface registry name.
 
     /**

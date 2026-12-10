@@ -25,6 +25,8 @@ namespace esp_brookesia::hal::storage {
  */
 class FileSystemIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(FileSystemIface, Interface)
+
     static constexpr const char *NAME = "StorageFileSystem";  ///< Interface registry name.
 
     /**

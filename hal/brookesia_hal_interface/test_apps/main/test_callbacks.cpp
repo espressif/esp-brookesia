@@ -15,6 +15,8 @@ namespace esp_brookesia {
 
 class TestCallbacksIface: public hal::Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(TestCallbacksIface, hal::Interface)
+
     static constexpr const char *TYPE_NAME = "TestCallbacksIface";
     static constexpr const char *NAME = TYPE_NAME;
     static constexpr const char *MEMBER_NAME = "TestCallbacks:Member";

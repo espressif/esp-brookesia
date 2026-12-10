@@ -23,6 +23,8 @@ namespace esp_brookesia::hal::wifi {
  */
 class BasicIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(BasicIface, Interface)
+
     static constexpr const char *NAME = "WifiBasic"; ///< Interface registry name.
 
     struct RuntimeContext {

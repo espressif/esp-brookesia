@@ -26,6 +26,8 @@ namespace esp_brookesia::hal::video {
  */
 class CameraIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(CameraIface, Interface)
+
     static constexpr const char *NAME = "VideoCamera";
 
     /**

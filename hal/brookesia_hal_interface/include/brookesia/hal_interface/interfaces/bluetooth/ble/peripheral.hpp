@@ -23,6 +23,8 @@ namespace esp_brookesia::hal::bluetooth::ble {
  */
 class PeripheralIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(PeripheralIface, Interface)
+
     static constexpr const char *NAME = "BlePeripheral";
 
     /** @brief Event callbacks emitted by the platform backend. */

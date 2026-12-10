@@ -97,6 +97,8 @@ enum class AfeEvent : uint8_t {
  */
 class PlaybackIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(PlaybackIface, Interface)
+
     static constexpr const char *NAME = "AudioPlayback";
 
     static std::string get_default_instance_name()
@@ -132,6 +134,8 @@ public:
  */
 class EncoderIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(EncoderIface, Interface)
+
     static constexpr const char *NAME = "AudioEncoder";
 
     static std::string get_default_instance_name(size_t id)
@@ -169,6 +173,8 @@ public:
  */
 class DecoderIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(DecoderIface, Interface)
+
     static constexpr const char *NAME = "AudioDecoder";
 
     static std::string get_default_instance_name(size_t id)

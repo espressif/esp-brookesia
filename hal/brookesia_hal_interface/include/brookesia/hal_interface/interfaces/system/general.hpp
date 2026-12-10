@@ -17,6 +17,8 @@ namespace esp_brookesia::hal::system {
  */
 class GeneralIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(GeneralIface, Interface)
+
     static constexpr const char *NAME = "SystemGeneral";
 
     GeneralIface()
