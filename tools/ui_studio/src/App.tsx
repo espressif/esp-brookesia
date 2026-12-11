@@ -1234,6 +1234,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     [frames, sidecarMeta.canvasResolution.width, sidecarMeta.canvasResolution.height],
   );
   const overflowRepairsByPath = useMemo(() => {
+    void locale;
     const map = new Map<string, OverflowRepairOption[]>();
     for (const ov of overflowFrames) {
       map.set(
@@ -1250,16 +1251,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
     }
     return map;
-  }, [bundle, frames, overflowFrames, sidecarMeta.canvasResolution]);
+  }, [bundle, frames, locale, overflowFrames, sidecarMeta.canvasResolution]);
   const selectedThemePreset = useMemo(
     () =>
       SEMANTIC_THEME_PRESETS.find((p) => p.id === themeCandidateId) ?? SEMANTIC_THEME_PRESETS[0],
     [themeCandidateId],
   );
-  const activeThemeImpact = useMemo(
-    () => previewSemanticThemeImpact(bundle, selectedThemePreset),
-    [bundle, selectedThemePreset],
-  );
+  const activeThemeImpact = useMemo(() => {
+    void locale;
+    return previewSemanticThemeImpact(bundle, selectedThemePreset);
+  }, [bundle, locale, selectedThemePreset]);
   const actionSources = useMemo(() => findActionSourcesInBundle(bundle), [bundle]);
   const templates = useMemo(
     () => listActiveTemplatesInBundle(bundle, sidecarMeta.canvasResolution),
@@ -1284,10 +1285,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     bundle,
     sidecarMeta.canvasResolution,
   );
-  const diagnostics = useMemo(
-    () => diagnoseBundleCompatibility(bundle, sidecarMeta.canvasResolution, bindingDocument),
-    [bundle, sidecarMeta.canvasResolution, bindingDocument],
-  );
+  const diagnostics = useMemo(() => {
+    void locale;
+    return diagnoseBundleCompatibility(bundle, sidecarMeta.canvasResolution, bindingDocument);
+  }, [bundle, sidecarMeta.canvasResolution, bindingDocument, locale]);
   const loadedScreenIds = bindingDocument?.screenIds;
   const screens = useMemo(
     () =>
@@ -1299,10 +1300,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       })),
     [bundle, sidecarMeta.canvasResolution, loadedScreenIds],
   );
-  const allBindings = useMemo(
-    () => listAllBindingsInBundle(bundle, sidecarMeta.canvasResolution, bindingDocument),
-    [bundle, sidecarMeta.canvasResolution, bindingDocument],
-  );
+  const allBindings = useMemo(() => {
+    void locale;
+    return listAllBindingsInBundle(bundle, sidecarMeta.canvasResolution, bindingDocument);
+  }, [bundle, sidecarMeta.canvasResolution, bindingDocument, locale]);
   const completeness = useMemo(
     () => analyzeInteractionCompleteness(bundle, new Set(Object.keys(appliedSimVariables))),
     [bundle, appliedSimVariables],

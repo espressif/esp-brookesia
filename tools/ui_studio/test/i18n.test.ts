@@ -22,6 +22,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const studioDist = path.resolve(__dirname, '../dist');
 const CJK_RE = /[\u4e00-\u9fff]/;
 
+let chromium: typeof import('playwright').chromium | undefined;
+try {
+  chromium = require('playwright').chromium;
+} catch {
+  chromium = undefined;
+}
+const hasBrowserStudio = Boolean(
+  chromium &&
+  fs.existsSync(chromium.executablePath()) &&
+  fs.existsSync(path.join(studioDist, 'index.html')),
+);
+
 afterEach(() => {
   setStudioLocale('zh-CN', { persist: false });
 });
@@ -74,20 +86,18 @@ describe('UI Studio i18n core & catalogs', () => {
 });
 
 describe('UI Studio browser bilingual auto-detection and switching', () => {
-  it(
-    'auto-detects en-US and zh-CN browser locales, toggles cleanly, persists to localStorage, and renders zero CJK chrome in English',
+  it.skipIf(!hasBrowserStudio)(
+    'auto-detects en-US and zh-CN browser locales, toggles cleanly (including memoized diagnostics/repairs/theme/bindings), persists to localStorage, and renders zero CJK chrome in English',
     async () => {
-      if (!fs.existsSync(path.join(studioDist, 'index.html'))) {
-        return;
-      }
-      const { chromium } = require('playwright') as typeof import('playwright');
       const srv = await startStudioStaticServer({
         distDir: studioDist,
         host: '127.0.0.1',
         port: 0,
       });
-      const browser = await chromium.launch();
+      let browser: Awaited<ReturnType<NonNullable<typeof chromium>['launch']>> | undefined;
       try {
+        browser = await chromium!.launch();
+
         // 1. Browser locale = en-US -> defaults to English with zero CJK chrome
         const enPage = await browser.newPage({
           viewport: { width: 1520, height: 920 },
@@ -109,8 +119,10 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
         expect(await enPage.getByTestId('btn-open-export').innerText()).toContain('Export');
         expect(await enPage.getByTestId('btn-studio-locale').innerText()).toContain('中文');
 
-        const collectUiChromeText = async (selector: string) =>
-          enPage.locator(selector).evaluate((el) => el.textContent ?? '');
+        const collectUiChromeText = async (
+          page: typeof enPage,
+          selector: string,
+        ) => page.locator(selector).evaluate((el) => el.textContent ?? '');
 
         const headerText = await enPage.locator('.studio-topbar').evaluate((el) => {
           const clone = el.cloneNode(true) as HTMLElement;
@@ -119,7 +131,7 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
         });
         expect(headerText).not.toMatch(CJK_RE);
 
-        const statusbarText = await collectUiChromeText('[data-testid="studio-statusbar"]');
+        const statusbarText = await collectUiChromeText(enPage, '[data-testid="studio-statusbar"]');
         expect(statusbarText).not.toMatch(CJK_RE);
 
         // Check Widgets & Flows tabs in left sidebar (strip golden sample fixture button names)
@@ -127,53 +139,55 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
           text.replace(/场景设置|返回主页|智能温控中控/g, '');
 
         await enPage.getByTestId('left-tab-widgets').click();
-        expect(stripSampleFixtureText(await collectUiChromeText('.side-panel.left'))).not.toMatch(
-          CJK_RE,
-        );
+        expect(
+          stripSampleFixtureText(await collectUiChromeText(enPage, '.side-panel.left')),
+        ).not.toMatch(CJK_RE);
         await enPage.getByTestId('left-tab-flows').click();
-        expect(stripSampleFixtureText(await collectUiChromeText('.side-panel.left'))).not.toMatch(
-          CJK_RE,
-        );
+        expect(
+          stripSampleFixtureText(await collectUiChromeText(enPage, '.side-panel.left')),
+        ).not.toMatch(CJK_RE);
 
         // Check Design & Interaction tabs in right inspector (select screen root to avoid sample node text)
         await enPage.getByTestId('left-tab-layers').click();
         await enPage.getByTestId('layer-row-/climate_hub').click();
-        expect(stripSampleFixtureText(await collectUiChromeText('.side-panel.right'))).not.toMatch(
-          CJK_RE,
-        );
+        expect(
+          stripSampleFixtureText(await collectUiChromeText(enPage, '.side-panel.right')),
+        ).not.toMatch(CJK_RE);
         await enPage.getByTestId('right-tab-interaction').click();
-        expect(stripSampleFixtureText(await collectUiChromeText('.side-panel.right'))).not.toMatch(
-          CJK_RE,
-        );
+        expect(
+          stripSampleFixtureText(await collectUiChromeText(enPage, '.side-panel.right')),
+        ).not.toMatch(CJK_RE);
 
         // Check Theme popover, Import, Export, and Starter Templates modals in English
         await enPage.getByTestId('btn-toggle-theme-bar').click();
         expect(
-          stripSampleFixtureText(await collectUiChromeText('[data-testid="semantic-theme-bar"]')),
+          stripSampleFixtureText(
+            await collectUiChromeText(enPage, '[data-testid="semantic-theme-bar"]'),
+          ),
         ).not.toMatch(CJK_RE);
         await enPage.keyboard.press('Escape');
 
         await enPage.getByTestId('btn-open-import').click();
-        expect(stripSampleFixtureText(await collectUiChromeText('.modal-card'))).not.toMatch(
+        expect(stripSampleFixtureText(await collectUiChromeText(enPage, '.modal-card'))).not.toMatch(
           CJK_RE,
         );
         await enPage.getByRole('button', { name: 'Cancel' }).click();
 
         await enPage.getByTestId('btn-open-export').click();
-        expect(stripSampleFixtureText(await collectUiChromeText('.modal-card'))).not.toMatch(
+        expect(stripSampleFixtureText(await collectUiChromeText(enPage, '.modal-card'))).not.toMatch(
           CJK_RE,
         );
         await enPage.getByRole('button', { name: 'Close' }).click();
 
         await enPage.getByTestId('btn-open-starter-templates').click();
         expect(
-          stripSampleFixtureText(await collectUiChromeText('.starter-modal-card')),
+          stripSampleFixtureText(await collectUiChromeText(enPage, '.starter-modal-card')),
         ).not.toMatch(CJK_RE);
         await enPage.keyboard.press('Escape');
 
         await enPage.close();
 
-        // 2. Browser locale = zh-CN -> defaults to Chinese, toggles to English, persists across reload
+        // 2. Browser locale = zh-CN -> defaults to Chinese, live toggle refreshes memoized diagnostics/repairs/theme/bindings
         const zhPage = await browser.newPage({
           viewport: { width: 1520, height: 920 },
           locale: 'zh-CN',
@@ -191,13 +205,101 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
         expect(await zhPage.getByTestId('btn-open-export').innerText()).toContain('导出');
         expect(await zhPage.getByTestId('btn-studio-locale').innerText()).toContain('EN');
 
-        // Toggle to English live
+        // Trigger overflow repairs + diagnostics on 320x480 before switching locale without editing the bundle
+        await zhPage.getByTestId('screen-tab-freeform_canvas').click();
+        await zhPage.getByTestId('device-resolution-select').selectOption('320x480');
+        await zhPage
+          .getByTestId('studio-statusbar')
+          .filter({ hasText: 'LVGL 9.5 内核就绪' })
+          .waitFor({ timeout: 15000 });
+        await zhPage.locator('[data-testid^="banner-repair-"]').first().waitFor({ timeout: 10000 });
+        expect(await zhPage.getByTestId('canvas-resolution-notice').innerText()).toMatch(CJK_RE);
+
+        // Toggle to English live WITHOUT mutating the bundle
         await zhPage.getByTestId('btn-studio-locale').click();
         expect(await zhPage.evaluate(() => document.documentElement.lang)).toBe('en');
         expect(await zhPage.getByTestId('btn-open-export').innerText()).toContain('Export');
         expect(
           await zhPage.evaluate((k) => localStorage.getItem(k), STUDIO_LOCALE_STORAGE_KEY),
         ).toBe('en');
+
+        // Verify memoized overflow repairs, theme diff preview, and export diagnostics all updated to English with zero CJK
+        const repairTexts = await zhPage
+          .locator('[data-testid^="banner-repair-"]')
+          .allInnerTexts();
+        expect(repairTexts.length).toBeGreaterThan(0);
+        for (const txt of repairTexts) {
+          expect(txt).not.toMatch(CJK_RE);
+        }
+
+        await zhPage.getByTestId('btn-toggle-theme-bar').click();
+        expect(
+          await collectUiChromeText(zhPage, '[data-testid="semantic-theme-bar"]'),
+        ).not.toMatch(CJK_RE);
+        await zhPage.keyboard.press('Escape');
+
+        await zhPage.getByTestId('btn-open-export').click();
+        expect(
+          stripSampleFixtureText(
+            await collectUiChromeText(zhPage, '[data-testid="export-warning-list"]'),
+          ),
+        ).not.toMatch(CJK_RE);
+        await zhPage.getByRole('button', { name: 'Close' }).click();
+
+        // Also verify memoized diagnostics & allBindings refresh live when switching zh-CN -> en without editing bundle
+        await zhPage.getByTestId('btn-studio-locale').click();
+        expect(await zhPage.evaluate(() => document.documentElement.lang)).toBe('zh-CN');
+        await zhPage.getByTestId('btn-open-import').click();
+        await zhPage.getByTestId('import-tab-json').click();
+        await zhPage.getByTestId('input-import-json').fill(
+          JSON.stringify({
+            files: {
+              'root.json': { version: '0.1.1', assets: ['screens/home.json'] },
+              'screens/home.json': {
+                type: 'viewScreen',
+                id: 'home',
+                placement: { mode: 'absolute', width: 'match', height: 'match' },
+                children: [
+                  {
+                    type: 'label',
+                    id: 'cjk_warn_lbl',
+                    labelProps: { text: '状态' },
+                    placement: { mode: 'absolute', x: '12dp', y: '12dp', width: 'wrap', height: 'wrap' },
+                  },
+                  {
+                    type: 'label',
+                    id: 'status_lbl',
+                    bindings: { 'labelProps.text': 'device_status' },
+                    placement: { mode: 'absolute', x: '12dp', y: '48dp', width: 'wrap', height: 'wrap' },
+                  },
+                ],
+              },
+            },
+          }),
+        );
+        await zhPage.getByRole('button', { name: '解析文本并载入画布' }).click();
+        await zhPage.getByTestId('input-import-json').waitFor({ state: 'hidden' });
+
+        // Confirm Chinese diagnostic & binding "(未设默认值)" before switching
+        await zhPage.getByTestId('btn-open-export').click();
+        expect(
+          await collectUiChromeText(zhPage, '[data-testid="export-warning-item-0"]'),
+        ).toMatch(CJK_RE);
+        await zhPage.getByRole('button', { name: '关闭' }).click();
+        await zhPage.getByTestId('layer-row-/home/status_lbl').click();
+        await zhPage.getByTestId('right-tab-interaction').click();
+        expect(await collectUiChromeText(zhPage, '.side-panel.right')).toContain('(未设默认值)');
+
+        // Switch live to English without mutating the bundle -> both diagnostics and allBindings refresh cleanly
+        await zhPage.getByTestId('btn-studio-locale').click();
+        expect(await zhPage.evaluate(() => document.documentElement.lang)).toBe('en');
+        expect(await collectUiChromeText(zhPage, '.side-panel.right')).toContain('(No default)');
+        expect(await collectUiChromeText(zhPage, '.side-panel.right')).not.toMatch(CJK_RE);
+        await zhPage.getByTestId('btn-open-export').click();
+        expect(
+          await collectUiChromeText(zhPage, '[data-testid="export-warning-item-0"]'),
+        ).not.toMatch(CJK_RE);
+        await zhPage.getByRole('button', { name: 'Close' }).click();
 
         // Reload and verify English persisted
         await zhPage.reload({ waitUntil: 'networkidle' });
@@ -223,7 +325,7 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
 
         await zhPage.close();
       } finally {
-        await browser.close();
+        await browser?.close();
         srv.agentHub.closeAll();
         await new Promise<void>((resolve) => srv.server.close(() => resolve()));
       }
