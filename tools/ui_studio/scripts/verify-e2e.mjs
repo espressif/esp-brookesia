@@ -4,14 +4,13 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { createStudioAgentHub } from '../bin/studio-agent-hub.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
 const distDir = path.join(pkgRoot, 'dist');
 const require = createRequire(import.meta.url);
-const pwEntry = require.resolve('playwright');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -272,6 +271,7 @@ async function verifyAgentRegressions(browser) {
 
     await page.getByTestId('btn-mode-design').click();
     await page.getByTestId('btn-open-import').click();
+    await page.getByTestId('import-tab-json').click();
     const importText = page.locator('textarea.json-textarea');
     const loadText = page.getByRole('button', { name: '解析文本并载入画布' });
     const sameScreenBundle = (width) => ({
@@ -322,7 +322,7 @@ async function run() {
   if (!fs.existsSync(distDir)) {
     throw new Error(`dist/ not found at ${distDir}. Run build first.`);
   }
-  const { chromium } = await import(pathToFileURL(pwEntry).href);
+  const { chromium } = require('playwright');
   const { server, url } = await startStaticServer(distDir);
   const consoleErrors = [];
 
@@ -510,6 +510,7 @@ async function run() {
 
     const goldenZipPath = path.join(pkgRoot, 'handoff', 'golden-climate-hub-runtime.zip');
     await page.locator('[data-testid="btn-open-import"]').click();
+    await page.locator('[data-testid="import-tab-zip"]').click();
     await page.locator('[data-testid="input-import-zip"]').setInputFiles(goldenZipPath);
     await page.waitForTimeout(300);
 
@@ -529,6 +530,7 @@ async function run() {
     ]);
     await page.locator('button:has-text("关闭")').click();
     await page.getByTestId('btn-open-import').click();
+    await page.getByTestId('import-tab-zip').click();
     await page.getByTestId('input-import-zip').setInputFiles({
       name: 'golden-editing.full.zip',
       mimeType: 'application/zip',
@@ -1085,6 +1087,7 @@ async function run() {
     await page.locator('button:has-text("关闭")').click();
 
     await page.locator('[data-testid="btn-open-import"]').click();
+    await page.locator('[data-testid="import-tab-zip"]').click();
     await page.locator('[data-testid="input-import-zip"]').setInputFiles(exportedFullZipPath);
     await page.waitForTimeout(300);
     const roundTrippedProjectName = await page

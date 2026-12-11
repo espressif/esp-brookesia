@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Iterable, List
 
 
-EXCLUDED_DIR_NAMES = {'components', 'managed_components', 'build', 'main'}
+EXCLUDED_DIR_NAMES = {'components', 'managed_components', 'build', 'main', '.cache', 'node_modules'}
 
 
 def is_excluded_path(path: Path) -> bool:

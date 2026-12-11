@@ -58,7 +58,7 @@ Compact technical invariants for maintainers and coding agents modifying `tools/
   - `useStudioAgentBridge()` validates every `apply_ops` batch in WASM before committing to `historyState`. During Live Play, it validates on a separate WASM instance and replaces the displayed instance only at commit, so rejected, cancelled, or conflicted batches preserve runtime widget state and the active flow screen.
   - Delivery preflight reads styles from the document parsed by WASM in the active environment. If style resolution cannot be verified, export reports that status and withholds delivery readiness.
   - `studio-agent-hub.mjs` exposes the local RPC/WS bridge (`/__studio_agent/*`) and Streamable HTTP MCP (`POST /mcp`) using `bin/studio-mcp-schema.mjs`. On paired deployments, each `tools/call` carries the current browser pairing code via `?code=`, `Authorization: Bearer`, `X-Studio-Pairing-Code`, or `args.sessionCode`. `Mcp-Session-Id` identifies the transport session. `/__studio_agent/status` redacts unpaired canvases, and loopback can run with pairing disabled.
-  - `@brookesia/app-dev-plugin` (`plugins/brookesia-app-dev/mcp/studio-bridge.mjs` + `skills/ui-studio-design/SKILL.md`) bundles all seven `studio_*` tools alongside build, simulation, and deployment tools.
+  - External companion plugin `@brookesia/app-dev-plugin` can optionally proxy the eight `studio_*` tools alongside build, simulation, and deployment workflows.
 
 ## 4. Verification Checklist
 

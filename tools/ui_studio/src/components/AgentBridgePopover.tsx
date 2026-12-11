@@ -132,7 +132,7 @@ export function AgentBridgePopover({
       default:
         return {
           color: '#94a3b8',
-          text: '当前为纯静态页面（本地运行 brookesia studio 即可开启实时桥）',
+          text: '当前为纯静态页面（使用便携包或本地 Node 启动器即可开启实时桥）',
         };
     }
   })();

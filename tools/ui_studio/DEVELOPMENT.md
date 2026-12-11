@@ -49,7 +49,7 @@ git clone https://github.com/emscripten-core/emsdk.git "$env:USERPROFILE\.cache\
 & "$env:USERPROFILE\.cache\brookesia-ui-studio\emsdk\emsdk.bat" activate 6.0.1
 ```
 
-然后进入 `tools/ui_studio` 安装依赖并构建画布引擎（`build-wasm.mjs` 首次会自动拉取 LVGL `v9.5.0` 到 `tools/ui_studio/.cache/lvgl`，也可通过 `LVGL_DIR` 指定本地路径）：
+然后进入 `tools/ui_studio` 安装依赖并构建画布引擎（`build-wasm.mjs` 首次会自动拉取 LVGL `v9.5.0` 到 `~/.cache/brookesia-ui-studio/lvgl`，也可通过 `LVGL_DIR` 指定本地路径）：
 
 ```bash
 cd tools/ui_studio
@@ -82,7 +82,7 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 
 ## Agent MCP 桥接与自行部署
 
-`bin/studio-agent-hub.mjs` 统一挂载在 Vite 开发服务器（`vite.config.ts`）、独立 Node 启动器（`bin/brookesia-ui-studio.mjs`）与 `brookesia studio` 上，提供以下端点：
+`bin/studio-agent-hub.mjs` 统一挂载在 Vite 开发服务器（`vite.config.ts`）与独立 Node 启动器（`bin/brookesia-ui-studio.mjs`）上，提供以下端点：
 
 - `POST /mcp`（支持 `DELETE /mcp`、`OPTIONS /mcp`）：标准 Streamable HTTP MCP 接口，返回 `Mcp-Session-Id` 并支持文本 + PNG 图像块。
 - `GET /__studio_agent/config`、`/status`、`POST /__studio_agent/rpc`、`WS /__studio_agent/ws`：前端画布实时桥接与内部状态探测接口。
@@ -97,14 +97,14 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 {
   "mcpServers": {
     "brookesia-ui-studio": {
-      "command": "brookesia",
-      "args": ["studio", "--mcp"]
+      "command": "node",
+      "args": ["/path/to/esp-brookesia/tools/ui_studio/bin/brookesia-ui-studio.mjs", "--mcp"]
     }
   }
 }
 ```
 
-客户端进程需要能找到 `brookesia` 命令。启动新服务时，还需要通过 `BROOKESIA_UI_STUDIO_DIST` 或 CLI 支持的查找位置提供前端产物。已有服务可通过 `BROOKESIA_STUDIO_URL` 定位。启用配对时，通过 `BROOKESIA_STUDIO_CODE` 指定目标画布。
+也可用独立入口 `node /path/to/esp-brookesia/tools/ui_studio/bin/brookesia-ui-studio-mcp.mjs`（若本机装有外部 Toolkit CLI，也可用 `brookesia studio --mcp`）。启动新服务时，脚本会优先查找同级 `dist/` 或 `BROOKESIA_UI_STUDIO_DIST`。已有服务可通过 `BROOKESIA_STUDIO_URL` 定位。启用配对时，通过 `BROOKESIA_STUDIO_CODE` 指定目标画布。
 
 画布渲染在浏览器中执行，连接期间保持标签页打开并等待 `Kernel Ready`。进程启动日志写入 stderr，stdout 用于 MCP 消息。
 
@@ -112,7 +112,7 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 
 | 变量                                                                           | 用途                                                                                                                              |
 | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `BROOKESIA_UI_STUDIO_DIST`                                                     | 指定已构建的 UI Studio `dist/` 目录（`brookesia studio` 与 stdio MCP 共用）                                                       |
+| `BROOKESIA_UI_STUDIO_DIST`                                                     | 指定已构建的 UI Studio `dist/` 目录（本地启动器与 stdio MCP 共用）                                                                |
 | `BROOKESIA_STUDIO_URL`                                                         | 指定 stdio MCP 或 `@brookesia/app-dev-plugin` 连接的 UI Studio 地址（默认 `http://127.0.0.1:5178`）                               |
 | `BROOKESIA_STUDIO_CODE`                                                        | 指定默认 6 位画布配对码，用于定位目标标签页                                                                                       |
 | `BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE`                                        | 设为 `1` 或 `true` 时（等效 `--require-pairing-code`）始终强制校验 6 位配对码，即使经由本机反代重写了 `Host` 也不免码放行         |

@@ -30,14 +30,14 @@ add_link_options(-O2)
 include_directories(BEFORE "${PROJECT_SOURCE_DIR}/shims")
 
 get_filename_component(BROOKESIA_REPO_ROOT "${PROJECT_SOURCE_DIR}/../../.." ABSOLUTE)
-set(LVGL_DIR "${PROJECT_SOURCE_DIR}/../.cache/lvgl" CACHE PATH "Path to LVGL v9.5.0 source tree")
+set(LVGL_DIR "" CACHE PATH "Path to LVGL v9.5.0 source tree")
+if(NOT LVGL_DIR OR NOT EXISTS "${LVGL_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "LVGL source tree not found at '${LVGL_DIR}'. Run 'pnpm run build:wasm' (clones to ~/.cache/brookesia-ui-studio/lvgl) or pass -DLVGL_DIR=/path/to/lvgl.")
+endif()
 get_filename_component(LVGL_PARENT_DIR "${LVGL_DIR}/.." ABSOLUTE)
 
 if(NOT EXISTS "${BROOKESIA_REPO_ROOT}/CMakeLists.txt")
     message(FATAL_ERROR "esp-brookesia SDK not found at ${BROOKESIA_REPO_ROOT}")
-endif()
-if(NOT EXISTS "${LVGL_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "LVGL source tree not found at ${LVGL_DIR}. Run 'pnpm run build:wasm' or pass -DLVGL_DIR=/path/to/lvgl.")
 endif()
 
 # Minimal component set: ONLY GUI Interface + LVGL Backend + Display/Storage Services + WASM HAL
@@ -229,6 +229,6 @@ target_link_options(brookesia_gui_wasm
         -sSTACK_SIZE=8388608
         -sEXIT_RUNTIME=0
         "SHELL:-sEXPORTED_RUNTIME_METHODS=['FS','UTF8ToString','stringToUTF8','lengthBytesUTF8','HEAPU8','ccall','cwrap']"
-        "SHELL:-sEXPORTED_FUNCTIONS=['_malloc','_free','_studio_wasm_init','_studio_wasm_shutdown','_studio_wasm_load_package_file','_studio_wasm_mount_screen','_studio_wasm_update_package','_studio_wasm_set_binding','_studio_wasm_set_theme','_studio_wasm_set_debug_outlines','_studio_wasm_pump','_studio_wasm_query_frames_json','_studio_wasm_start_screen_flow','_studio_wasm_trigger_screen_flow','_studio_wasm_stop_screen_flow','_studio_wasm_play_animation','_studio_wasm_poll_runtime_events_json','_studio_wasm_last_error','_brookesia_wasm_display_snapshot_width','_brookesia_wasm_display_snapshot_height','_brookesia_wasm_display_snapshot_copy_rgba']"
+        "SHELL:-sEXPORTED_FUNCTIONS=['_malloc','_free','_studio_wasm_init','_studio_wasm_shutdown','_studio_wasm_load_package_file','_studio_wasm_mount_screen','_studio_wasm_update_package','_studio_wasm_set_binding','_studio_wasm_set_theme','_studio_wasm_set_debug_outlines','_studio_wasm_pump','_studio_wasm_capture_rgba','_studio_wasm_query_frames_json','_studio_wasm_visual_document_json','_studio_wasm_start_screen_flow','_studio_wasm_trigger_screen_flow','_studio_wasm_stop_screen_flow','_studio_wasm_play_animation','_studio_wasm_poll_runtime_events_json','_studio_wasm_last_error','_brookesia_wasm_display_snapshot_width','_brookesia_wasm_display_snapshot_height','_brookesia_wasm_display_snapshot_copy_rgba']"
         "SHELL:--preload-file ${STUDIO_FONTS_SRC_DIR}@/brookesia/fs/littlefs/system/fonts"
 )

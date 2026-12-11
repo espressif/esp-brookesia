@@ -4060,6 +4060,40 @@ export function deleteScreenFromBundle(
   };
 }
 
+function collectEditableImageSets(
+  files: Record<string, unknown>,
+): Array<{ dir: string; imgSet: JsonUiImageSetAsset }> {
+  const result: Array<{ dir: string; imgSet: JsonUiImageSetAsset }> = [];
+  const isImageSet = (value: unknown): value is JsonUiImageSetAsset =>
+    Boolean(
+      value &&
+        typeof value === 'object' &&
+        (value as { type?: string }).type === 'imageSet' &&
+        Array.isArray((value as JsonUiImageSetAsset).images),
+    );
+  for (const [filePath, raw] of Object.entries(files)) {
+    if (isImageSet(raw)) {
+      result.push({ dir: getImageSetDir(filePath), imgSet: raw });
+    }
+  }
+  const rootAsset = files['root.json'] as
+    | { assets?: unknown[]; variants?: Array<{ assets?: unknown[] }> }
+    | undefined;
+  const collectInline = (entries: unknown) => {
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (isImageSet(entry)) {
+        result.push({ dir: '', imgSet: entry });
+      }
+    }
+  };
+  collectInline(rootAsset?.assets);
+  if (Array.isArray(rootAsset?.variants)) {
+    for (const variant of rootAsset.variants) collectInline(variant?.assets);
+  }
+  return result;
+}
+
 export function replaceImageAssetInBundle(
   bundle: JsonUiPackageBundle,
   imageId: string,
@@ -4116,57 +4150,47 @@ export function replaceImageAssetInBundle(
     );
   };
 
-  for (const [filePath, raw] of Object.entries(nextFiles)) {
-    if (
-      raw &&
-      typeof raw === 'object' &&
-      (raw as { type?: string }).type === 'imageSet' &&
-      Array.isArray((raw as JsonUiImageSetAsset).images)
-    ) {
-      const dir = getImageSetDir(filePath);
-      const imgSet = raw as JsonUiImageSetAsset;
-      const idx = imgSet.images.findIndex((i) => i.id === imageId);
-      if (idx >= 0) {
-        const prev = imgSet.images[idx];
-        const prevCleanSrc = String(prev.src || '').replace(/^\.\//, '');
-        const prevResolvedKey = resolveImageBinaryKey(dir, prevCleanSrc);
-        let finalFileName = desiredFileName;
-        const desiredResolvedKey = resolveImageBinaryKey(dir, finalFileName);
-        if (
-          usedByOtherBinaryKeys.has(desiredResolvedKey.toLowerCase()) ||
-          (finalFileName !== prevCleanSrc && hasCollision(dir, finalFileName))
-        ) {
-          if (prevCleanSrc && !usedByOtherBinaryKeys.has(prevResolvedKey.toLowerCase())) {
-            finalFileName = prevCleanSrc;
-          } else {
-            const stem = desiredFileName.replace(/\.png$/i, '');
-            let candidate = `${stem}_${imageId}.png`;
-            let suffix = 2;
-            while (hasCollision(dir, candidate)) {
-              candidate = `${stem}_${imageId}_${suffix++}.png`;
-            }
-            finalFileName = candidate;
+  for (const { dir, imgSet } of collectEditableImageSets(nextFiles)) {
+    const idx = imgSet.images.findIndex((i) => i.id === imageId);
+    if (idx >= 0) {
+      const prev = imgSet.images[idx];
+      const prevCleanSrc = String(prev.src || '').replace(/^\.\//, '');
+      const prevResolvedKey = resolveImageBinaryKey(dir, prevCleanSrc);
+      let finalFileName = desiredFileName;
+      const desiredResolvedKey = resolveImageBinaryKey(dir, finalFileName);
+      if (
+        usedByOtherBinaryKeys.has(desiredResolvedKey.toLowerCase()) ||
+        (finalFileName !== prevCleanSrc && hasCollision(dir, finalFileName))
+      ) {
+        if (prevCleanSrc && !usedByOtherBinaryKeys.has(prevResolvedKey.toLowerCase())) {
+          finalFileName = prevCleanSrc;
+        } else {
+          const stem = desiredFileName.replace(/\.png$/i, '');
+          let candidate = `${stem}_${imageId}.png`;
+          let suffix = 2;
+          while (hasCollision(dir, candidate)) {
+            candidate = `${stem}_${imageId}_${suffix++}.png`;
           }
+          finalFileName = candidate;
         }
-        if (
-          prevCleanSrc &&
-          prevCleanSrc !== finalFileName &&
-          !usedByOtherBinaryKeys.has(prevResolvedKey.toLowerCase())
-        ) {
-          delete nextBinary[prevResolvedKey];
-          delete nextBinary[prev.src];
-        }
-        imgSet.images[idx] = {
-          ...prev,
-          src: finalFileName,
-          width: replacement.width,
-          height: replacement.height,
-        };
-        nextBinary[resolveImageBinaryKey(dir, finalFileName)] = replacement.bytes;
-        nextFiles[filePath] = imgSet;
-        found = true;
-        break;
       }
+      if (
+        prevCleanSrc &&
+        prevCleanSrc !== finalFileName &&
+        !usedByOtherBinaryKeys.has(prevResolvedKey.toLowerCase())
+      ) {
+        delete nextBinary[prevResolvedKey];
+        delete nextBinary[prev.src];
+      }
+      imgSet.images[idx] = {
+        ...prev,
+        src: finalFileName,
+        width: replacement.width,
+        height: replacement.height,
+      };
+      nextBinary[resolveImageBinaryKey(dir, finalFileName)] = replacement.bytes;
+      found = true;
+      break;
     }
   }
 
@@ -4337,53 +4361,19 @@ export function deleteImageAssetFromBundle(
   const nextBinary = { ...bundle.binaryAssets };
   const removedTargets: Array<{ rawSrc: string; resolvedKey: string }> = [];
   const remainingResolvedKeys = new Set<string>();
-  for (const [filePath, raw] of Object.entries(nextFiles)) {
-    if (
-      raw &&
-      typeof raw === 'object' &&
-      (raw as { type?: string }).type === 'imageSet' &&
-      Array.isArray((raw as JsonUiImageSetAsset).images)
-    ) {
-      const dir = getImageSetDir(filePath);
-      const imgSet = raw as JsonUiImageSetAsset;
-      const target = imgSet.images.find((i) => i.id === imageId);
-      if (target) {
-        imgSet.images = imgSet.images.filter((i) => i.id !== imageId);
-        removedTargets.push({
-          rawSrc: target.src,
-          resolvedKey: resolveImageBinaryKey(dir, target.src),
-        });
-      }
-      for (const item of imgSet.images) {
-        const resolved = resolveImageBinaryKey(dir, item.src);
-        if (resolved) remainingResolvedKeys.add(resolved.toLowerCase());
-      }
-      nextFiles[filePath] = imgSet;
+  for (const { dir, imgSet } of collectEditableImageSets(nextFiles)) {
+    const target = imgSet.images.find((i) => i.id === imageId);
+    if (target) {
+      imgSet.images = imgSet.images.filter((i) => i.id !== imageId);
+      removedTargets.push({
+        rawSrc: target.src,
+        resolvedKey: resolveImageBinaryKey(dir, target.src),
+      });
     }
-  }
-  const nextRoot = nextFiles['root.json'] as
-    | { assets?: unknown[]; variants?: Array<{ assets?: unknown[] }> }
-    | undefined;
-  const collectInlineRemaining = (entries: unknown) => {
-    if (!Array.isArray(entries)) return;
-    for (const asset of entries) {
-      if (
-        asset &&
-        typeof asset === 'object' &&
-        (asset as { type?: string }).type === 'imageSet' &&
-        Array.isArray((asset as JsonUiImageSetAsset).images)
-      ) {
-        for (const item of (asset as JsonUiImageSetAsset).images) {
-          if (item.id === imageId) continue;
-          const resolved = resolveImageBinaryKey('', item.src);
-          if (resolved) remainingResolvedKeys.add(resolved.toLowerCase());
-        }
-      }
+    for (const item of imgSet.images) {
+      const resolved = resolveImageBinaryKey(dir, item.src);
+      if (resolved) remainingResolvedKeys.add(resolved.toLowerCase());
     }
-  };
-  collectInlineRemaining(nextRoot?.assets);
-  if (Array.isArray(nextRoot?.variants)) {
-    for (const variant of nextRoot.variants) collectInlineRemaining(variant?.assets);
   }
   for (const { rawSrc, resolvedKey } of removedTargets) {
     if (resolvedKey && !remainingResolvedKeys.has(resolvedKey.toLowerCase())) {

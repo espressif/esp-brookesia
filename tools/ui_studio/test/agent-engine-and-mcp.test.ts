@@ -12488,7 +12488,7 @@ describe('Studio Agent browser regressions', () => {
     waitForKernel?: boolean;
     beforeOpen?: (page: Page) => Promise<void>;
   } = {}) {
-    const { chromium } = await import(/* @vite-ignore */ pathToFileURL(playwrightEntry).href);
+    const { chromium } = createRequire(import.meta.url)('playwright') as typeof import('playwright');
     const executablePath = [
       chromium.executablePath(),
       'C:/Program Files/Google/Chrome/Application/chrome.exe',

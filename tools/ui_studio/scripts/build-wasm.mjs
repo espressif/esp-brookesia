@@ -10,13 +10,14 @@ const wasmDir = path.join(pkgRoot, 'wasm');
 const buildDir = path.join(wasmDir, 'build');
 
 const isWin = process.platform === 'win32';
-const defaultLvglDir = process.env.LVGL_DIR || path.join(pkgRoot, '.cache', 'lvgl');
+const studioCacheRoot = path.join(os.homedir(), '.cache', 'brookesia-ui-studio');
+const defaultLvglDir = process.env.LVGL_DIR || path.join(studioCacheRoot, 'lvgl');
 const defaultEmsdkRoot =
   process.env.EMSDK_ROOT ||
   process.env.EMSDK ||
   (fs.existsSync(path.join(pkgRoot, '.cache', 'emsdk'))
     ? path.join(pkgRoot, '.cache', 'emsdk')
-    : path.join(os.homedir(), '.cache', 'brookesia-ui-studio', 'emsdk'));
+    : path.join(studioCacheRoot, 'emsdk'));
 
 function commandExists(cmd) {
   const probe = spawnSync(isWin ? 'where.exe' : 'which', [cmd], { stdio: 'ignore' });

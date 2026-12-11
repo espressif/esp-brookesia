@@ -393,4 +393,79 @@ describe('Brookesia UI Studio IR operations', () => {
     expect(ungroupedBtn.events?.[0].effects?.[0].updates?.[0].target).toBe('/home/caption');
     expect(ungroupedKb.keyboardProps?.targetTextInput).toBe('/home/input_a');
   });
+
+  it('replaces and deletes images defined in inline root.json assets and variants', () => {
+    const oldRootBytes = new Uint8Array([1, 2]);
+    const newRootBytes = new Uint8Array([3, 4]);
+    const oldVarBytes = new Uint8Array([5, 6]);
+    const newVarBytes = new Uint8Array([7, 8]);
+    const bundle = {
+      files: {
+        'root.json': {
+          type: 'root',
+          version: '0.1.1',
+          assets: [
+            {
+              type: 'imageSet',
+              images: [{ id: 'inline_logo', src: 'logo.png', width: 16, height: 16, preload: true }],
+            },
+          ],
+          variants: [
+            {
+              when: { widthDp: { min: 600 } },
+              assets: [
+                {
+                  type: 'imageSet',
+                  images: [
+                    { id: 'var_banner', src: 'banner.png', width: 32, height: 16, preload: true },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      binaryAssets: {
+        'logo.png': oldRootBytes,
+        'banner.png': oldVarBytes,
+      },
+    };
+
+    const repRoot = replaceImageAssetInBundle(bundle, 'inline_logo', {
+      fileName: 'logo_v2.png',
+      bytes: newRootBytes,
+      width: 24,
+      height: 24,
+    });
+    expect(repRoot.error).toBeUndefined();
+    expect(repRoot.bundle.binaryAssets?.['logo_v2.png']).toEqual(newRootBytes);
+    expect(repRoot.bundle.binaryAssets?.['logo.png']).toBeUndefined();
+
+    const repVar = replaceImageAssetInBundle(repRoot.bundle, 'var_banner', {
+      fileName: 'banner_v2.png',
+      bytes: newVarBytes,
+      width: 64,
+      height: 32,
+    });
+    expect(repVar.error).toBeUndefined();
+    expect(repVar.bundle.binaryAssets?.['banner_v2.png']).toEqual(newVarBytes);
+    expect(repVar.bundle.binaryAssets?.['banner.png']).toBeUndefined();
+
+    const delRoot = deleteImageAssetFromBundle(repVar.bundle, 'inline_logo');
+    expect(delRoot.error).toBeUndefined();
+    expect(delRoot.bundle.binaryAssets?.['logo_v2.png']).toBeUndefined();
+    const rootAfter = delRoot.bundle.files['root.json'] as {
+      assets: Array<{ images: Array<{ id: string }> }>;
+      variants: Array<{ assets: Array<{ images: Array<{ id: string }> }> }>;
+    };
+    expect(rootAfter.assets[0].images).toEqual([]);
+
+    const delVar = deleteImageAssetFromBundle(delRoot.bundle, 'var_banner');
+    expect(delVar.error).toBeUndefined();
+    expect(delVar.bundle.binaryAssets?.['banner_v2.png']).toBeUndefined();
+    const rootFinal = delVar.bundle.files['root.json'] as {
+      variants: Array<{ assets: Array<{ images: Array<{ id: string }> }> }>;
+    };
+    expect(rootFinal.variants[0].assets[0].images).toEqual([]);
+  });
 });

@@ -329,7 +329,7 @@ export function createStudioMcpRuntime(cfg = {}) {
     if (!status) {
       if (session.boundBaseUrl) throw boundStudioUnreachable(session.boundBaseUrl);
       throw new Error(
-        `Brookesia UI Studio server is not reachable at ${safeBaseUrl}. Start it with "brookesia studio" (or set BROOKESIA_STUDIO_URL) and open ${safeBaseUrl}/ in your browser.`,
+        `Brookesia UI Studio server is not reachable at ${safeBaseUrl}. Start it with the Studio launcher (e.g. "node tools/ui_studio/bin/brookesia-ui-studio.mjs") or set BROOKESIA_STUDIO_URL, and open ${safeBaseUrl}/ in your browser.`,
       );
     }
 

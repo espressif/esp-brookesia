@@ -4,9 +4,9 @@ Reference specification for tools and native C/C++ code generators consuming pac
 
 ## 1. Authoritative C++ Parser and Validator
 
-The canonical parser, validator, and LVGL mapping live in `simulator/components/esp-brookesia/`:
+The canonical parser, validator, and LVGL mapping live in the `esp-brookesia` repository root:
 
-| Path (under `simulator/components/esp-brookesia/`)                         | Responsibility                                                                                                                                                                           |
+| Path (under `esp-brookesia` root)                                          | Responsibility                                                                                                                                                                           |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `gui/brookesia_gui_interface/include/brookesia/gui_interface/document.hpp` | `CURRENT_DOCUMENT_VERSION = "0.1.1"`, AST types (`Document`, `Node`, `Style`, `Layout`, `Placement`, props, `EventBinding`, `Animation`, `ScreenFlow`)                                   |
 | `gui/brookesia_gui_interface/include/brookesia/gui_interface/enums.hpp`    | Legal enum values (`NodeType`, `LayoutType`, `PlacementMode`, `SizeMode`, `FlexFlow`, `Align`, `TextAlign`, `PlacementAlign`, `EventType`, `EventEffectType`, `Animation*`, `MountMode`) |
@@ -47,7 +47,7 @@ Boundary rules:
 
 ## 3. Sample Fixture
 
-`packages/ui-studio/handoff/golden-climate-hub/runtime/` (and `golden-climate-hub-runtime.zip`) contains a multi-screen fixture exercising the main V1 features:
+`tools/ui_studio/handoff/golden-climate-hub/runtime/` (and `golden-climate-hub-runtime.zip`) contains a multi-screen fixture exercising the main V1 features:
 
 | Feature                                                  | Location in Fixture                                                                                                      |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |

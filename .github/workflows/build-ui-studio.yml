@@ -6,9 +6,15 @@ on:
       - master
     paths:
       - "tools/ui_studio/**"
+      - "utils/brookesia_lib_utils/**"
+      - "hal/brookesia_hal_interface/**"
+      - "hal/brookesia_hal_wasm/**"
+      - "service/framework/brookesia_service_manager/**"
+      - "service/framework/brookesia_service_helper/**"
+      - "service/system/brookesia_service_storage/**"
+      - "service/media/brookesia_service_display/**"
       - "gui/brookesia_gui_interface/**"
       - "gui/brookesia_gui_lvgl/**"
-      - "hal/brookesia_hal_wasm/**"
       - "system/brookesia_system_super/resource/fonts/**"
       - ".github/workflows/build-ui-studio.yml"
   workflow_dispatch:
@@ -62,24 +68,30 @@ jobs:
       - name: Install dependencies
         run: pnpm --dir tools/ui_studio install --frozen-lockfile
 
-      - name: Fetch LVGL v9.5.0 and install Emscripten 6.0.1
+      - name: Fetch LVGL v9.5.0, Ninja, and Emscripten 6.0.1
         run: |
-          git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git tools/ui_studio/.cache/lvgl
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git tools/ui_studio/.cache/emsdk
-          tools/ui_studio/.cache/emsdk/emsdk install 6.0.1
-          tools/ui_studio/.cache/emsdk/emsdk activate 6.0.1
+          if ! command -v ninja >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ninja-build
+          fi
+          mkdir -p "$RUNNER_TEMP/ui-studio-deps"
+          git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git "$RUNNER_TEMP/ui-studio-deps/lvgl"
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/ui-studio-deps/emsdk"
+          "$RUNNER_TEMP/ui-studio-deps/emsdk/emsdk" install 6.0.1
+          "$RUNNER_TEMP/ui-studio-deps/emsdk/emsdk" activate 6.0.1
 
-      - name: Build WASM and verify assets before frontend build
+      - name: Build WASM, build frontend, and run Vitest suite
         shell: bash
         run: |
           (
-            source tools/ui_studio/.cache/emsdk/emsdk_env.sh
+            source "$RUNNER_TEMP/ui-studio-deps/emsdk/emsdk_env.sh"
             embuilder build sdl2 boost_headers freetype libpng zlib
           )
-          EMSDK_ROOT="$PWD/tools/ui_studio/.cache/emsdk" \
-            LVGL_DIR="$PWD/tools/ui_studio/.cache/lvgl" \
+          EMSDK_ROOT="$RUNNER_TEMP/ui-studio-deps/emsdk" \
+            LVGL_DIR="$RUNNER_TEMP/ui-studio-deps/lvgl" \
             pnpm --dir tools/ui_studio run build:wasm
           pnpm --dir tools/ui_studio run build
+          pnpm --dir tools/ui_studio exec playwright install --with-deps chromium
+          pnpm --dir tools/ui_studio run test
 
       - name: Upload shared UI Studio dist artifact
         uses: actions/upload-artifact@v4
