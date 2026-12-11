@@ -22,6 +22,7 @@ import {
   type ScreenAnimationEntry,
   type ScreenStaggerPresetStyle,
 } from '../ir/bundle-ops.ts';
+import { tr as translate, useI18n } from '../i18n/index.ts';
 import type {
   JsonUiAnimation,
   JsonUiAnimationEasing,
@@ -55,79 +56,198 @@ const EVENT_TYPES: JsonUiEventType[] = [
   'gesture',
 ];
 
-const ANIM_TRIGGERS: Array<{ value: JsonUiAnimationTrigger; label: string }> = [
-  { value: 'mount', label: '进页面自动播 (mount)' },
-  { value: 'manual', label: '手动或点击触发 (manual)' },
-  { value: 'show', label: '控件显示时播 (show)' },
-  { value: 'hide', label: '控件隐藏时播 (hide)' },
-];
+function getEventTypeLabel(eventType: JsonUiEventType): string {
+  switch (eventType) {
+    case 'clicked':
+      return translate('点击', 'Clicked');
+    case 'pressed':
+      return translate('按下', 'Pressed');
+    case 'pressing':
+      return translate('按住中', 'Pressing');
+    case 'pressLost':
+      return translate('移出取消按压', 'Press Lost');
+    case 'released':
+      return translate('松开', 'Released');
+    case 'longPressed':
+      return translate('长按', 'Long Pressed');
+    case 'longPressedRepeat':
+      return translate('长按连发', 'Long Press Repeat');
+    case 'valueChanged':
+      return translate('数值变化', 'Value Changed');
+    case 'focused':
+      return translate('获得焦点', 'Focused');
+    case 'defocused':
+      return translate('失去焦点', 'Defocused');
+    case 'ready':
+      return translate('确认完成', 'Ready');
+    case 'cancel':
+      return translate('取消', 'Cancel');
+    case 'scroll':
+      return translate('滚动', 'Scroll');
+    case 'gesture':
+      return translate('手势', 'Gesture');
+    default:
+      return eventType;
+  }
+}
 
-const ANIM_PROPERTIES: Array<{
+function getEffectTypeLabel(effectType: JsonUiEventEffectType): string {
+  switch (effectType) {
+    case 'emitAction':
+      return translate('触发动作', 'Emit Action');
+    case 'setProperty':
+      return translate('设置属性', 'Set Property');
+    case 'startAnimation':
+      return translate('启动动画', 'Start Animation');
+    case 'stopAnimation':
+      return translate('停止动画', 'Stop Animation');
+    default:
+      return effectType;
+  }
+}
+
+function getAnimTriggers(): Array<{ value: JsonUiAnimationTrigger; label: string }> {
+  return [
+    { value: 'mount', label: translate('进页面自动播', 'On Page Enter') },
+    { value: 'manual', label: translate('手动或点击触发', 'Manual / On Click') },
+    { value: 'show', label: translate('控件显示时播', 'When Shown') },
+    { value: 'hide', label: translate('控件隐藏时播', 'When Hidden') },
+  ];
+}
+
+function getAnimProperties(): Array<{
   value: JsonUiAnimationProperty;
   label: string;
   unitHint: string;
-}> = [
-  { value: 'opacity', label: '透明度 (opacity)', unitHint: '0 全透明 ~ 255 不透明' },
-  { value: 'scale', label: '缩放比例 (scale)', unitHint: '256 = 100%，205 ≈ 80%' },
-  { value: 'angle', label: '旋转角度 (angle)', unitHint: '单位：度（360 = 转一圈）' },
-  { value: 'x', label: '水平位置 (x)', unitHint: '自由布局 X 像素坐标' },
-  { value: 'y', label: '垂直位置 (y)', unitHint: '自由布局 Y 像素坐标' },
-  { value: 'width', label: '宽度 (width)', unitHint: '像素宽度' },
-  { value: 'height', label: '高度 (height)', unitHint: '像素高度' },
-  { value: 'offsetX', label: '图片内横移 (offsetX)', unitHint: '仅 Image 控件生效' },
-  { value: 'offsetY', label: '图片内纵移 (offsetY)', unitHint: '仅 Image 控件生效' },
-];
+}> {
+  return [
+    {
+      value: 'opacity',
+      label: translate('透明度', 'Opacity'),
+      unitHint: translate('0 全透明 ~ 255 不透明', '0 transparent – 255 opaque'),
+    },
+    {
+      value: 'scale',
+      label: translate('缩放比例', 'Scale'),
+      unitHint: translate('256 = 100%，205 ≈ 80%', '256 = 100%, 205 ≈ 80%'),
+    },
+    {
+      value: 'angle',
+      label: translate('旋转角度', 'Rotation Angle'),
+      unitHint: translate('单位：度（360 = 转一圈）', 'Degrees (360 = full turn)'),
+    },
+    {
+      value: 'x',
+      label: translate('水平位置 X', 'Position X'),
+      unitHint: translate('自由布局 X 像素坐标', 'Free-layout X coordinate (px)'),
+    },
+    {
+      value: 'y',
+      label: translate('垂直位置 Y', 'Position Y'),
+      unitHint: translate('自由布局 Y 像素坐标', 'Free-layout Y coordinate (px)'),
+    },
+    {
+      value: 'width',
+      label: translate('宽度', 'Width'),
+      unitHint: translate('像素宽度', 'Width in pixels'),
+    },
+    {
+      value: 'height',
+      label: translate('高度', 'Height'),
+      unitHint: translate('像素高度', 'Height in pixels'),
+    },
+    {
+      value: 'offsetX',
+      label: translate('图片内横移', 'Image Offset X'),
+      unitHint: translate('仅图片控件生效', 'Image widgets only'),
+    },
+    {
+      value: 'offsetY',
+      label: translate('图片内纵移', 'Image Offset Y'),
+      unitHint: translate('仅图片控件生效', 'Image widgets only'),
+    },
+  ];
+}
 
-const ANIM_EASINGS: Array<{ value: JsonUiAnimationEasing; label: string }> = [
-  { value: 'easeOut', label: '自然减速 (推荐)' },
-  { value: 'easeInOut', label: '柔和起止 (easeInOut)' },
-  { value: 'overshoot', label: '弹性回弹 (overshoot)' },
-  { value: 'bounce', label: '俏皮弹跳 (bounce)' },
-  { value: 'linear', label: '匀速运动 (linear)' },
-  { value: 'easeIn', label: '渐快加速 (easeIn)' },
-  { value: 'step', label: '瞬间跳变 (step)' },
-];
+function getAnimEasings(): Array<{ value: JsonUiAnimationEasing; label: string }> {
+  return [
+    { value: 'easeOut', label: translate('自然减速（推荐）', 'Ease Out (Recommended)') },
+    { value: 'easeInOut', label: translate('柔和起止', 'Ease In-Out') },
+    { value: 'overshoot', label: translate('弹性回弹', 'Overshoot') },
+    { value: 'bounce', label: translate('俏皮弹跳', 'Bounce') },
+    { value: 'linear', label: translate('匀速运动', 'Linear') },
+    { value: 'easeIn', label: translate('渐快加速', 'Ease In') },
+    { value: 'step', label: translate('瞬间跳变', 'Step') },
+  ];
+}
 
-const ANIM_SPEED_PRESETS = [
-  { label: '极快', ms: 180 },
-  { label: '轻快', ms: 320 },
-  { label: '舒缓', ms: 550 },
-  { label: '慢速', ms: 900 },
-] as const;
+function getAnimSpeedPresets(): Array<{ label: string; ms: number }> {
+  return [
+    { label: translate('极快', 'Snappy'), ms: 180 },
+    { label: translate('轻快', 'Quick'), ms: 320 },
+    { label: translate('舒缓', 'Smooth'), ms: 550 },
+    { label: translate('慢速', 'Slow'), ms: 900 },
+  ];
+}
 
 function describeAnimationSummary(anim: JsonUiAnimation): string {
   const propLabelMap: Record<JsonUiAnimationProperty, string> = {
-    opacity: '透明度',
-    scale: '缩放',
-    angle: '旋转',
-    x: '横移 X',
-    y: '纵移 Y',
-    width: '宽度',
-    height: '高度',
-    offsetX: '图偏 X',
-    offsetY: '图偏 Y',
+    opacity: translate('透明度', 'Opacity'),
+    scale: translate('缩放', 'Scale'),
+    angle: translate('旋转', 'Rotate'),
+    x: translate('横移 X', 'Move X'),
+    y: translate('纵移 Y', 'Move Y'),
+    width: translate('宽度', 'Width'),
+    height: translate('高度', 'Height'),
+    offsetX: translate('图偏 X', 'Img Offset X'),
+    offsetY: translate('图偏 Y', 'Img Offset Y'),
   };
   const p = propLabelMap[anim.property ?? 'opacity'] ?? anim.property;
   const durSec = ((anim.duration ?? 250) / 1000).toFixed(2).replace(/0$/, '');
   const triggerTag =
-    anim.trigger === 'manual' ? '点击/手动' : anim.trigger === 'mount' ? '入场' : anim.trigger;
+    anim.trigger === 'manual'
+      ? translate('点击/手动', 'Click/Manual')
+      : anim.trigger === 'mount'
+        ? translate('入场', 'Mount')
+        : anim.trigger === 'show'
+          ? translate('显示', 'Show')
+          : anim.trigger === 'hide'
+            ? translate('隐藏', 'Hide')
+            : anim.trigger;
   return `${triggerTag} · ${p} (${durSec}s)`;
 }
 
-const BINDING_FIELD_LABELS: Record<string, string> = {
-  'labelProps.text': 'labelProps.text（显示文字）',
-  'rangeProps.value': 'rangeProps.value（数值/进度）',
-  'toggleProps.checked': 'toggleProps.checked（开关状态）',
-  'textInputProps.text': 'textInputProps.text（输入文本）',
-  'dropdownProps.selectedIndex': 'dropdownProps.selectedIndex（选中序号）',
-  'imageProps.src': 'imageProps.src（图片源）',
-  'commonProps.hidden': 'commonProps.hidden（隐藏）',
-  'commonProps.disabled': 'commonProps.disabled（禁用）',
-  'style.bgColor': 'style.bgColor（背景色）',
-  'style.textColor': 'style.textColor（文字色）',
-  'style.borderColor': 'style.borderColor（边框色）',
-  'style.arcColor': 'style.arcColor（圆弧色）',
-};
+function getBindingFieldLabels(): Record<string, string> {
+  return {
+    'labelProps.text': translate('labelProps.text（显示文字）', 'labelProps.text (Display text)'),
+    'rangeProps.value': translate(
+      'rangeProps.value（数值/进度）',
+      'rangeProps.value (Value / progress)',
+    ),
+    'toggleProps.checked': translate(
+      'toggleProps.checked（开关状态）',
+      'toggleProps.checked (Toggle state)',
+    ),
+    'textInputProps.text': translate(
+      'textInputProps.text（输入文本）',
+      'textInputProps.text (Input text)',
+    ),
+    'dropdownProps.selectedIndex': translate(
+      'dropdownProps.selectedIndex（选中序号）',
+      'dropdownProps.selectedIndex (Selected index)',
+    ),
+    'imageProps.src': translate('imageProps.src（图片源）', 'imageProps.src (Image source)'),
+    'commonProps.hidden': translate('commonProps.hidden（隐藏）', 'commonProps.hidden (Hidden)'),
+    'commonProps.disabled': translate(
+      'commonProps.disabled（禁用）',
+      'commonProps.disabled (Disabled)',
+    ),
+    'style.bgColor': translate('style.bgColor（背景色）', 'style.bgColor (Background color)'),
+    'style.textColor': translate('style.textColor（文字色）', 'style.textColor (Text color)'),
+    'style.borderColor': translate('style.borderColor（边框色）', 'style.borderColor (Border color)'),
+    'style.arcColor': translate('style.arcColor（圆弧色）', 'style.arcColor (Arc color)'),
+  };
+}
 
 function sampleEasing(easing: JsonUiAnimationEasing, t: number): number {
   switch (easing) {
@@ -329,6 +449,13 @@ export function InteractionInspector({
   isInteractiveMode = false,
   onReturnToLiveConsole,
 }: InteractionInspectorProps) {
+  const { tr } = useI18n();
+  const animTriggers = getAnimTriggers();
+  const animProperties = getAnimProperties();
+  const animEasings = getAnimEasings();
+  const animSpeedPresets = getAnimSpeedPresets();
+  const bindingFieldLabels = getBindingFieldLabels();
+
   const [navTargetScreen, setNavTargetScreen] = useState<string>(screens[0]?.screen.id ?? '');
   const [newBindField, setNewBindField] = useState<string>(() =>
     getRecommendedBindingField(selectedNode?.type ?? 'label'),
@@ -369,7 +496,10 @@ export function InteractionInspector({
     return (
       <div className='inspector-scroll'>
         <div style={{ padding: 16, fontSize: 12, color: '#64748b' }}>
-          请在画布或图层树选择任意控件以配置事件、页面跳转、动画与数据绑定。
+          {tr(
+            '请在画布或图层树选择任意控件以配置事件、页面跳转、动画与数据绑定。',
+            'Select any widget on the canvas or layer tree to configure events, navigation, animations, and data bindings.',
+          )}
         </div>
       </div>
     );
@@ -380,8 +510,15 @@ export function InteractionInspector({
     return (
       <div className='inspector-scroll'>
         <div style={{ padding: 14, fontSize: 12, color: 'var(--text-purple)', lineHeight: 1.55 }}>
-          当前选中节点是复用组件实例（<code>templateRef</code>
-          ）。为避免意外修改其他副本，实例节点暂不单独绑定事件与动画；如需独立配置跳转或动画，可点击下方按钮转为独立节点：
+          {tr(
+            '当前选中节点是复用组件实例（',
+            'The selected node is a reusable component instance (',
+          )}
+          <code>templateRef</code>
+          {tr(
+            '）。为避免意外修改其他副本，实例节点暂不单独绑定事件与动画；如需独立配置跳转或动画，可点击下方按钮转为独立节点：',
+            '). To avoid modifying other instances unintentionally, events and animations cannot be bound directly. Detach it into a standalone node to configure independently:',
+          )}
           {onDetachTemplate && (
             <div style={{ marginTop: 10 }}>
               <button
@@ -390,7 +527,7 @@ export function InteractionInspector({
                 className='studio-btn purple'
                 onClick={() => onDetachTemplate(selectedPath)}
               >
-                转为独立节点并配置交互
+                {tr('转为独立节点并配置交互', 'Detach to Configure Interactions')}
               </button>
             </div>
           )}
@@ -438,8 +575,8 @@ export function InteractionInspector({
     {
       id: 'fade_in',
       category: 'entrance',
-      label: '淡入显现',
-      hint: '打开页面时从透明柔和浮现',
+      label: tr('淡入显现', 'Fade In'),
+      hint: tr('打开页面时从透明柔和浮现', 'Smoothly fade in from transparent on page enter'),
       build: (idx) => ({
         id: `fade_in_${idx}`,
         trigger: 'mount',
@@ -458,8 +595,11 @@ export function InteractionInspector({
     {
       id: 'pop_scale',
       category: 'entrance',
-      label: '弹性弹出',
-      hint: '轻微放大并带过冲回弹，适合卡片与主按钮',
+      label: tr('弹性弹出', 'Pop Scale'),
+      hint: tr(
+        '轻微放大并带过冲回弹，适合卡片与主按钮',
+        'Scale up with overshoot bounce — ideal for cards and primary buttons',
+      ),
       build: (idx) => ({
         id: `pop_scale_${idx}`,
         trigger: 'mount',
@@ -478,13 +618,19 @@ export function InteractionInspector({
     {
       id: 'slide_up',
       category: 'entrance',
-      label: '上滑入场',
+      label: tr('上滑入场', 'Slide Up'),
       hint:
         selectedNode.type === 'image'
-          ? '图片内部从下往上滑入'
+          ? tr('图片内部从下往上滑入', 'Slide image content upward from below')
           : selectedParentLayout === 'none' && selectedFrame
-            ? '自由布局控件从下方 28px 顺滑上移就位'
-            : '自动排队容器下使用柔和浮现放大，不破坏 Flex 排版',
+            ? tr(
+                '自由布局控件从下方 28px 顺滑上移就位',
+                'Slide free-layout widget up smoothly by 28px into place',
+              )
+            : tr(
+                '自动排队容器下使用柔和浮现放大，不破坏 Flex 排版',
+                'Use a subtle scale-in inside auto-layout containers without breaking Flex layout',
+              ),
       build: (idx) => {
         if (selectedNode.type === 'image') {
           return {
@@ -537,8 +683,8 @@ export function InteractionInspector({
     {
       id: 'tilt_in',
       category: 'entrance',
-      label: '轻盈转入',
-      hint: '小角度旋正入场，适合图标或徽章',
+      label: tr('轻盈转入', 'Tilt In'),
+      hint: tr('小角度旋正入场，适合图标或徽章', 'Rotate slightly into place — great for icons and badges'),
       build: (idx) => ({
         id: `tilt_in_${idx}`,
         trigger: 'mount',
@@ -557,8 +703,11 @@ export function InteractionInspector({
     {
       id: 'tap_bounce',
       category: 'feedback',
-      label: '点击轻弹',
-      hint: '自动绑定点击事件，实测模式下点它立即回弹',
+      label: tr('点击轻弹', 'Tap Bounce'),
+      hint: tr(
+        '自动绑定点击事件，实测模式下点它立即回弹',
+        'Automatically binds a click event; bounces immediately when tapped in Live Play',
+      ),
       wireClick: true,
       build: (idx) => ({
         id: `tap_bounce_${idx}`,
@@ -578,8 +727,11 @@ export function InteractionInspector({
     {
       id: 'alert_shake',
       category: 'feedback',
-      label: '提醒抖动',
-      hint: '左右轻抖提醒，适合错误提示或报警图标',
+      label: tr('提醒抖动', 'Alert Shake'),
+      hint: tr(
+        '左右轻抖提醒，适合错误提示或报警图标',
+        'Subtle side-to-side shake for warnings or alert icons',
+      ),
       wireClick: true,
       build: (idx) => ({
         id: `alert_shake_${idx}`,
@@ -599,8 +751,11 @@ export function InteractionInspector({
     {
       id: 'breath_pulse',
       category: 'loop',
-      label: '柔和呼吸',
-      hint: '透明度明暗呼吸，适合待机或运行状态指示',
+      label: tr('柔和呼吸', 'Breath Pulse'),
+      hint: tr(
+        '透明度明暗呼吸，适合待机或运行状态指示',
+        'Gentle opacity breathing pulse for standby or active status indicators',
+      ),
       build: (idx) => ({
         id: `pulse_${idx}`,
         trigger: 'mount',
@@ -619,8 +774,11 @@ export function InteractionInspector({
     {
       id: 'spin_loop',
       category: 'loop',
-      label: '旋转加载',
-      hint: '顺时针旋转，适合风扇、刷新图标或等待态',
+      label: tr('旋转加载', 'Spin Loop'),
+      hint: tr(
+        '顺时针旋转，适合风扇、刷新图标或等待态',
+        'Clockwise rotation for fans, refresh icons, or loading states',
+      ),
       build: (idx) => ({
         id: `spin_${idx}`,
         trigger: 'mount',
@@ -640,34 +798,40 @@ export function InteractionInspector({
 
   const applyAnimationRecipe = (recipe: AnimationRecipe) => {
     const nextAnim = recipe.build(animations.length + 1);
-    onMutateSelectedNode((n) => {
-      const nextAnimations = [...(n.animations ?? []), nextAnim];
-      if (!recipe.wireClick) {
-        return { ...n, animations: nextAnimations };
-      }
-      const prevEvents = Array.isArray(n.events) ? [...n.events] : [];
-      const clickIdx = prevEvents.findIndex((e) => e.type === 'clicked');
-      const newEff: JsonUiEventEffect = {
-        type: 'startAnimation',
-        target: 'self',
-        animationId: nextAnim.id,
-      };
-      if (clickIdx >= 0) {
-        const prevEffs = Array.isArray(prevEvents[clickIdx].effects)
-          ? [...prevEvents[clickIdx].effects!]
-          : [];
-        prevEvents[clickIdx] = {
-          ...prevEvents[clickIdx],
-          effects: [...prevEffs, newEff],
+    onMutateSelectedNode(
+      (n) => {
+        const nextAnimations = [...(n.animations ?? []), nextAnim];
+        if (!recipe.wireClick) {
+          return { ...n, animations: nextAnimations };
+        }
+        const prevEvents = Array.isArray(n.events) ? [...n.events] : [];
+        const clickIdx = prevEvents.findIndex((e) => e.type === 'clicked');
+        const newEff: JsonUiEventEffect = {
+          type: 'startAnimation',
+          target: 'self',
+          animationId: nextAnim.id,
         };
-      } else {
-        prevEvents.push({
-          type: 'clicked',
-          effects: [newEff],
-        });
-      }
-      return { ...n, animations: nextAnimations, events: prevEvents };
-    }, `为 ${selectedNode.id} 添加「${recipe.label}」动画`);
+        if (clickIdx >= 0) {
+          const prevEffs = Array.isArray(prevEvents[clickIdx].effects)
+            ? [...prevEvents[clickIdx].effects!]
+            : [];
+          prevEvents[clickIdx] = {
+            ...prevEvents[clickIdx],
+            effects: [...prevEffs, newEff],
+          };
+        } else {
+          prevEvents.push({
+            type: 'clicked',
+            effects: [newEff],
+          });
+        }
+        return { ...n, animations: nextAnimations, events: prevEvents };
+      },
+      tr(
+        `为 ${selectedNode.id} 添加「${recipe.label}」动画`,
+        `Add "${recipe.label}" animation to ${selectedNode.id}`,
+      ),
+    );
     window.setTimeout(() => {
       onPlayAnimationPreview(selectedPath, nextAnim);
     }, 60);
@@ -684,11 +848,13 @@ export function InteractionInspector({
     .map((ev) => {
       const act = typeof ev.action === 'string' ? ev.action.trim() : '';
       if (!act) return null;
-      const tr = mainTransitions.find(
+      const matchedTransition = mainTransitions.find(
         (t) =>
           t.action === act && (!t.from || t.from.length === 0 || t.from.includes(currentScreenId)),
       );
-      return tr ? { action: act, toScreen: tr.to, eventType: ev.type } : null;
+      return matchedTransition
+        ? { action: act, toScreen: matchedTransition.to, eventType: ev.type }
+        : null;
     })
     .filter((x): x is { action: string; toScreen: string; eventType: JsonUiEventType } =>
       Boolean(x),
@@ -713,9 +879,17 @@ export function InteractionInspector({
           }}
         >
           <div>
-            <strong style={{ color: 'var(--accent-amber)' }}>当前为「配置区」</strong>
-            ：下方可编辑事件/绑定结构（会修改工程）；如只需<strong>操作画布</strong>或
-            <strong>推送模拟值</strong>，建议回到实测控制台。
+            <strong style={{ color: 'var(--accent-amber)' }}>
+              {tr('当前为「配置区」', 'Config Area Active')}
+            </strong>
+            {tr(
+              '：下方可编辑事件/绑定结构（会修改工程）；如只需',
+              ': edits below modify project events/bindings. To simply ',
+            )}
+            <strong>{tr('操作画布', 'interact with the canvas')}</strong>
+            {tr('或', ' or ')}
+            <strong>{tr('推送模拟值', 'push simulated values')}</strong>
+            {tr('，建议回到实测控制台。', ', return to the Live Play console.')}
           </div>
           {onReturnToLiveConsole && (
             <button
@@ -725,15 +899,21 @@ export function InteractionInspector({
               style={{ alignSelf: 'flex-start' }}
               onClick={onReturnToLiveConsole}
             >
-              ← 回到「⚡ 实测控制台」
+              {tr('← 回到「⚡ 实测控制台」', '← Back to "⚡ Live Play Console"')}
             </button>
           )}
         </div>
       )}
       <div className='inspector-hint-box' style={{ margin: '10px 10px 0 10px' }}>
-        <strong>交互说明：</strong>
-        开关、滑条、输入框在「交互实测」中自带状态变化；下方配置用于在操作时
-        <strong>跳转页面</strong>或触发<strong>设备端动作</strong>。
+        <strong>{tr('交互说明：', 'Interaction Note: ')}</strong>
+        {tr(
+          '开关、滑条、输入框在「交互实测」中自带状态变化；下方配置用于在操作时',
+          'Switches, sliders, and text inputs update state automatically in Live Play. Configure below to ',
+        )}
+        <strong>{tr('跳转页面', 'navigate screens')}</strong>
+        {tr('或触发', ' or trigger ')}
+        <strong>{tr('设备端动作', 'device actions')}</strong>
+        {tr('。', '.')}
       </div>
 
       {/* Quick Screen Navigation Wiring */}
@@ -741,16 +921,20 @@ export function InteractionInspector({
         <div className='inspector-group'>
           <div className='inspector-group-title'>
             <span>
-              <Navigation size={11} style={{ verticalAlign: 'text-bottom' }} /> 点击跳转页面
+              <Navigation size={11} style={{ verticalAlign: 'text-bottom' }} />{' '}
+              {tr('点击跳转页面', 'Click-to-Navigate')}
             </span>
             {onOpenFlowPanel && (
               <button
                 type='button'
                 className='mini-pill-btn'
                 onClick={onOpenFlowPanel}
-                title='在左侧页面流查看全部页面连接图'
+                title={tr(
+                  '在左侧页面流查看全部页面连接图',
+                  'View full screen flow graph in the left Flow panel',
+                )}
               >
-                查看流转图 →
+                {tr('查看流转图 →', 'View Flow →')}
               </button>
             )}
           </div>
@@ -767,7 +951,8 @@ export function InteractionInspector({
                   }}
                 >
                   <span>
-                    点击 <strong>{selectedNode.id}</strong> (<code>{nav.action}</code>) →{' '}
+                    {tr('点击 ', 'Click ')}
+                    <strong>{selectedNode.id}</strong> (<code>{nav.action}</code>) →{' '}
                     <strong>{formatScreenName(nav.toScreen)}</strong>
                   </span>
                   {onSelectScreen && (
@@ -776,7 +961,7 @@ export function InteractionInspector({
                       className='mini-pill-btn'
                       onClick={() => onSelectScreen(nav.toScreen)}
                     >
-                      去目标页
+                      {tr('去目标页', 'Open Target')}
                     </button>
                   )}
                 </div>
@@ -784,7 +969,10 @@ export function InteractionInspector({
             </div>
           )}
           <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>
-            选定目标页后点击「绑定跳转」，在「交互实测」模式下点击该控件即可切换页面。
+            {tr(
+              '选定目标页后点击「绑定跳转」，在「交互实测」模式下点击该控件即可切换页面。',
+              'Pick a target screen and click "Bind Navigation" to switch screens when clicking this widget in Live Play.',
+            )}
           </div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <select
@@ -795,7 +983,10 @@ export function InteractionInspector({
             >
               {screens.map(({ screen }) => (
                 <option key={screen.id} value={screen.id}>
-                  跳转到 {formatScreenName(screen.id)}
+                  {tr(
+                    `跳转到 ${formatScreenName(screen.id)}`,
+                    `Navigate to ${formatScreenName(screen.id)}`,
+                  )}
                 </option>
               ))}
             </select>
@@ -808,9 +999,12 @@ export function InteractionInspector({
                   onWireNavigateToScreen(selectedPath, effectiveNavTarget);
                 }
               }}
-              title='自动绑定点击事件并在页面流中添加跳转连线'
+              title={tr(
+                '自动绑定点击事件并在页面流中添加跳转连线',
+                'Auto-bind click event and add a transition in the screen flow',
+              )}
             >
-              <Link2 size={12} /> 绑定跳转
+              <Link2 size={12} /> {tr('绑定跳转', 'Bind Navigation')}
             </button>
           </div>
         </div>
@@ -820,7 +1014,8 @@ export function InteractionInspector({
       <div className='inspector-group'>
         <div className='inspector-group-title'>
           <span>
-            <Zap size={11} style={{ verticalAlign: 'text-bottom' }} /> 事件与效果 (events)
+            <Zap size={11} style={{ verticalAlign: 'text-bottom' }} />{' '}
+            {tr('事件与效果', 'Events & Effects')}
           </span>
           <button
             type='button'
@@ -845,7 +1040,7 @@ export function InteractionInspector({
               })
             }
           >
-            <Plus size={10} /> 添加事件
+            <Plus size={10} /> {tr('添加事件', 'Add Event')}
           </button>
         </div>
 
@@ -855,8 +1050,14 @@ export function InteractionInspector({
             selectedNode.type === 'slider' ||
             selectedNode.type === 'textInput' ||
             selectedNode.type === 'checkbox'
-              ? '当前控件仅启用自带交互（拨动/滑动/输入），尚未绑定页面跳转或业务动作。'
-              : '暂无自定义事件；点击右上角「+ 添加事件」或上方「绑定跳转」。'}
+              ? tr(
+                  '当前控件仅启用自带交互（拨动/滑动/输入），尚未绑定页面跳转或业务动作。',
+                  'This widget only uses its built-in interaction (toggle/slide/input). No navigation or custom action is bound yet.',
+                )
+              : tr(
+                  '暂无自定义事件；点击右上角「+ 添加事件」或上方「绑定跳转」。',
+                  'No custom events yet. Click "+ Add Event" above or "Bind Navigation" to wire a transition.',
+                )}
           </div>
         ) : (
           events.map((ev, eIdx) => {
@@ -879,13 +1080,16 @@ export function InteractionInspector({
                   >
                     {EVENT_TYPES.map((et) => (
                       <option key={et} value={et}>
-                        {et}
+                        {getEventTypeLabel(et)}
                       </option>
                     ))}
                   </select>
                   <BufferedActionInput
                     testId={`event-action-${eIdx}`}
-                    placeholder='内部动作标识 (回车或失焦生效)'
+                    placeholder={tr(
+                      '内部动作标识（回车或失焦生效）',
+                      'Action ID (Enter or blur to apply)',
+                    )}
                     value={ev.action ?? ''}
                     onCommit={(nextAction) => {
                       const prevAction = ev.action ?? '';
@@ -901,8 +1105,11 @@ export function InteractionInspector({
                     className='layer-icon-btn'
                     title={
                       ev.action && mainTransitions.some((t) => t.action === ev.action)
-                        ? '删除事件（将同步清理关联的页面流转规则）'
-                        : '删除事件'
+                        ? tr(
+                            '删除事件（将同步清理关联的页面流转规则）',
+                            'Delete event (also cleans up linked flow transitions)',
+                          )
+                        : tr('删除事件', 'Delete event')
                     }
                     onClick={() => {
                       if (onRemoveEvent) {
@@ -923,6 +1130,7 @@ export function InteractionInspector({
                   (() => {
                     const linked = mainTransitions.filter((t) => t.action === ev.action);
                     if (linked.length === 0) return null;
+                    const targets = linked.map((l) => `/${l.to}`).join(', ');
                     return (
                       <div
                         style={{
@@ -936,8 +1144,10 @@ export function InteractionInspector({
                       >
                         <Link2 size={10} />
                         <span>
-                          已关联页面跳转 → {linked.map((l) => `/${l.to}`).join(', ')}
-                          （改名或删除会同步维护）
+                          {tr(
+                            `已关联页面跳转 → ${targets}（改名或删除会同步维护）`,
+                            `Linked navigation → ${targets} (renaming or deleting stays synced)`,
+                          )}
                         </span>
                       </div>
                     );
@@ -980,14 +1190,19 @@ export function InteractionInspector({
                             updateEventAt(eIdx, { effects: nextEffects });
                           }}
                         >
-                          <option value='emitAction'>emitAction</option>
-                          <option value='setProperty'>setProperty</option>
-                          <option value='startAnimation'>startAnimation</option>
-                          <option value='stopAnimation'>stopAnimation</option>
+                          <option value='emitAction'>{getEffectTypeLabel('emitAction')}</option>
+                          <option value='setProperty'>{getEffectTypeLabel('setProperty')}</option>
+                          <option value='startAnimation'>
+                            {getEffectTypeLabel('startAnimation')}
+                          </option>
+                          <option value='stopAnimation'>
+                            {getEffectTypeLabel('stopAnimation')}
+                          </option>
                         </select>
                         <button
                           type='button'
                           className='layer-icon-btn'
+                          title={tr('删除效果', 'Delete effect')}
                           onClick={() =>
                             updateEventAt(eIdx, {
                               effects: effects.filter((_, i) => i !== fIdx),
@@ -1000,7 +1215,7 @@ export function InteractionInspector({
 
                       {eff.type === 'setProperty' && (
                         <div className='prop-grid' style={{ marginTop: 4 }}>
-                          <span className='prop-label'>target</span>
+                          <span className='prop-label'>{tr('目标', 'Target')}</span>
                           <input
                             className='prop-input'
                             value={eff.target ?? 'self'}
@@ -1010,7 +1225,7 @@ export function InteractionInspector({
                               updateEventAt(eIdx, { effects: nextEffects });
                             }}
                           />
-                          <span className='prop-label'>field/val</span>
+                          <span className='prop-label'>{tr('字段 / 值', 'Field / Value')}</span>
                           <div className='prop-row-split'>
                             <input
                               className='prop-input'
@@ -1049,7 +1264,7 @@ export function InteractionInspector({
                         <div className='prop-grid' style={{ marginTop: 4 }}>
                           {screenAnimations.length > 0 && (
                             <>
-                              <span className='prop-label'>快捷选择</span>
+                              <span className='prop-label'>{tr('快捷选择', 'Quick Pick')}</span>
                               <select
                                 className='prop-select'
                                 value={
@@ -1069,14 +1284,16 @@ export function InteractionInspector({
                                   updateEventAt(eIdx, { effects: nextEffects });
                                 }}
                               >
-                                <option value=''>选择页面内已有动画...</option>
+                                <option value=''>
+                                  {tr('选择页面内已有动画...', 'Select an animation on this screen...')}
+                                </option>
                                 {screenAnimations.map((sa, si) => {
                                   const aid = sa.animation.id || '';
                                   if (!aid) return null;
                                   const isSelf = sa.nodePath === selectedPath;
                                   return (
                                     <option key={`sa-opt-${si}`} value={`${sa.nodePath}::${aid}`}>
-                                      {isSelf ? '当前控件' : sa.nodeId} · {aid} (
+                                      {isSelf ? tr('当前控件', 'This widget') : sa.nodeId} · {aid} (
                                       {describeAnimationSummary(sa.animation)})
                                     </option>
                                   );
@@ -1084,7 +1301,7 @@ export function InteractionInspector({
                               </select>
                             </>
                           )}
-                          <span className='prop-label'>目标 / ID</span>
+                          <span className='prop-label'>{tr('目标 / ID', 'Target / ID')}</span>
                           <div className='prop-row-split'>
                             <input
                               className='prop-input'
@@ -1098,7 +1315,7 @@ export function InteractionInspector({
                             <input
                               className='prop-input'
                               value={eff.animationId ?? ''}
-                              placeholder='animationId'
+                              placeholder={tr('动画 ID', 'Animation ID')}
                               onChange={(e) => {
                                 const nextEffects = [...effects];
                                 nextEffects[fIdx] = { ...eff, animationId: e.target.value };
@@ -1111,7 +1328,7 @@ export function InteractionInspector({
 
                       {eff.type === 'emitAction' && (
                         <div className='prop-grid' style={{ marginTop: 4 }}>
-                          <span className='prop-label'>action</span>
+                          <span className='prop-label'>{tr('动作标识', 'Action')}</span>
                           <input
                             className='prop-input'
                             value={eff.action ?? ''}
@@ -1150,7 +1367,7 @@ export function InteractionInspector({
                       updateEventAt(eIdx, { effects: nextEffects });
                     }}
                   >
-                    + 本地效果 (Effect)
+                    {tr('+ 本地效果', '+ Local Effect')}
                   </button>
                 </div>
               </div>
@@ -1163,7 +1380,8 @@ export function InteractionInspector({
       <div className='inspector-group'>
         <div className='inspector-group-title'>
           <span>
-            <Sparkles size={11} style={{ verticalAlign: 'text-bottom' }} /> 动效编排
+            <Sparkles size={11} style={{ verticalAlign: 'text-bottom' }} />{' '}
+            {tr('动效编排', 'Motion Choreography')}
           </span>
           <div className='mini-pill-group'>
             {onPlayScreenEntrance && (
@@ -1172,9 +1390,12 @@ export function InteractionInspector({
                 data-testid='btn-play-screen-entrance'
                 className='mini-pill-btn active'
                 onClick={onPlayScreenEntrance}
-                title='重新挂载当前页面，一次性预览整页所有控件的入场动效'
+                title={tr(
+                  '重新挂载当前页面，一次性预览整页所有控件的入场动效',
+                  'Remount this screen to preview all entrance animations together',
+                )}
               >
-                <Play size={10} /> 试播整页入场
+                <Play size={10} /> {tr('试播整页入场', 'Preview Entrance')}
               </button>
             )}
             <button
@@ -1182,32 +1403,38 @@ export function InteractionInspector({
               data-testid='btn-add-animation'
               className='mini-pill-btn'
               onClick={() =>
-                onMutateSelectedNode((n) => {
-                  const prev = n.animations ?? [];
-                  return {
-                    ...n,
-                    animations: [
-                      ...prev,
-                      {
-                        id: `anim_${prev.length + 1}`,
-                        trigger: 'mount',
-                        property: 'opacity',
-                        fromMode: 'absolute',
-                        from: 80,
-                        toMode: 'absolute',
-                        to: 255,
-                        duration: 320,
-                        delay: 0,
-                        easing: 'easeOut',
-                        repeat: 0,
-                        playback: false,
-                      },
-                    ],
-                  };
-                }, `为 ${selectedNode.id} 添加自定义动画`)
+                onMutateSelectedNode(
+                  (n) => {
+                    const prev = n.animations ?? [];
+                    return {
+                      ...n,
+                      animations: [
+                        ...prev,
+                        {
+                          id: `anim_${prev.length + 1}`,
+                          trigger: 'mount',
+                          property: 'opacity',
+                          fromMode: 'absolute',
+                          from: 80,
+                          toMode: 'absolute',
+                          to: 255,
+                          duration: 320,
+                          delay: 0,
+                          easing: 'easeOut',
+                          repeat: 0,
+                          playback: false,
+                        },
+                      ],
+                    };
+                  },
+                  tr(
+                    `为 ${selectedNode.id} 添加自定义动画`,
+                    `Add custom animation to ${selectedNode.id}`,
+                  ),
+                )
               }
             >
-              + 自定义
+              {tr('+ 自定义', '+ Custom')}
             </button>
           </div>
         </div>
@@ -1216,7 +1443,10 @@ export function InteractionInspector({
         {onApplyScreenStagger && (
           <div className='anim-stagger-bar'>
             <div style={{ fontSize: 10.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-              整页一键顺次入场（自动错开每张卡片出场时间）：
+              {tr(
+                '整页一键顺次入场（自动错开每张卡片出场时间）：',
+                'One-click staggered page entrance (auto-delays each card):',
+              )}
             </div>
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               <button
@@ -1225,7 +1455,7 @@ export function InteractionInspector({
                 className='mini-pill-btn'
                 onClick={() => onApplyScreenStagger('fade')}
               >
-                ✨ 顺次淡入
+                {tr('✨ 顺次淡入', '✨ Stagger Fade')}
               </button>
               <button
                 type='button'
@@ -1233,7 +1463,7 @@ export function InteractionInspector({
                 className='mini-pill-btn'
                 onClick={() => onApplyScreenStagger('pop')}
               >
-                ✨ 顺次弹出
+                {tr('✨ 顺次弹出', '✨ Stagger Pop')}
               </button>
               <button
                 type='button'
@@ -1241,7 +1471,7 @@ export function InteractionInspector({
                 className='mini-pill-btn'
                 onClick={() => onApplyScreenStagger('slide')}
               >
-                ✨ 顺次上滑
+                {tr('✨ 顺次上滑', '✨ Stagger Slide')}
               </button>
             </div>
           </div>
@@ -1252,9 +1482,15 @@ export function InteractionInspector({
           <div className='anim-recipes-section'>
             {(
               [
-                { cat: 'entrance', title: '进场出现（点即添加并试播）' },
-                { cat: 'feedback', title: '点击反馈（自动帮您绑好点击事件）' },
-                { cat: 'loop', title: '持续状态' },
+                {
+                  cat: 'entrance',
+                  title: tr('进场出现（点即添加并试播）', 'Entrance (click to add & preview)'),
+                },
+                {
+                  cat: 'feedback',
+                  title: tr('点击反馈（自动帮您绑好点击事件）', 'Tap Feedback (auto-wires click)'),
+                },
+                { cat: 'loop', title: tr('持续状态', 'Ambient Loop') },
               ] as const
             ).map(({ cat, title }) => (
               <div key={cat} style={{ marginBottom: 6 }}>
@@ -1294,7 +1530,12 @@ export function InteractionInspector({
             return (
               <div className='anim-timeline-box' data-testid='screen-anim-timeline'>
                 <div className='anim-timeline-head'>
-                  <span>本页动效时间线 ({screenAnimations.length} 条)</span>
+                  <span>
+                    {tr(
+                      `本页动效时间线 (${screenAnimations.length} 条)`,
+                      `Screen Motion Timeline (${screenAnimations.length})`,
+                    )}
+                  </span>
                   <span className='tabular-num'>{(maxSpan / 1000).toFixed(2)}s</span>
                 </div>
                 <div className='anim-timeline-rows'>
@@ -1309,12 +1550,16 @@ export function InteractionInspector({
                     );
                     const isSelectedRow = sa.nodePath === selectedPath;
                     const isManual = sa.animation.trigger === 'manual';
+                    const summary = describeAnimationSummary(sa.animation);
                     return (
                       <div
                         key={`tl-${sa.nodePath}-${sa.animation.id ?? idx}-${idx}`}
                         className={`anim-timeline-row ${isSelectedRow ? 'is-selected' : ''}`}
                         onClick={() => onSelectNodePath?.(sa.nodePath)}
-                        title={`点击选中 ${sa.nodeId} · ${describeAnimationSummary(sa.animation)}`}
+                        title={tr(
+                          `点击选中 ${sa.nodeId} · ${summary}`,
+                          `Click to select ${sa.nodeId} · ${summary}`,
+                        )}
                       >
                         <span className='anim-tl-name'>{sa.nodeId}</span>
                         <div className='anim-tl-track'>
@@ -1326,7 +1571,7 @@ export function InteractionInspector({
                         <button
                           type='button'
                           className='layer-icon-btn'
-                          title='单独试播这一条'
+                          title={tr('单独试播这一条', 'Preview this animation')}
                           onClick={(e) => {
                             e.stopPropagation();
                             onPlayAnimationPreview(sa.nodePath, sa.animation);
@@ -1342,18 +1587,24 @@ export function InteractionInspector({
             );
           })()}
 
-        {/* Selected Widget's Animation Cards (Plain Chinese first, fine-tune numbers collapsible) */}
+        {/* Selected Widget's Animation Cards (Friendly copy first, fine-tune numbers collapsible) */}
         {animations.length === 0 ? (
           <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
             {isRootScreen
-              ? '当前选中页面本身；可点上方「✨ 顺次淡入/弹出」为整页卡片一键编排入场，或点击画布中的单个控件添加动效。'
-              : '当前控件暂无动画，点上方任意动效即可添加并在画布上实时预览。'}
+              ? tr(
+                  '当前选中页面本身；可点上方「✨ 顺次淡入/弹出」为整页卡片一键编排入场，或点击画布中的单个控件添加动效。',
+                  'The screen itself is selected. Use "✨ Stagger Fade/Pop" above to choreograph cards, or select a widget on the canvas to add motion.',
+                )
+              : tr(
+                  '当前控件暂无动画，点上方任意动效即可添加并在画布上实时预览。',
+                  'No animations on this widget yet. Pick any preset above to add and preview live.',
+                )}
           </div>
         ) : (
           animations.map((anim, aIdx) => {
             const propMeta =
-              ANIM_PROPERTIES.find((p) => p.value === (anim.property ?? 'opacity')) ??
-              ANIM_PROPERTIES[0];
+              animProperties.find((p) => p.value === (anim.property ?? 'opacity')) ??
+              animProperties[0];
             const loopMode: 'once' | 'pingpong' | 'repeat' = anim.playback
               ? 'pingpong'
               : (anim.repeat ?? 0) > 0
@@ -1385,21 +1636,27 @@ export function InteractionInspector({
                     data-testid={`btn-play-anim-${aIdx}`}
                     className='mini-pill-btn active'
                     onClick={() => onPlayAnimationPreview(selectedPath, anim)}
-                    title='在画布 LVGL 内核立即播放此动画'
+                    title={tr(
+                      '在画布 LVGL 内核立即播放此动画',
+                      'Play this animation immediately in the LVGL canvas',
+                    )}
                   >
-                    <Play size={10} /> 试播
+                    <Play size={10} /> {tr('试播', 'Play')}
                   </button>
                   <button
                     type='button'
                     className='layer-icon-btn'
-                    title='删除动画'
+                    title={tr('删除动画', 'Delete animation')}
                     onClick={() =>
                       onMutateSelectedNode(
                         (n) => ({
                           ...n,
                           animations: (n.animations ?? []).filter((_, i) => i !== aIdx),
                         }),
-                        `删除 ${selectedNode.id} 动画`,
+                        tr(
+                          `删除 ${selectedNode.id} 动画`,
+                          `Delete animation on ${selectedNode.id}`,
+                        ),
                       )
                     }
                   >
@@ -1408,7 +1665,7 @@ export function InteractionInspector({
                 </div>
 
                 <div className='prop-grid' style={{ marginTop: 7 }}>
-                  <span className='prop-label'>何时播放</span>
+                  <span className='prop-label'>{tr('何时播放', 'Trigger')}</span>
                   <select
                     className='prop-select'
                     value={anim.trigger ?? 'mount'}
@@ -1418,18 +1675,18 @@ export function InteractionInspector({
                       })
                     }
                   >
-                    {ANIM_TRIGGERS.map((tr) => (
-                      <option key={tr.value} value={tr.value}>
-                        {tr.label}
+                    {animTriggers.map((trig) => (
+                      <option key={trig.value} value={trig.value}>
+                        {trig.label}
                       </option>
                     ))}
                   </select>
 
-                  <span className='prop-label'>快慢节奏</span>
+                  <span className='prop-label'>{tr('快慢节奏', 'Pace')}</span>
                   <div className='anim-speed-row'>
-                    {ANIM_SPEED_PRESETS.map((sp) => (
+                    {animSpeedPresets.map((sp) => (
                       <button
-                        key={sp.label}
+                        key={sp.ms}
                         type='button'
                         className={`mini-pill-btn ${(anim.duration ?? 320) === sp.ms ? 'active' : ''}`}
                         onClick={() => updateAnimationAt(aIdx, { duration: sp.ms })}
@@ -1440,7 +1697,7 @@ export function InteractionInspector({
                     ))}
                   </div>
 
-                  <span className='prop-label'>延迟出场</span>
+                  <span className='prop-label'>{tr('延迟出场', 'Delay')}</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <input
                       type='range'
@@ -1461,7 +1718,7 @@ export function InteractionInspector({
                     </span>
                   </div>
 
-                  <span className='prop-label'>动效手感</span>
+                  <span className='prop-label'>{tr('动效手感', 'Easing')}</span>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <select
                       data-testid={`anim-easing-${aIdx}`}
@@ -1473,7 +1730,7 @@ export function InteractionInspector({
                         })
                       }
                     >
-                      {ANIM_EASINGS.map((es) => (
+                      {animEasings.map((es) => (
                         <option key={es.value} value={es.value}>
                           {es.label}
                         </option>
@@ -1482,14 +1739,14 @@ export function InteractionInspector({
                     <EasingCurvePreview easing={anim.easing ?? 'easeOut'} />
                   </div>
 
-                  <span className='prop-label'>循环方式</span>
+                  <span className='prop-label'>{tr('循环方式', 'Loop')}</span>
                   <div className='mini-pill-group'>
                     <button
                       type='button'
                       className={`mini-pill-btn ${loopMode === 'once' ? 'active' : ''}`}
                       onClick={() => updateAnimationAt(aIdx, { repeat: 0, playback: false })}
                     >
-                      播一次
+                      {tr('播一次', 'Once')}
                     </button>
                     <button
                       type='button'
@@ -1501,7 +1758,7 @@ export function InteractionInspector({
                         })
                       }
                     >
-                      往返呼吸
+                      {tr('往返呼吸', 'Ping-Pong')}
                     </button>
                     <button
                       type='button'
@@ -1513,16 +1770,21 @@ export function InteractionInspector({
                         })
                       }
                     >
-                      连续循环
+                      {tr('连续循环', 'Repeat')}
                     </button>
                   </div>
                 </div>
 
                 {/* Collapsible Fine-Tune Engineering Values */}
                 <details className='advanced-details' style={{ marginTop: 7, paddingTop: 6 }}>
-                  <summary>精细参数与起止数值 ({propMeta.unitHint})</summary>
+                  <summary>
+                    {tr(
+                      `精细参数与起止数值（${propMeta.unitHint}）`,
+                      `Fine-tune values (${propMeta.unitHint})`,
+                    )}
+                  </summary>
                   <div className='prop-grid' style={{ marginTop: 6 }}>
-                    <span className='prop-label'>动画 ID</span>
+                    <span className='prop-label'>{tr('动画 ID', 'Animation ID')}</span>
                     <input
                       data-testid={`anim-id-${aIdx}`}
                       className='prop-input'
@@ -1531,7 +1793,7 @@ export function InteractionInspector({
                       onChange={(e) => updateAnimationAt(aIdx, { id: e.target.value })}
                     />
 
-                    <span className='prop-label'>变化属性</span>
+                    <span className='prop-label'>{tr('变化属性', 'Property')}</span>
                     <select
                       data-testid={`anim-prop-${aIdx}`}
                       className='prop-select'
@@ -1542,14 +1804,14 @@ export function InteractionInspector({
                         })
                       }
                     >
-                      {ANIM_PROPERTIES.map((pr) => (
+                      {animProperties.map((pr) => (
                         <option key={pr.value} value={pr.value}>
                           {pr.label}
                         </option>
                       ))}
                     </select>
 
-                    <span className='prop-label'>起始值</span>
+                    <span className='prop-label'>{tr('起始值', 'From')}</span>
                     <div className='prop-row-split'>
                       <select
                         className='prop-select'
@@ -1560,8 +1822,8 @@ export function InteractionInspector({
                           })
                         }
                       >
-                        <option value='absolute'>固定值 (absolute)</option>
-                        <option value='current'>当前值 (current)</option>
+                        <option value='absolute'>{tr('固定值', 'Absolute')}</option>
+                        <option value='current'>{tr('当前值', 'Current')}</option>
                       </select>
                       <input
                         type='number'
@@ -1573,7 +1835,7 @@ export function InteractionInspector({
                       />
                     </div>
 
-                    <span className='prop-label'>目标值</span>
+                    <span className='prop-label'>{tr('目标值', 'To')}</span>
                     <div className='prop-row-split'>
                       <select
                         className='prop-select'
@@ -1584,8 +1846,8 @@ export function InteractionInspector({
                           })
                         }
                       >
-                        <option value='absolute'>目标值 (absolute)</option>
-                        <option value='relative'>相对偏移 (relative)</option>
+                        <option value='absolute'>{tr('目标值', 'Absolute')}</option>
+                        <option value='relative'>{tr('相对偏移', 'Relative')}</option>
                       </select>
                       <input
                         type='number'
@@ -1597,7 +1859,9 @@ export function InteractionInspector({
                       />
                     </div>
 
-                    <span className='prop-label'>时长 / 延迟(ms)</span>
+                    <span className='prop-label'>
+                      {tr('时长 / 延迟 (ms)', 'Duration / Delay (ms)')}
+                    </span>
                     <div className='prop-row-split'>
                       <input
                         type='number'
@@ -1623,7 +1887,7 @@ export function InteractionInspector({
                       />
                     </div>
 
-                    <span className='prop-label'>重复次数</span>
+                    <span className='prop-label'>{tr('重复次数', 'Repeats')}</span>
                     <div className='prop-row-split'>
                       <input
                         type='number'
@@ -1644,7 +1908,7 @@ export function InteractionInspector({
                           checked={Boolean(anim.playback)}
                           onChange={(e) => updateAnimationAt(aIdx, { playback: e.target.checked })}
                         />
-                        往返播放
+                        {tr('往返播放', 'Playback')}
                       </label>
                     </div>
                   </div>
@@ -1659,7 +1923,8 @@ export function InteractionInspector({
       <div className='inspector-group'>
         <div className='inspector-group-title'>
           <span>
-            <Activity size={11} style={{ verticalAlign: 'text-bottom' }} /> 动态数据绑定与状态调试
+            <Activity size={11} style={{ verticalAlign: 'text-bottom' }} />{' '}
+            {tr('动态数据绑定与状态调试', 'Data Bindings & State Debug')}
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
             {onRefreshAllSimVariables && Object.keys(appliedSimVariables).length > 0 && (
@@ -1668,9 +1933,12 @@ export function InteractionInspector({
                 data-testid='btn-refresh-all-sim-vars'
                 className='mini-pill-btn'
                 onClick={onRefreshAllSimVariables}
-                title='重新向全工程画布广播全部模拟变量，确保当前渲染态与模拟值完全一致'
+                title={tr(
+                  '重新向全工程画布广播全部模拟变量，确保当前渲染态与模拟值完全一致',
+                  'Re-broadcast all simulated variables across the project canvas to keep rendering in sync',
+                )}
               >
-                <RefreshCw size={10} /> 刷新画布
+                <RefreshCw size={10} /> {tr('刷新画布', 'Refresh Canvas')}
               </button>
             )}
             {Object.keys(appliedSimVariables).length > 0 && onResetAllSimVariables && (
@@ -1679,24 +1947,37 @@ export function InteractionInspector({
                 data-testid='btn-reset-all-sim-vars'
                 className='mini-pill-btn'
                 onClick={onResetAllSimVariables}
-                title='清空所有模拟变量，恢复画布按保存默认值显示'
+                title={tr(
+                  '清空所有模拟变量，恢复画布按保存默认值显示',
+                  'Clear all simulated variables and restore saved defaults on the canvas',
+                )}
               >
-                <RotateCcw size={10} /> 重置模拟
+                <RotateCcw size={10} /> {tr('重置模拟', 'Reset Sim')}
               </button>
             )}
           </div>
         </div>
         <div className='inspector-hint-box' style={{ fontSize: 10.5, lineHeight: 1.5 }}>
           <div>
-            <strong>保存默认</strong>：写入 JSON 的初始值，导出后永久保留，不受模拟调试影响。
+            <strong>{tr('保存默认', 'Saved Default')}</strong>
+            {tr(
+              '：写入 JSON 的初始值，导出后永久保留，不受模拟调试影响。',
+              ': initial value written to JSON; persisted on export and unaffected by simulation.',
+            )}
           </div>
           <div>
-            <strong>已推模拟</strong>
-            ：当前调试会话向全工程（含常驻页/按需页与实测流转）同步推送的临时值。
+            <strong>{tr('已推模拟', 'Pushed Sim')}</strong>
+            {tr(
+              '：当前调试会话向全工程（含常驻页/按需页与实测流转）同步推送的临时值。',
+              ': temporary value pushed across the project (persistent/on-demand screens and live flows) in this session.',
+            )}
           </div>
           <div>
-            <strong>画布渲染</strong>：LVGL
-            模拟器此刻实际渲染状态（已推送时显示模拟值，未推送时显示保存默认）。
+            <strong>{tr('画布渲染', 'Canvas Render')}</strong>
+            {tr(
+              '：LVGL 模拟器此刻实际渲染状态（已推送时显示模拟值，未推送时显示保存默认）。',
+              ': live state rendered by LVGL right now (shows pushed sim value when set, otherwise saved default).',
+            )}
           </div>
         </div>
 
@@ -1704,7 +1985,7 @@ export function InteractionInspector({
           const matchedEntry = allBindings.find(
             (b) => b.nodePath === selectedPath && b.fieldPath === fieldPath,
           );
-          const savedDefault = matchedEntry?.defaultValue ?? '(未设默认值)';
+          const savedDefault = matchedEntry?.defaultValue ?? tr('(未设默认值)', '(no default)');
           const appliedSim = appliedSimVariables[storeKey];
           const isBoolField =
             fieldPath === 'toggleProps.checked' ||
@@ -1741,20 +2022,29 @@ export function InteractionInspector({
                   {fieldPath} ← <strong>{storeKey}</strong>
                   {sharedCount > 1 && (
                     <span style={{ color: 'var(--text-muted)', marginLeft: 4 }}>
-                      (全工程 {sharedCount} 处共享)
+                      {tr(
+                        `(全工程 ${sharedCount} 处共享)`,
+                        `(${sharedCount} shared in project)`,
+                      )}
                     </span>
                   )}
                 </span>
                 <button
                   type='button'
                   className='layer-icon-btn'
-                  title='移除绑定'
+                  title={tr('移除绑定', 'Remove binding')}
                   onClick={() =>
-                    onMutateSelectedNode((n) => {
-                      const next = { ...n.bindings };
-                      delete next[fieldPath];
-                      return { ...n, bindings: next };
-                    }, `移除 ${selectedNode.id} 绑定 ${storeKey}`)
+                    onMutateSelectedNode(
+                      (n) => {
+                        const next = { ...n.bindings };
+                        delete next[fieldPath];
+                        return { ...n, bindings: next };
+                      },
+                      tr(
+                        `移除 ${selectedNode.id} 绑定 ${storeKey}`,
+                        `Remove binding ${storeKey} from ${selectedNode.id}`,
+                      ),
+                    )
                   }
                 >
                   <Trash2 size={10} />
@@ -1762,19 +2052,35 @@ export function InteractionInspector({
               </div>
 
               <div className='binding-state-trio' data-testid={`binding-state-${storeKey}`}>
-                <span title='写入 JSON 文件的控件默认值，导出时保存此值'>
-                  保存默认: <strong>{savedDefault}</strong>
-                </span>
-                <span title='当前会话通过模拟按钮推送给全工程运行时的值'>
-                  已推模拟: <strong>{appliedSim ? appliedSim.value : '未推送'}</strong>
+                <span
+                  title={tr(
+                    '写入 JSON 文件的控件默认值，导出时保存此值',
+                    'Widget default value written to JSON on export',
+                  )}
+                >
+                  {tr('保存默认: ', 'Saved: ')}
+                  <strong>{savedDefault}</strong>
                 </span>
                 <span
-                  title='LVGL 画布此刻实际渲染的值（有模拟值优先显示模拟值，否则显示保存默认）'
+                  title={tr(
+                    '当前会话通过模拟按钮推送给全工程运行时的值',
+                    'Value pushed to project runtime during this debug session',
+                  )}
+                >
+                  {tr('已推模拟: ', 'Pushed: ')}
+                  <strong>{appliedSim ? appliedSim.value : tr('未推送', 'Not pushed')}</strong>
+                </span>
+                <span
+                  title={tr(
+                    'LVGL 画布此刻实际渲染的值（有模拟值优先显示模拟值，否则显示保存默认）',
+                    'Actual value rendered in LVGL right now (pushed sim takes precedence over saved default)',
+                  )}
                   style={{
                     color: appliedSim ? 'var(--accent-emerald)' : 'var(--text-muted)',
                   }}
                 >
-                  画布渲染: <strong>{appliedSim ? appliedSim.value : savedDefault}</strong>
+                  {tr('画布渲染: ', 'Rendered: ')}
+                  <strong>{appliedSim ? appliedSim.value : savedDefault}</strong>
                 </span>
               </div>
               {!isBindingFieldCompatible(selectedNode.type, fieldPath) &&
@@ -1789,8 +2095,12 @@ export function InteractionInspector({
                       style={{ margin: '4px 0' }}
                     >
                       <div style={{ marginBottom: 4 }}>
-                        ⚠ <strong>{selectedNode.type}</strong> 控件不支持绑定字段{' '}
-                        <code>{fieldPath}</code>，推送 <code>{storeKey}</code> 时该控件不会刷新！
+                        ⚠ <strong>{selectedNode.type}</strong>{' '}
+                        {tr('控件不支持绑定字段 ', 'widget does not support binding field ')}
+                        <code>{fieldPath}</code>
+                        {tr('，推送 ', '; pushing ')}
+                        <code>{storeKey}</code>
+                        {tr(' 时该控件不会刷新！', ' will not update this widget!')}
                       </div>
                       <button
                         type='button'
@@ -1810,14 +2120,20 @@ export function InteractionInspector({
                               return { ...n, bindings: next };
                             },
                             availableField
-                              ? `将 ${selectedNode.id} 绑定字段改绑为 ${availableField}`
-                              : `移除 ${selectedNode.id} 无效绑定 ${fieldPath}`,
+                              ? tr(
+                                  `将 ${selectedNode.id} 绑定字段改绑为 ${availableField}`,
+                                  `Rebind ${selectedNode.id} field to ${availableField}`,
+                                )
+                              : tr(
+                                  `移除 ${selectedNode.id} 无效绑定 ${fieldPath}`,
+                                  `Remove invalid binding ${fieldPath} from ${selectedNode.id}`,
+                                ),
                           );
                         }}
                       >
                         {availableField
-                          ? `一键改绑为 ${availableField}`
-                          : `移除无效绑定 ${fieldPath}`}
+                          ? tr(`一键改绑为 ${availableField}`, `Rebind to ${availableField}`)
+                          : tr(`移除无效绑定 ${fieldPath}`, `Remove invalid binding ${fieldPath}`)}
                       </button>
                     </div>
                   );
@@ -1827,7 +2143,10 @@ export function InteractionInspector({
                   data-testid={`binding-unpushed-hint-${storeKey}`}
                   style={{ fontSize: 10, color: 'var(--accent-amber)', marginBottom: 4 }}
                 >
-                  输入框草稿「{draftVal}」尚未推送到画布，点击右侧「推送」生效
+                  {tr(
+                    `输入框草稿「${draftVal}」尚未推送到画布，点击右侧「推送」生效`,
+                    `Draft value "${draftVal}" is not pushed yet — click "Push" to apply`,
+                  )}
                 </div>
               )}
               {(fieldPath === 'rangeProps.value' ||
@@ -1850,8 +2169,16 @@ export function InteractionInspector({
                         lineHeight: 1.4,
                       }}
                     >
-                      ✓ 实测交互回写已就绪：拖动/操作时自动把实时值写回 <code>{storeKey}</code>{' '}
-                      并联动同变量控件（本地预览辅助）
+                      ✓{' '}
+                      {tr(
+                        '实测交互回写已就绪：拖动/操作时自动把实时值写回 ',
+                        'Live writeback ready: interacting writes live values back to ',
+                      )}
+                      <code>{storeKey}</code>
+                      {tr(
+                        ' 并联动同变量控件（本地预览辅助）',
+                        ' and syncs widgets bound to the same variable (local preview helper)',
+                      )}
                     </div>
                   ) : (
                     <div
@@ -1870,7 +2197,9 @@ export function InteractionInspector({
                       }}
                     >
                       <span style={{ color: 'var(--text-secondary)' }}>
-                        本地实测操作需先挂载 <code>valueChanged</code> 动作才会回写变量
+                        {tr('本地实测操作需先挂载 ', 'Local Live Play requires a ')}
+                        <code>valueChanged</code>
+                        {tr(' 动作才会回写变量', ' action to write back variable changes')}
                       </span>
                       <button
                         type='button'
@@ -1889,12 +2218,15 @@ export function InteractionInspector({
                                   { type: 'valueChanged', action: baseAction },
                                 ],
                               }),
-                              `为 ${selectedNode.id} 启用实测拖动回写`,
+                              tr(
+                                `为 ${selectedNode.id} 启用实测拖动回写`,
+                                `Enable live writeback on ${selectedNode.id}`,
+                              ),
                             );
                           }
                         }}
                       >
-                        一键启用拖动联动
+                        {tr('一键启用拖动联动', 'Enable Live Sync')}
                       </button>
                     </div>
                   );
@@ -1907,6 +2239,14 @@ export function InteractionInspector({
                   const curSuffix = fmt.suffix ?? '';
                   const sampleRaw = appliedSim?.value ?? '65';
                   const previewFormatted = `${curPrefix}${sampleRaw}${curSuffix}`;
+                  const unitPresets = [
+                    { id: '无', label: tr('无', 'None'), suffix: '' },
+                    { id: '%', label: '%', suffix: '%' },
+                    { id: '°C', label: '°C', suffix: '°C' },
+                    { id: 'lux', label: 'lux', suffix: ' lux' },
+                    { id: '档', label: tr('档', 'Lv'), suffix: tr('档', ' Lv') },
+                    { id: 'W', label: 'W', suffix: 'W' },
+                  ];
                   return (
                     <div
                       data-testid={`binding-format-bar-${storeKey}`}
@@ -1932,7 +2272,8 @@ export function InteractionInspector({
                         }}
                       >
                         <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-                          格式：<code>{`${curPrefix}{值}${curSuffix}`}</code> →{' '}
+                          {tr('格式：', 'Format: ')}
+                          <code>{`${curPrefix}${tr('{值}', '{val}')}${curSuffix}`}</code> →{' '}
                           <strong>{previewFormatted}</strong>
                         </span>
                         {curSuffix && onWrapLabelWithUnit && (
@@ -1940,26 +2281,22 @@ export function InteractionInspector({
                             type='button'
                             data-testid={`btn-split-unit-label-${storeKey}`}
                             className='mini-pill-btn'
-                            title='把文字拆为「动态数值 + 静态单位」横向行，ESP32 真机无需额外格式化代码即可原样显示单位'
+                            title={tr(
+                              '把文字拆为「动态数值 + 静态单位」横向行，ESP32 真机无需额外格式化代码即可原样显示单位',
+                              'Split text into a "dynamic value + static unit" row so ESP32 firmware displays the unit without formatting code',
+                            )}
                             onClick={() => onWrapLabelWithUnit(selectedPath, curSuffix)}
                           >
-                            拆成 数值+单位 行
+                            {tr('拆成 数值+单位 行', 'Split Value + Unit Row')}
                           </button>
                         )}
                       </div>
                       <div className='mini-pill-group' style={{ flexWrap: 'wrap' }}>
-                        {[
-                          { label: '无', suffix: '' },
-                          { label: '%', suffix: '%' },
-                          { label: '°C', suffix: '°C' },
-                          { label: 'lux', suffix: ' lux' },
-                          { label: '档', suffix: '档' },
-                          { label: 'W', suffix: 'W' },
-                        ].map((u) => (
+                        {unitPresets.map((u) => (
                           <button
-                            key={u.label}
+                            key={u.id}
                             type='button'
-                            data-testid={`btn-unit-${u.label}-${storeKey}`}
+                            data-testid={`btn-unit-${u.id}-${storeKey}`}
                             className={`mini-pill-btn ${curSuffix === u.suffix ? 'active' : ''}`}
                             onClick={() =>
                               onSetBindingFormat(
@@ -1978,7 +2315,7 @@ export function InteractionInspector({
                         <input
                           data-testid={`input-format-prefix-${storeKey}`}
                           className='prop-input'
-                          placeholder='前缀 (如 开度 )'
+                          placeholder={tr('前缀（如 开度 ）', 'Prefix (e.g. Level )')}
                           value={curPrefix}
                           onChange={(e) => {
                             const nextPre = e.target.value;
@@ -1991,7 +2328,7 @@ export function InteractionInspector({
                         <input
                           data-testid={`input-format-suffix-${storeKey}`}
                           className='prop-input'
-                          placeholder='单位后缀 (如 % / °C)'
+                          placeholder={tr('单位后缀（如 % / °C）', 'Unit suffix (e.g. % / °C)')}
                           value={curSuffix}
                           onChange={(e) => {
                             const nextSuf = e.target.value;
@@ -2003,10 +2340,17 @@ export function InteractionInspector({
                         />
                       </div>
                       <div style={{ fontSize: 9.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                        一句话区分：<strong>保存默认</strong>是写进工程文件的初始文字，
-                        <strong>当前模拟值</strong>
-                        是临时推送或拖动时的预览值，不覆盖原文件。真机零代码带单位可点右上「拆成
-                        数值+单位 行」。
+                        {tr('一句话区分：', 'Quick note: ')}
+                        <strong>{tr('保存默认', 'Saved Default')}</strong>
+                        {tr(
+                          '是写进工程文件的初始文字，',
+                          ' is the initial text saved in the project file, while ',
+                        )}
+                        <strong>{tr('当前模拟值', 'Current Sim Value')}</strong>
+                        {tr(
+                          '是临时推送或拖动时的预览值，不覆盖原文件。真机零代码带单位可点右上「拆成 数值+单位 行」。',
+                          ' is a temporary preview value when pushing or dragging and never overwrites the file. Click "Split Value + Unit Row" above for zero-code units on device.',
+                        )}
                       </div>
                     </div>
                   );
@@ -2027,9 +2371,16 @@ export function InteractionInspector({
                     }}
                   >
                     <div style={{ marginBottom: 4, color: 'var(--text-secondary)' }}>
-                      数值联动：把本页文字的 <code>labelProps.text</code> 绑定为{' '}
-                      <code>{deriveCompanionTextBindingKey(storeKey)}</code>（与数值键{' '}
-                      <code>{storeKey}</code> 分离以兼容 AOT 转 C，本地推送与拖动自动联动）
+                      {tr('数值联动：把本页文字的 ', "Value sync: bind this screen label's ")}
+                      <code>labelProps.text</code>
+                      {tr(' 绑定为 ', ' to ')}
+                      <code>{deriveCompanionTextBindingKey(storeKey)}</code>
+                      {tr('（与数值键 ', ' (separate from numeric key ')}
+                      <code>{storeKey}</code>
+                      {tr(
+                        ' 分离以兼容 AOT 转 C，本地推送与拖动自动联动）',
+                        ' for AOT-to-C compatibility; local pushes and drags sync automatically)',
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <select
@@ -2041,11 +2392,14 @@ export function InteractionInspector({
                       >
                         {screenLabels.map((lbl) => (
                           <option key={lbl.path} value={lbl.path}>
-                            {lbl.id}「{lbl.text.slice(0, 12)}」
+                            {tr(
+                              `${lbl.id}「${lbl.text.slice(0, 12)}」`,
+                              `${lbl.id} "${lbl.text.slice(0, 12)}"`,
+                            )}
                             {lbl.boundKey &&
                             (lbl.boundKey === storeKey ||
                               isCompanionTextBindingKey(storeKey, lbl.boundKey))
-                              ? ' ✓已联动'
+                              ? tr(' ✓已联动', ' ✓ Synced')
                               : ''}
                           </option>
                         ))}
@@ -2060,7 +2414,7 @@ export function InteractionInspector({
                           }
                         }}
                       >
-                        一键同绑文字
+                        {tr('一键同绑文字', 'Sync Label')}
                       </button>
                     </div>
                   </div>
@@ -2079,7 +2433,7 @@ export function InteractionInspector({
                         pushSim(storeKey, 'true');
                       }}
                     >
-                      模拟 true (开)
+                      {tr('模拟 true (开)', 'Sim true (On)')}
                     </button>
                     <button
                       type='button'
@@ -2091,7 +2445,7 @@ export function InteractionInspector({
                         pushSim(storeKey, 'false');
                       }}
                     >
-                      模拟 false (关)
+                      {tr('模拟 false (关)', 'Sim false (Off)')}
                     </button>
                   </div>
                 ) : (
@@ -2099,7 +2453,10 @@ export function InteractionInspector({
                     <input
                       data-testid={`binding-sim-input-${storeKey}`}
                       className='prop-input'
-                      placeholder='输入模拟值实时推给画布...'
+                      placeholder={tr(
+                        '输入模拟值实时推给画布...',
+                        'Enter simulated value to push live...',
+                      )}
                       value={draftVal}
                       onChange={(e) => writeSimDraft(storeKey, e.target.value)}
                     />
@@ -2109,7 +2466,7 @@ export function InteractionInspector({
                       className='mini-pill-btn active'
                       onClick={() => pushSim(storeKey, draftVal)}
                     >
-                      <Send size={10} /> 推送
+                      <Send size={10} /> {tr('推送', 'Push')}
                     </button>
                   </>
                 )}
@@ -2117,7 +2474,10 @@ export function InteractionInspector({
                   <button
                     type='button'
                     className='layer-icon-btn'
-                    title='清除此变量的模拟值，恢复显示保存默认值'
+                    title={tr(
+                      '清除此变量的模拟值，恢复显示保存默认值',
+                      'Clear this simulated value and restore saved default',
+                    )}
                     onClick={() => onResetSimVariable(storeKey)}
                   >
                     <RotateCcw size={10} />
@@ -2138,18 +2498,24 @@ export function InteractionInspector({
                 : (compatibleBindFields[0] ?? 'commonProps.hidden')
             }
             onChange={(e) => setNewBindField(e.target.value)}
-            title={`仅列出当前 ${selectedNode.type} 控件支持的合法绑定字段`}
+            title={tr(
+              `仅列出当前 ${selectedNode.type} 控件支持的合法绑定字段`,
+              `Only compatible binding fields for ${selectedNode.type} widgets are listed`,
+            )}
           >
             {compatibleBindFields.map((f) => (
               <option key={f} value={f}>
-                {BINDING_FIELD_LABELS[f] ?? f}
+                {bindingFieldLabels[f] ?? f}
               </option>
             ))}
           </select>
           <input
             data-testid='input-new-binding-key'
             className='prop-input'
-            placeholder='变量名 (如 demo_curtain_open)'
+            placeholder={tr(
+              '变量名（如 demo_curtain_open）',
+              'Variable key (e.g. demo_curtain_open)',
+            )}
             value={newBindKey}
             onChange={(e) => setNewBindKey(e.target.value)}
           />
@@ -2169,12 +2535,15 @@ export function InteractionInspector({
                   ...n,
                   bindings: { ...n.bindings, [resolvedField]: cleanKey },
                 }),
-                `为 ${selectedNode.id} 绑定 ${resolvedField} ← ${cleanKey}`,
+                tr(
+                  `为 ${selectedNode.id} 绑定 ${resolvedField} ← ${cleanKey}`,
+                  `Bind ${selectedNode.id} ${resolvedField} ← ${cleanKey}`,
+                ),
               );
               setNewBindKey('');
             }}
           >
-            + 绑定
+            {tr('+ 绑定', '+ Bind')}
           </button>
         </div>
 
@@ -2197,8 +2566,15 @@ export function InteractionInspector({
             return (
               <div className='sim-vars-overview' data-testid='sim-variables-panel'>
                 <div className='anim-timeline-head'>
-                  <span>全工程模拟变量面板 ({grouped.size} 个变量)</span>
-                  <span style={{ color: 'var(--text-muted)' }}>跨页共享生效</span>
+                  <span>
+                    {tr(
+                      `全工程模拟变量面板 (${grouped.size} 个变量)`,
+                      `Project Simulated Variables (${grouped.size})`,
+                    )}
+                  </span>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {tr('跨页共享生效', 'Shared across screens')}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {Array.from(grouped.entries()).map(([storeKey, info]) => {
@@ -2224,7 +2600,11 @@ export function InteractionInspector({
                             {storeKey}
                           </strong>
                           <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                            {info.entries.length} 控件 · {screenList.map((s) => `/${s}`).join(', ')}
+                            {tr(
+                              `${info.entries.length} 控件`,
+                              `${info.entries.length} ${info.entries.length === 1 ? 'widget' : 'widgets'}`,
+                            )}{' '}
+                            · {screenList.map((s) => `/${s}`).join(', ')}
                           </span>
                         </div>
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -2256,7 +2636,7 @@ export function InteractionInspector({
                               <input
                                 className='prop-input'
                                 style={{ height: 22, fontSize: 11 }}
-                                placeholder='模拟值...'
+                                placeholder={tr('模拟值...', 'Sim value...')}
                                 value={draftVal}
                                 onChange={(e) => writeSimDraft(storeKey, e.target.value)}
                               />
@@ -2265,7 +2645,7 @@ export function InteractionInspector({
                                 className='mini-pill-btn active'
                                 onClick={() => pushSim(storeKey, draftVal)}
                               >
-                                推送
+                                {tr('推送', 'Push')}
                               </button>
                             </>
                           )}
@@ -2276,7 +2656,9 @@ export function InteractionInspector({
                               color: applied ? 'var(--accent-emerald)' : 'var(--text-muted)',
                             }}
                           >
-                            {applied ? `已推: ${applied.value}` : '默认值'}
+                            {applied
+                              ? tr(`已推: ${applied.value}`, `Pushed: ${applied.value}`)
+                              : tr('默认值', 'Default')}
                           </span>
                         </div>
                       </div>

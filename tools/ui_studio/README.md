@@ -1,120 +1,125 @@
 # Brookesia UI Studio
 
-在浏览器中设计 ESP-Brookesia 界面，预览布局和交互，再导出 JSON UI 资源用于固件或原生代码生成。
+English | [简体中文](./README_CN.md)
 
-画布使用 LVGL 9.5 的 WebAssembly 版本渲染。页面、控件、样式、动画和跳转在 Studio 中配置，设备通信与业务数据在固件中接入。
+Design ESP-Brookesia user interfaces in the browser, preview layouts and interactions live, and export JSON UI assets for firmware or native LVGL C code generation.
 
-- 编译、调试或维护 Studio，见 [开发者文档](./DEVELOPMENT.md)。
-- 将界面生成 LVGL C 并接入固件，见 [原生代码生成与固件接入](./handoff/README.md)。
-- 维护渲染和编辑器实现，见 [架构说明](./ARCHITECTURE.md)。
+The canvas is rendered by a WebAssembly build of LVGL 9.5. Screens, widgets, styles, animations, and screen flows are configured in Studio, while device communication and business data are connected in firmware.
 
-## 打开 Studio
+- UI language automatically follows your browser (`zh*` for Simplified Chinese, English otherwise) and can be switched anytime via the top-bar **EN / 中文** button (persisted in `localStorage`).
+- To build, debug, or maintain Studio, see [Developer Guide](./DEVELOPMENT.md).
+- To generate LVGL C code and integrate into firmware, see [Native Code Generation & Firmware Integration](./handoff/README.md).
+- To maintain the renderer and editor internals, see [Architecture](./ARCHITECTURE.md).
 
-### 使用便携包（零环境，推荐非开发场景）
+## Open Studio
 
-从 GitHub Actions 的 **Build Brookesia UI Studio** 工作流产物（Artifacts）下载对应平台的便携包：`brookesia-ui-studio-v<版本>-<平台>.zip`。
+### Portable Bundle (Zero Setup, Recommended for Non-Development Use)
 
-| 使用环境            | 平台标记      | 解压后的启动方式               |
+Download the portable bundle for your platform from the **Build Brookesia UI Studio** GitHub Actions workflow artifacts: `brookesia-ui-studio-v<version>-<platform>.zip`.
+
+| Platform            | Target        | How to launch after extracting |
 | ------------------- | ------------- | ------------------------------ |
-| Windows x64         | `win-x64`     | 双击 `start-studio.bat`        |
-| macOS Apple Silicon | `macos-arm64` | 双击 `start-studio.command`    |
-| macOS Intel         | `macos-x64`   | 双击 `start-studio.command`    |
-| Linux x64           | `linux-x64`   | 在终端执行 `./start-studio.sh` |
+| Windows x64         | `win-x64`     | Double-click `start-studio.bat` |
+| macOS Apple Silicon | `macos-arm64` | Double-click `start-studio.command` |
+| macOS Intel         | `macos-x64`   | Double-click `start-studio.command` |
+| Linux x64           | `linux-x64`   | Run `./start-studio.sh` in terminal |
 
-完整解压后，运行上表中的启动脚本。包内已包含 Node.js，请保留 `bin/`、`dist/` 和 `runtime/` 目录。
+Extract the entire archive and run the launch script above. Node.js is bundled inside; keep `bin/`, `dist/`, and `runtime/` intact.
 
-浏览器通常会自动打开，也可手动访问启动窗口中的地址。默认地址为 `http://127.0.0.1:5178/`，端口被占用时会顺延。
+Your browser normally opens automatically, or you can open the URL printed in the launcher window. The default address is `http://127.0.0.1:5178/` (auto-incremented if busy).
 
-关闭网页后，服务继续运行，重新打开同一地址即可继续使用。退出时，在启动窗口按 `Ctrl+C` 或关闭窗口。
+Closing the browser tab keeps the local server running; reopen the same URL to resume. Press `Ctrl+C` or close the launcher terminal to stop it.
 
-在本地已有 `esp-brookesia` 仓库与 Node.js（>= 20）时，也可直接按 [开发者文档](./DEVELOPMENT.md#从源码构建) 在 `tools/ui_studio` 下构建并启动（`pnpm run build:wasm && pnpm run build && pnpm start`），或加载 Actions 产物中的跨平台 `ui-studio-dist` 启动。其他命令行选项见 [其他启动方式](#其他启动方式)。
+If you already have a local `esp-brookesia` repository and Node.js (>= 20), you can also build and launch directly from `tools/ui_studio` (`pnpm run build:wasm && pnpm run build && pnpm start`) as described in [Developer Guide](./DEVELOPMENT.md#从源码构建), or load the cross-platform `ui-studio-dist` artifact. See [Other Launch Options](#other-launch-options) for CLI flags.
 
-## 做出第一个可交互界面
+## Build Your First Interactive UI
 
-下面做一个首页与设置页，完成按钮往返跳转。练习使用 480 × 480 方屏；为设备设计时，请在顶部选择与实际屏幕匹配的分辨率。
+This walkthrough builds a home screen and a settings screen with back-and-forth button navigation on a 480 × 480 square canvas. When designing for real hardware, pick the matching resolution in the top bar.
 
-### 1. 新建并选择保存位置
+### 1. Create a Project and Pick a Save Location
 
-点击顶部 **模板**，填写工程名称，选择已有保存父目录或输入它的完整路径。在弹窗底部设置 480 × 480，再创建空白工程。弹窗会预览完整保存路径，确认后自动创建工程子目录。
+Click **Templates** in the top bar, enter a project name, and pick an existing parent folder (or enter its full path). Choose `480 × 480` at the bottom and create a blank project. The dialog previews the full target directory and creates the project subfolder on confirm.
 
-顶部出现 **目录** 和工程文件夹名称后，后续编辑会自动保存到这个目录。将工程放在单独的项目目录中，便于升级工具和备份。
+Once the top bar shows the **Directory** badge and folder name, edits auto-save directly to disk. Keep each project in its own directory for clean backups and easy tool upgrades.
 
-首次使用本机便携包时，也可点击 **跟着做第一个界面**。它会先打开新建弹窗，选择本地保存位置并确认后，再进入欢迎卡片模板。
+On your first run with a portable bundle, you can also click **Build Your First UI** in the quickstart banner to choose a save folder and start from the welcome card template.
 
-### 2. 放入文字和按钮
+### 2. Add a Label and Button
 
-1. 在左侧图层树中选中 `home` 页面根节点。
-2. 在右侧 **基础** 属性中选择 **纵向依次排开**。
-3. 切到左侧 **控件**，确认顶部 **将插入到** 指向 `home`。
-4. 依次插入文字和按钮，将文字改为“我的设备”，按钮文案改为“打开设置”。
+1. Select the `home` screen root in the left **Layers** tree.
+2. In the right **Basic** inspector, choose **Vertical Stack**.
+3. Switch to the left **Widgets** tab and confirm **Insert Target** points to `home`.
+4. Insert a Label and a Button; change the label text to `"My Device"` and the button text to `"Open Settings"`.
 
-双击画布上的文字可以直接编辑。选中控件后，右侧 **基础** 提供常用尺寸、外观、间距与对齐设置，**专业** 提供更详细的属性。
+Double-click any text on the canvas for inline editing. The right **Basic** mode exposes common sizing, appearance, spacing, and alignment controls; **Pro** mode unlocks full properties.
 
-### 3. 添加设置页并连上按钮
+### 3. Add a Settings Screen and Wire Navigation
 
-1. 切回左侧 **图层**，在页面区点击 **新建**。
-2. 点击新页面行的铅笔图标，将页面 ID 改为 `settings`，按回车确认。
-3. 切到 **控件**，在设置页插入文字和一个“返回首页”按钮。
-4. 保持该按钮选中，在右侧 **基础 → 点击跳转** 中选择 `home`，再点击 **绑定**。
-5. 切回 **图层**，选择 `home` 页及“打开设置”按钮，将 **点击跳转** 设为 `settings`，再点击 **绑定**。
+1. Return to the left **Layers** tab and click **New** in the Screens section.
+2. Click the pencil icon on the new screen row, rename its ID to `settings`, and press Enter.
+3. Switch to **Widgets** and insert a label plus a `"Back to Home"` button on `settings`.
+4. Keep that button selected, choose `home` under **Basic → Navigate on Click**, and click **Bind**.
+5. Switch back to **Layers**, select `"Open Settings"` on `home`, set **Navigate on Click** to `settings`, and click **Bind**.
 
-Studio 会生成对应的动作和页面流规则。需要查看完整跳转关系时，打开左侧 **页面流**。
+Studio automatically generates the action and screen-flow rules. Open the left **Flows** tab anytime to inspect all screen transitions.
 
-### 4. 实测并保存备份
+### 4. Test Live and Save a Backup
 
-回到首页，点击顶部 **实测**，在画布上点击“打开设置”，再点击“返回首页”。
+Return to `home` and click **Live Play** in the top bar. Click `"Open Settings"` and `"Back to Home"` directly on the LVGL canvas.
 
-实测时，画布和页面列表会标记当前运行页，右侧显示 **交互实测控制台**。点击 **返回设计编辑** 可继续修改界面。
+During Live Play, the canvas and screen list highlight the active runtime screen and the right pane shows the **Interactive Test Console**. Click **Back to Design** to continue editing.
 
-最后打开 **导出**，下载 **完整工程 ZIP** 留作备份。导出给固件的包见下文。
+Finally, open **Export** and download a **Full Project ZIP** as a backup. See below for firmware deliverables.
 
-## 常用编辑
+## Everyday Editing
 
-### 排版与选择
+### Layout & Selection
 
-- 在左侧 **控件** 中选择插入目标。悬停 **插入** 按钮可查看画布上的落点提示。
-- 选中容器后，使用横排、纵排、控制行或网格等排版快捷项。`padding` 表示容器内边距，`gap` 表示子项间距。
-- 图层树支持拖拽调整层级，落点提示会标明同级插入或放入子级。
-- 使用 `Shift + 点击` 选择连续区间，`Ctrl/Cmd + 点击` 增减选中项。多个同级控件可编组或批量调整样式。
-- 顶部提供撤销、重做和历史列表，也可撤销 Agent 的修改。
+- Pick the insert target in the left **Widgets** tab; hover **Insert** to preview placement on the canvas.
+- Select any container to apply Row, Column, Control Row, or Grid presets. `padding` controls inner spacing and `gap` controls spacing between children.
+- Drag items in the **Layers** tree to reorder or reparent; drop indicators distinguish sibling insertion vs. moving inside a container.
+- Use `Shift + Click` for range selection and `Ctrl/Cmd + Click` to toggle individual items. Sibling widgets can be grouped or batch-styled.
+- Undo, redo, and history popover are available in the top bar — including reverting changes made by an AI Agent.
 
-### 复用组件与颜色
+### Reusable Components & Themes
 
-选中需要复用的容器，使用 **存为复用组件**，或右键选择 **抽离为组件模板**。之后在左侧 **组件** 中选择插入目标和位置，创建更多实例。
+Select a container and click **Save as Component** (or right-click → **Extract as Component Template**). Open the left **Components** tab to instantiate additional copies.
 
-- **仅改此副本** 用于当前实例的文案、绑定和局部样式。
-- **改组件母版** 用于统一尺寸、布局和外观。实例显式覆盖的属性优先使用实例值。
-- 组件列表中的 **改母版** 也可编辑组件源。
+- **Edit Instance Only** overrides text, bindings, and local styles for a single instance.
+- **Edit Master Component** updates shared size, layout, and appearance across instances (explicit instance overrides take precedence).
+- You can also click **Edit Master** in the Components list.
 
-需要统一配色时，可将控件颜色绑定到共享颜色常量，再通过顶部 **主题** 预览和应用配色。编辑器自身的明暗外观可通过顶部外观按钮切换。
+For consistent color palettes, bind widget colors to shared color tokens and use the top-bar **Theme** popover to preview and apply presets. Toggle Studio's own dark/light UI appearance with the top-bar appearance button.
 
-### 让滑条带动数值文字
+### Bind a Slider to a Value Label
 
-以显示亮度为例。
+Example: displaying brightness.
 
-1. 放入一个滑条和一个文字控件，将文字写为“亮度 50%”。
-2. 选中滑条，打开 **交互·动画·绑定**，配置数值绑定。
-3. 使用 **一键同绑文字** 选择刚才的文字。Studio 会配置联动，并提取原文字的前缀和单位。
-4. 选中文字，可在绑定卡片的格式设置中调整前缀、后缀或单位。
-5. 进入 **实测**，确认 **本地变量回写** 已开启，再拖动滑条，观察文字同步变化。
+1. Place a Slider and a Label (e.g., `"Brightness 50%"`).
+2. Select the Slider, open **Interaction · Anim · Binding**, and configure its value binding.
+3. Click **Sync Bind Label** and pick the label. Studio wires the linked binding and extracts the prefix/unit automatically.
+4. Select the Label to adjust its prefix, suffix, or unit format in the binding card.
+5. Enter **Live Play**, make sure **Local Variable Writeback** is enabled, and drag the slider to watch the label update in real time.
 
-数值控件与文字使用各自适配的绑定键，例如 `brightness` 和 `brightness_text`。在固件中接入数据时，也需要更新这些导出的绑定键。
+Value widgets and labels use separate binding keys (such as `brightness` and `brightness_text`). Firmware business logic updates those exported binding keys at runtime.
 
-**保存默认** 将属性值写入工程 JSON。**推送模拟值** 用于当前实测，**重置模拟** 恢复工程中的默认值。实测控制台会显示最近事件和当前模拟值，可以看事件有没有触发。
+- **Save Default** writes the authored value into the project JSON.
+- **Push Sim Value** previews a value in the current session; **Reset Sim** restores authored defaults.
+- The Live Play console lists recent events and active simulated values so you can verify triggers.
 
-单位格式会保存在完整工程的 `studio.meta.json` 中，供 Studio 预览使用。固件端的单位显示可在文字绑定卡片中选择 **拆成 数值+单位 行**，或由业务代码推送格式化文字。接入示例见 [原生代码生成与固件接入](./handoff/README.md#接入业务数据和单位)。
+Unit formatting is stored in `studio.meta.json` for Studio preview. On target hardware, either click **Split into Value + Unit Row** in the label binding card or push pre-formatted strings from firmware. See [Native Code Generation & Firmware Integration](./handoff/README.md#接入业务数据和单位).
 
-### 配置动画
+### Animations
 
-选中控件后，打开 **交互·动画·绑定**，选择动画预设或编辑动画参数，并在画布中试播。
+Select any widget, open **Interaction · Anim · Binding**, pick an animation preset or customize parameters, and preview directly on the canvas.
 
-整页顺次入场和 **本页动效时间线** 可用于调整多个控件的入场顺序。事件配置也可指定目标控件，触发它的动画。
+Use **Whole-Page Stagger** and the **Screen Animation Timeline** to coordinate entrance timing across widgets. Widget events can also target another widget to trigger its animation.
 
-## 保存、打开与恢复
+## Save, Open & Recovery
 
-### 完整工程目录
+### Full Project Directory
 
-完整工程的基本结构如下。`runtime/` 存放页面、资源和流程，`studio.meta.json` 存放工程名、画布设置、参考线、备注与本地单位格式。
+A full Studio project has the following layout. `runtime/` stores screens, assets, and flows; `studio.meta.json` stores project metadata, canvas resolution, guides, notes, and local unit formats.
 
 ```text
 my-device-ui/
@@ -126,46 +131,46 @@ my-device-ui/
     └── ...
 ```
 
-新建时选择保存位置，即可绑定本地目录。点击顶部的 **目录** 徽章，可查看完整路径、最后保存日期和工程文件，也可打开文件夹或复制路径。**保存中…** 和 **需保存备份** 表示仍需留意保存状态。
+Choosing a save location when creating a project binds that local directory. Click the top-bar **Directory** badge to inspect the full path, last saved timestamp, and files, or open the folder / copy the path. **Saving…** and **Backup Needed** indicate pending save states.
 
-看到 **临时备份** 和“未关联本地目录”提醒时，后续修改只保存在浏览器中。点击 **选择保存位置**，将完整工程保存到本地目录后，后续修改才会自动写入该目录。
+When you see **Temp Backup** and an unlinked-directory notice, edits live only in browser storage. Click **Choose Save Location** to bind a local directory and enable disk auto-save.
 
-### 重新打开已有内容
+### Reopening Existing Projects
 
-点击顶部 **导入**，选择 **打开目录**、**导入 ZIP** 或 **粘贴 JSON**。也可从 **模板** 弹窗进入打开流程。
+Click **Import** in the top bar and choose **Open Directory**, **Import ZIP**, or **Paste JSON** (also accessible from the **Templates** modal).
 
-| 打开的内容                                          | 后续操作                                                                   |
-| --------------------------------------------------- | -------------------------------------------------------------------------- |
-| 完整工程目录，包含 `runtime/` 和 `studio.meta.json` | 打开后绑定该目录，继续编辑并自动保存                                       |
-| 完整工程 ZIP                                        | 导入后继续编辑，再选择本地目录保存                                         |
-| Runtime 目录或 ZIP，以 `root.json` 为入口           | 先查看只读内容，点击 **另存为本地完整工程目录（解锁编辑）** 创建可编辑副本 |
-| Figma 或 AI 导出的 Brookesia JSON                   | 按导入入口支持的格式打开，并根据提示保存为完整工程                         |
+| Input                                                | Next Step |
+| ---------------------------------------------------- | --------- |
+| Full project directory (`runtime/` + `studio.meta.json`) | Opens bound to that directory with disk auto-save |
+| Full project ZIP                                     | Imports as an editable copy; pick a local directory to save |
+| Runtime directory or ZIP (`root.json` entry)         | Opens read-only; click **Save As Full Local Project (Unlock Editing)** to create an editable copy |
+| Brookesia JSON exported by Figma or AI               | Imports via the JSON tab and prompts to save as a full project |
 
-导入 ZIP 会创建独立副本，并解除之前的目录关联。原目录保持不变；选择新的保存位置前，编辑不会写回原目录。
+Importing a ZIP always creates a detached copy and unbinds any previously linked directory so the original folder is never overwritten unexpectedly.
 
-本地目录选择和自动保存由本机 Node 服务提供。若自行部署 Studio 并通过远程地址访问，使用 ZIP 导入和导出工程。要编辑只读 Runtime，先导出完整工程 ZIP，再导入该 ZIP。
+Local directory picking and auto-save are powered by the local Node server. When accessing a remotely hosted Studio instance, use ZIP import/export instead (to edit a read-only Runtime archive, export a Full Project ZIP and re-import it).
 
-### 磁盘修改与浏览器备份
+### Disk Conflicts & Browser Recovery
 
-重新打开或刷新已绑定的工程时，Studio 会从磁盘读取内容。浏览器还会保留恢复备份，在写盘失败或意外退出时提供恢复入口。
+Reopening or refreshing a bound project reads from disk while the browser keeps a recovery backup in case a write fails or the tab closes unexpectedly.
 
-出现恢复或冲突提示时，先根据内容选择处理方式。
+When a recovery or conflict prompt appears:
 
-- 要保留浏览器中的版本，可选择 **恢复到独立工作区**，或 **将备份另存为新目录**。
-- 要采用磁盘版本，可选择提示中的丢弃备份与重新加载操作。确认前请核对正在处理的工程。
-- 多个窗口或外部工具同时修改同一目录时，请先处理冲突提示，再继续编辑。
+- To keep the browser version, choose **Restore to Standalone Workspace** or **Save Backup to New Directory**.
+- To accept the disk version, discard the backup and reload from disk after confirming the target project.
+- If multiple windows or external tools modify the same directory concurrently, resolve the conflict prompt before continuing.
 
-升级便携包时，先关闭旧启动窗口，完整解压新包并启动，再打开原来的工程目录。
+When upgrading a portable bundle, close the old launcher window first, extract and start the new bundle, then open your existing project directory.
 
-## 让 Agent 协助设计
+## Designing with an AI Agent
 
-画布标签页需要保持打开，并等待底部状态栏显示 **Kernel Ready**。右上角 **Agent** 面板提供当前画布的地址、配对码与连接配置。
+Keep the Studio browser tab open and wait until the bottom status bar shows **Kernel Ready**. Open the top-right **Agent** popover to view the canvas MCP URL, pairing code, and ready-to-paste client config.
 
-### 连接当前画布
+### Connecting to the Current Canvas
 
-在客户端选择 **Streamable HTTP MCP**，填写面板提供的 `/mcp` 地址。便携包默认启用配对，通过 `X-Studio-Pairing-Code` 请求头指定当前画布。未提供有效配对码时，握手会返回 `401`，不会创建连接会话。
+Configure a **Streamable HTTP MCP** client pointing to the `/mcp` endpoint shown in the popover. Portable bundles enable pairing by default via the `X-Studio-Pairing-Code` request header. Missing or invalid pairing codes return HTTP `401` without creating a session.
 
-下面示例适用于采用 `mcpServers` JSON 配置的客户端。将地址、端口和配对码替换为面板中的实际值；其他客户端按各自的配置格式填写同样的 URL 与请求头。
+Example `mcpServers` JSON configuration (replace URL, port, and pairing code with values from the popover):
 
 ```json
 {
@@ -173,107 +178,103 @@ my-device-ui/
     "brookesia-ui-studio": {
       "url": "http://127.0.0.1:5178/mcp",
       "headers": {
-        "X-Studio-Pairing-Code": "<画布配对码>"
+        "X-Studio-Pairing-Code": "<canvas-pairing-code>"
       }
     }
   }
 }
 ```
 
-每个画布标签页都有自己的配对码。刷新配对码或改连其他画布后，重新复制连接配置。
+Each canvas tab has its own pairing code. Copy the updated config whenever you refresh the code or switch tabs.
 
-若自行部署了可被 Agent 访问的 Studio 地址，使用该地址下的 `/mcp` 连接。仅支持单行 URL 的客户端，可使用面板中带 `?code=` 的兼容链接，并妥善保管该链接。
+For clients that only accept a single URL without custom headers, use the compatible `?code=` link in the popover and keep it private.
 
-### 开始一次协作
+### Starting a Collaboration
 
-先新建或打开可编辑的完整工程，再让 Agent 读取当前工程。可用项目名称、当前页面和选中对象确认连接目标。
+Create or open an editable full project first, then ask the Agent to read the current project context (verify via project name, active screen, and selection).
 
-在空白工程中搭建页面时，可以直接描述页面内容和需要验证的操作。
-
-```text
-读取当前工程，使用当前画布分辨率搭建设备主页和设置页。
-主页显示温度，并提供进入设置页的按钮。
-设置页包含亮度滑条、百分比文字和返回首页的按钮。
-完成后实测页面往返与滑条联动，再展示各页截图。
-```
-
-例如，先在画布上选中按钮，再发送下面的要求。
+Example prompt for building screens from scratch:
 
 ```text
-读取当前工程与选中对象。把选中的按钮改成绿色，文案改为“开始”，完成后截图。
+Read the current project and build a device home screen and settings screen for the current canvas resolution.
+Show the temperature on the home screen with a button to open settings.
+Include a brightness slider, percentage label, and back-to-home button on settings.
+Verify screen navigation and slider sync in Live Play, then show screenshots of each screen.
 ```
 
-Agent 的修改也能通过顶部的撤销按钮撤回。完成后确认顶部保存状态，再导出完整工程留存。
+Example prompt for targeted edits after selecting a button on the canvas:
 
-需要为 Agent 提供更完整的设计流程时，可参考 [Studio 设计规范](./skills/brookesia-ui-studio-design/SKILL.md)。
+```text
+Read the current project and selection. Change the selected button to green, set its label to "Start", and capture a screenshot.
+```
 
-### 可用工具
+Every Agent edit can be undone via the top-bar Undo button. For full Agent design guidelines, see [Studio Design Skill](./skills/brookesia-ui-studio-design/SKILL.md).
 
-| 工具                       | 用途                               |
-| -------------------------- | ---------------------------------- |
-| `studio_get_context`       | 读取工程、页面、选中对象与诊断摘要 |
-| `studio_inspect_screen`    | 查看节点结构与 LVGL 渲染边界       |
-| `studio_apply_ops`         | 批量修改页面、控件、样式与交互     |
-| `studio_get_screenshot`    | 获取当前画布截图                   |
-| `studio_undo_redo`         | 撤销或重做工程修改                 |
-| `studio_simulate_bindings` | 推送和重置本地模拟数据             |
-| `studio_interact`          | 在实测模式中点击、拖动或输入       |
-| `studio_export_project`    | 执行导出预检、生成截图与 ZIP       |
+### Available MCP Tools
 
-还需要应用构建、仿真和部署工具时，可配合使用 `@brookesia/app-dev-plugin`。自动启动 Studio 的 stdio 配置见 [开发者文档](./DEVELOPMENT.md#stdio-连接)。
+| Tool                       | Purpose |
+| -------------------------- | ------- |
+| `studio_get_context`       | Read project metadata, screens, selection, and diagnostics summary |
+| `studio_inspect_screen`    | Inspect node tree and LVGL rendered bounding boxes |
+| `studio_apply_ops`         | Batch-edit screens, widgets, styles, layouts, and interactions |
+| `studio_get_screenshot`    | Capture the current LVGL canvas screenshot |
+| `studio_undo_redo`         | Undo or redo project edits |
+| `studio_simulate_bindings` | Push or reset simulated binding values |
+| `studio_interact`          | Click, drag, or type in Live Play mode |
+| `studio_export_project`    | Run export preflight, capture screenshots, and export ZIP |
 
-## 导出与固件交付
+If you also need app build, simulation, and flashing tools, pair Studio with `@brookesia/app-dev-plugin`. For auto-launching stdio MCP configuration, see [Developer Guide](./DEVELOPMENT.md#stdio-连接).
 
-在顶部 **导出** 中，按用途选择产物。
+## Export & Firmware Delivery
 
-| 产物                                                 | 用途                        |
-| ---------------------------------------------------- | --------------------------- |
-| **完整工程 ZIP**（`runtime/` 和 `studio.meta.json`） | 备份或交给其他人继续编辑    |
-| **Runtime ZIP**（`root.json` 及其资源）              | 交给固件或 `jsonui_codegen` |
+Open **Export** in the top bar and choose the deliverable for your use case:
 
-Runtime 也可导出到独立目录。完整工程目录和 Runtime 输出目录分别选择，便于持续编辑和重新导出。
+| Deliverable                                           | Purpose |
+| ----------------------------------------------------- | ------- |
+| **Full Project ZIP** (`runtime/` + `studio.meta.json`) | Backup or hand off to another designer/developer for further editing |
+| **Runtime ZIP** (`root.json` and assets)              | Deliver to firmware or `jsonui_codegen` |
 
-导出到本地目录时，会附带 `.brookesia-studio-files.json`，用于下次更新和清理旧资源。Runtime ZIP 不含此文件。
+Runtime assets can also be exported to a separate local directory so you can iterate and re-export cleanly. Exporting to a local directory writes `.brookesia-studio-files.json` to track managed files for safe updates (omitted from Runtime ZIP).
 
-导出前展开预检明细，处理结构、引用、绑定类型、布局与视觉提示。点击问题旁的定位入口可跳到相关页面和控件。Agent 导出默认检查当前分辨率下的各页面，并可返回页面截图。
+Expand the preflight diagnostics before exporting to resolve structure, reference, binding type, layout, and visual issues; click the locate button next to any issue to jump straight to the widget.
 
-生成 LVGL C 和 CMake 后，仍需在目标板卡检查字体、业务数据、触摸、内存与运行效果。完整操作见 [原生代码生成与固件接入](./handoff/README.md)。
+After generating LVGL C and CMake, verify fonts, business data bindings, touch input, memory, and performance on target hardware. See [Native Code Generation & Firmware Integration](./handoff/README.md).
 
-## 其他启动方式
+## Other Launch Options
 
-### 在 `esp-brookesia` 仓库中直接启动
+### Launch Directly from the `esp-brookesia` Repository
 
-本地已有构建产物（或从 Actions Artifacts 下载了跨平台 `ui-studio-dist` 并解压到 `tools/ui_studio/dist`）时，无需 Emscripten，直接在任意应用目录下用 Node 即可启动：
+If `tools/ui_studio/dist` is already built (or populated from the cross-platform `ui-studio-dist` Actions artifact), no Emscripten is required — launch from any app directory with Node.js:
 
 ```bash
 cd my-brookesia-app
 node /path/to/esp-brookesia/tools/ui_studio/bin/brookesia-ui-studio.mjs --project .
 ```
 
-如同时使用配套的外部 CLI（例如 `brookesia studio --dir "/path/to/brookesia-ui-studio/dist"`），也可通过 `BROOKESIA_UI_STUDIO_DIST` 或 `~/.brookesia/ui-studio/dist` 指定产物目录。
+When using an external CLI (such as `brookesia studio --dir "/path/to/brookesia-ui-studio/dist"`), you can also point to the built assets via `BROOKESIA_UI_STUDIO_DIST` or `~/.brookesia/ui-studio/dist`.
 
-在 Brookesia 应用目录内启动时，Studio 会查找应用中的 UI 资源。也可用 `--project <目录>` 指定已有工程。Runtime 资源以只读方式打开，另存为完整工程后可继续编辑。
+Launching inside a Brookesia app directory discovers UI assets automatically, or pass `--project <dir>`. Runtime assets open read-only until saved as a full project.
 
-常用启动选项如下。
+Common CLI flags:
 
-| 选项                     | 用途                                                  |
-| ------------------------ | ----------------------------------------------------- |
-| `--port 5200`            | 指定端口，适合同时运行多个实例                        |
-| `--strict-port`          | 指定端口被占用时报告错误                              |
-| `--no-open`              | 在终端显示地址，由你打开浏览器                        |
-| `--require-pairing-code` | 为 Agent 连接启用画布配对                             |
-| `--auto-exit-on-idle=30` | 最后一个画布标签页断开且 Agent 空闲后，等待 30 秒退出 |
+| Flag                     | Description |
+| ------------------------ | ----------- |
+| `--port 5200`            | Bind a specific port (handy for running multiple instances) |
+| `--strict-port`          | Fail instead of auto-incrementing if the port is busy |
+| `--no-open`              | Print the URL in terminal without auto-opening a browser |
+| `--require-pairing-code` | Require a canvas pairing code for Agent MCP connections |
+| `--auto-exit-on-idle=30` | Exit 30s after the last canvas tab disconnects and Agent is idle |
 
-## 常见问题
+## Troubleshooting
 
-| 现象                             | 处理方式                                                        |
-| -------------------------------- | --------------------------------------------------------------- |
-| 启动后没有自动打开网页           | 打开启动窗口显示的地址，端口以该窗口为准                        |
-| 顶部显示“临时备份”               | 点击“选择保存位置”，保存完整工程并开启目录自动保存              |
-| 导入后出现只读提示               | 使用提示条中的另存入口，保存为本地完整工程                      |
-| 工程出现磁盘冲突或恢复提示       | 选择保留浏览器备份或加载磁盘版本，再继续编辑                    |
-| 输入中文后缺字                   | 在属性面板使用中英混排 Noto 字体，或按缺字提示切换字体          |
-| 设备上只显示数值，单位缺失       | 使用数值与单位两个控件，或在固件中更新格式化文字绑定            |
-| 新建时提示工程目录已存在         | 从导入入口打开已有工程，或为新工程另取名称                      |
-| Agent 连不上或找不到画布         | 保持标签页打开，检查 Kernel Ready，并核对实际 URL、端口和配对码 |
-| 更新源码或便携包后功能表现不一致 | 关闭旧启动进程，从新构建或新包重新启动，再刷新网页              |
+| Symptom                                   | Resolution |
+| ----------------------------------------- | ---------- |
+| Browser did not open automatically        | Open the exact URL and port printed in the launcher terminal |
+| Top bar shows "Temp Backup"               | Click **Choose Save Location** to bind a local directory for auto-save |
+| Read-only banner appears after import     | Use the save-as action in the banner to create an editable full project |
+| Disk conflict or recovery prompt appears  | Choose whether to restore the browser backup or reload from disk |
+| Missing CJK glyphs when typing Chinese    | Switch to the Noto CJK font in the inspector or follow the missing-glyph hint |
+| Device shows only number without unit     | Use separate value + unit widgets or push formatted text from firmware |
+| "Project directory already exists" on New | Open the existing project via Import, or pick a different project name |
+| Agent cannot connect or find the canvas   | Keep the tab open, confirm **Kernel Ready**, and check URL, port, and pairing code |
+| Behavior looks stale after an upgrade     | Stop the old launcher process, start the new build/bundle, and refresh the tab |

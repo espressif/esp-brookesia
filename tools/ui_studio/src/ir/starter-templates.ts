@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import { createClimateHubBenchmarkBundle } from './benchmark-climate-hub.ts';
 import type { JsonUiPackageBundle, StudioSidecarMeta } from './types.ts';
 
@@ -964,38 +965,106 @@ function createDesktopHubBundle(): { bundle: JsonUiPackageBundle; meta: StudioSi
 export const STARTER_TEMPLATES: StarterTemplatePreset[] = [
   {
     id: 'climate_hub',
-    name: '智能温控中控',
-    badge: '默认示例',
-    resolutionLabel: '480×480 方屏',
-    description: '包含多页面跳转、圆弧温度盘、复用卡片模板与交互动画，适合体验完整能力。',
-    highlights: ['3 个页面 + 跳转流程', '圆弧/滑条/开关', '组件复用实例'],
+    get name() {
+      return tr('智能温控中控', 'Smart Climate Hub');
+    },
+    get badge() {
+      return tr('默认示例', 'Default Sample');
+    },
+    get resolutionLabel() {
+      return tr('480×480 方屏', '480×480 Square');
+    },
+    get description() {
+      return tr(
+        '包含多页面跳转、圆弧温度盘、复用卡片模板与交互动画，适合体验完整能力。',
+        'Multi-screen flow with an arc thermostat dial, reusable card templates, and entrance animations for exploring full Studio capabilities.',
+      );
+    },
+    get highlights() {
+      return [
+        tr('3 个页面 + 跳转流程', '3 screens + flow transitions'),
+        tr('圆弧 / 滑条 / 开关', 'Arc / Slider / Switch'),
+        tr('组件复用实例', 'Reusable component instances'),
+      ];
+    },
     create: createClimateHubBenchmarkBundle,
   },
   {
     id: 'blank_starter',
-    name: '空白自由画布',
-    badge: '零门槛起步',
-    resolutionLabel: '480×480 方屏',
-    description: '单页自由坐标布局，仅含一张欢迎卡片与示例按钮，适合从零搭建自己的界面。',
-    highlights: ['直接拖放调整位置', '无嵌套概念负担', '双击即可改文字'],
+    get name() {
+      return tr('空白自由画布', 'Blank Freeform Canvas');
+    },
+    get badge() {
+      return tr('零门槛起步', 'Quick Start');
+    },
+    get resolutionLabel() {
+      return tr('480×480 方屏', '480×480 Square');
+    },
+    get description() {
+      return tr(
+        '单页自由坐标布局，仅含一张欢迎卡片与示例按钮，适合从零搭建自己的界面。',
+        'Single-screen freeform layout with one welcome card and a sample button—ideal for building your UI from scratch.',
+      );
+    },
+    get highlights() {
+      return [
+        tr('直接拖放调整位置', 'Drag and drop freely'),
+        tr('无嵌套概念负担', 'Minimal nesting overhead'),
+        tr('双击即可改文字', 'Double-click to edit text'),
+      ];
+    },
     create: createBlankStarterBundle,
   },
   {
     id: 'smart_watch',
-    name: '圆形手表表盘',
-    badge: '圆屏适配',
-    resolutionLabel: '480×480 圆屏',
-    description: '带运动圆环、时钟、心率步数卡与独立快捷设置页的圆形表盘工程。',
-    highlights: ['圆形屏幕裁剪预览', '渐变圆弧进度环', '表盘 ↔ 快捷中心跳转'],
+    get name() {
+      return tr('圆形手表表盘', 'Circular Watch Face');
+    },
+    get badge() {
+      return tr('圆屏适配', 'Round Display');
+    },
+    get resolutionLabel() {
+      return tr('480×480 圆屏', '480×480 Round');
+    },
+    get description() {
+      return tr(
+        '带运动圆环、时钟、心率步数卡与独立快捷设置页的圆形表盘工程。',
+        'Circular smartwatch project featuring an activity ring, digital clock, heart-rate/step cards, and a quick controls screen.',
+      );
+    },
+    get highlights() {
+      return [
+        tr('圆形屏幕裁剪预览', 'Circular bezel mask preview'),
+        tr('渐变圆弧进度环', 'Gradient arc progress ring'),
+        tr('表盘 ↔ 快捷中心跳转', 'Watch face ↔ Quick controls flow'),
+      ];
+    },
     create: createSmartWatchCircleBundle,
   },
   {
     id: 'desktop_hub',
-    name: '横屏桌面中控',
-    badge: '7寸屏 / P4',
-    resolutionLabel: '800×480 横屏',
-    description: '左栏时间状态 + 右侧 2×2 网格控制卡片，适合带屏中控或宽屏开发板。',
-    highlights: ['800×480 横屏自适应', 'Grid 网格跨列卡片', '双屏跳转流程'],
+    get name() {
+      return tr('横屏桌面中控', 'Landscape Desktop Hub');
+    },
+    get badge() {
+      return tr('7寸屏 / P4', '7-inch / P4');
+    },
+    get resolutionLabel() {
+      return tr('800×480 横屏', '800×480 Landscape');
+    },
+    get description() {
+      return tr(
+        '左栏时间状态 + 右侧 2×2 网格控制卡片，适合带屏中控或宽屏开发板。',
+        'Left status sidebar paired with a 2×2 control card grid, tailored for smart panels and widescreen dev boards.',
+      );
+    },
+    get highlights() {
+      return [
+        tr('800×480 横屏自适应', '800×480 landscape layout'),
+        tr('网格跨列卡片布局', 'Multi-span Grid cards'),
+        tr('双屏跳转流程', 'Two-screen navigation flow'),
+      ];
+    },
     create: createDesktopHubBundle,
   },
 ];

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from '../browser-clipboard.ts';
+import { tr, useI18n } from '../i18n/index.ts';
 import {
   getLocalProjectInfoViaServer,
   revealLocalProjectViaServer,
@@ -7,9 +8,9 @@ import {
 } from '../ir/local-directory-workspace.ts';
 
 export function formatWorkspaceSavedAt(timestamp: number): string {
-  if (!timestamp || !Number.isFinite(timestamp)) return '尚未保存';
+  if (!timestamp || !Number.isFinite(timestamp)) return tr('尚未保存', 'Not saved yet');
   const date = new Date(timestamp);
-  if (!Number.isFinite(date.getTime())) return '尚未保存';
+  if (!Number.isFinite(date.getTime())) return tr('尚未保存', 'Not saved yet');
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
@@ -39,6 +40,7 @@ interface ProjectLocationDialogProps {
 }
 
 export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
+  const { tr } = useI18n();
   const { open, dirPath, savedAt, workspaceGeneration } = props;
   const [info, setInfo] = useState<LocalProjectInfo | null>(null);
   const [infoError, setInfoError] = useState('');
@@ -128,7 +130,12 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
         selection.removeAllRanges();
         selection.addRange(range);
       }
-      throw new Error('无法自动复制，已选中保存路径，请按 Ctrl+C 或 Cmd+C 复制。');
+      throw new Error(
+        tr(
+          '无法自动复制，已选中保存路径，请按 Ctrl+C 或 Cmd+C 复制。',
+          'Could not copy automatically. The path is selected — press Ctrl+C or Cmd+C to copy.',
+        ),
+      );
     }
   }
 
@@ -143,7 +150,7 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
         className='modal-card project-location-card'
         data-testid='project-location-dialog'
         role='dialog'
-        aria-label='工程保存位置'
+        aria-label={tr('工程保存位置', 'Project Save Location')}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -151,9 +158,9 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
         }}
       >
         <div className='project-location-heading'>
-          <strong>工程保存位置</strong>
+          <strong>{tr('工程保存位置', 'Project Save Location')}</strong>
           <button type='button' className='studio-btn' onClick={props.onClose}>
-            关闭
+            {tr('关闭', 'Close')}
           </button>
         </div>
         <div>{props.projectName}</div>
@@ -169,13 +176,17 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
             </div>
             <div>
               {props.saveStatus === 'saving'
-                ? '正在保存修改…'
+                ? tr('正在保存修改…', 'Saving changes...')
                 : props.saveStatus === 'error'
-                  ? '自动保存失败，请先导出备份，再检查目录。'
-                  : '修改会自动保存到此目录。'}
+                  ? tr(
+                      '自动保存失败，请先导出备份，再检查目录。',
+                      'Auto-save failed. Export a backup first, then check the directory.',
+                    )
+                  : tr('修改会自动保存到此目录。', 'Changes are automatically saved to this directory.')}
             </div>
             <div data-testid='project-location-saved-at'>
-              最后保存：{formatWorkspaceSavedAt(savedAt)}
+              {tr('最后保存：', 'Last saved: ')}
+              {formatWorkspaceSavedAt(savedAt)}
             </div>
             <div className='project-location-actions'>
               <button
@@ -188,11 +199,13 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
                   void runAction(
                     'reveal',
                     () => revealLocalProjectViaServer(dirPath),
-                    '已请求系统打开文件夹。',
+                    tr('已请求系统打开文件夹。', 'Requested the system to open the folder.'),
                   )
                 }
               >
-                {actions.reveal?.pending ? '正在打开…' : '打开文件夹'}
+                {actions.reveal?.pending
+                  ? tr('正在打开…', 'Opening...')
+                  : tr('打开文件夹', 'Open Folder')}
               </button>
               <button
                 type='button'
@@ -204,21 +217,27 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
                   void runAction(
                     'copy',
                     (isCurrent) => copyProjectPath(dirPath, isCurrent),
-                    '已复制保存路径。',
+                    tr('已复制保存路径。', 'Save path copied.'),
                   )
                 }
               >
-                {actions.copy?.pending ? '正在复制…' : '复制路径'}
+                {actions.copy?.pending
+                  ? tr('正在复制…', 'Copying...')
+                  : tr('复制路径', 'Copy Path')}
               </button>
             </div>
             <div className='project-location-files'>
-              <strong>工程文件{info ? `（${info.files.length}）` : ''}</strong>
+              <strong>
+                {tr('工程文件', 'Project Files')}
+                {info ? tr(`（${info.files.length}）`, ` (${info.files.length})`) : ''}
+              </strong>
               {infoError ? (
                 <p role='alert' className='metric-err'>
-                  无法读取文件列表：{infoError}
+                  {tr('无法读取文件列表：', 'Failed to read file list: ')}
+                  {infoError}
                 </p>
               ) : !info ? (
-                <p>正在读取文件列表…</p>
+                <p>{tr('正在读取文件列表…', 'Loading file list...')}</p>
               ) : (
                 <ul data-testid='project-location-files'>
                   {info.files.map((file) => (
@@ -235,20 +254,34 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
           <>
             <p>
               {props.runtimeSource
-                ? '当前内容以只读方式打开。保存为本地完整工程后即可编辑。'
+                ? tr(
+                    '当前内容以只读方式打开。保存为本地完整工程后即可编辑。',
+                    'Opened in read-only mode. Save as a full local project to edit.',
+                  )
                 : props.saveStatus === 'error'
-                  ? '当前工程未关联本地目录，浏览器备份保存失败。请立即保存到本地或导出备份。'
-                  : '当前工程未关联本地目录，修改仅保存在浏览器中。'}
+                  ? tr(
+                      '当前工程未关联本地目录，浏览器备份保存失败。请立即保存到本地或导出备份。',
+                      'This project is not linked to a local directory, and browser backup failed. Save locally or export a backup now.',
+                    )
+                  : tr(
+                      '当前工程未关联本地目录，修改仅保存在浏览器中。',
+                      'This project is not linked to a local directory; changes are only stored in the browser.',
+                    )}
             </p>
             {props.localFsAvailable ? (
               <>
-                <label htmlFor='project-save-directory'>选择本地保存位置</label>
+                <label htmlFor='project-save-directory'>
+                  {tr('选择本地保存位置', 'Choose Local Save Directory')}
+                </label>
                 <div className='project-location-actions'>
                   <input
                     id='project-save-directory'
                     data-testid='input-project-save-directory'
                     className='prop-input'
-                    placeholder='选择文件夹或输入完整目录路径'
+                    placeholder={tr(
+                      '选择文件夹或输入完整目录路径',
+                      'Choose a folder or enter full directory path',
+                    )}
                     value={props.savePath}
                     onChange={(event) => {
                       actionSequences.current.pick += 1;
@@ -267,7 +300,7 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
                       })
                     }
                   >
-                    选择目录
+                    {tr('选择目录', 'Choose Folder')}
                   </button>
                 </div>
                 <button
@@ -277,11 +310,16 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
                   disabled={saving || !props.savePath.trim()}
                   onClick={() => void runAction('save', props.onSave)}
                 >
-                  保存完整工程并自动保存后续修改
+                  {tr('保存完整工程并自动保存后续修改', 'Save Full Project & Enable Auto-Save')}
                 </button>
               </>
             ) : (
-              <p>当前连接不支持直接写入本地目录，请导出完整工程 ZIP 保存。</p>
+              <p>
+                {tr(
+                  '当前连接不支持直接写入本地目录，请导出完整工程 ZIP 保存。',
+                  'Direct local folder writing is unavailable in this session. Export a full project ZIP to save.',
+                )}
+              </p>
             )}
           </>
         )}
@@ -315,7 +353,7 @@ export function ProjectLocationDialog(props: ProjectLocationDialogProps) {
         )}
         <div className='project-location-actions'>
           <button type='button' className='studio-btn' onClick={props.onExportBackup}>
-            导出工程备份…
+            {tr('导出工程备份…', 'Export Project Backup...')}
           </button>
         </div>
       </div>

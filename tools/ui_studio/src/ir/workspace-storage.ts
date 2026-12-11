@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import { base64ToUint8Array, uint8ArrayToBase64 } from './bundle-ops.ts';
 import type { JsonUiPackageBundle, StudioSidecarMeta } from './types.ts';
 
@@ -59,7 +60,7 @@ function encodeSnapshot(
   }
   return {
     version: 1,
-    projectName: projectName.trim() || '未命名工程',
+    projectName: projectName.trim() || tr('未命名工程', 'Untitled Project'),
     activeScreenId,
     savedAt: Date.now(),
     ...(diskContext?.linkedDirPath ? { linkedDirPath: diskContext.linkedDirPath } : {}),
@@ -68,7 +69,7 @@ function encodeSnapshot(
     ...(diskContext?.runtimeSource ? { runtimeSource: diskContext.runtimeSource } : {}),
     files: bundle.files,
     ...(Object.keys(encodedBin).length > 0 ? { binaryAssets: encodedBin } : {}),
-    meta: { ...meta, projectName: projectName.trim() || '未命名工程' },
+    meta: { ...meta, projectName: projectName.trim() || tr('未命名工程', 'Untitled Project') },
   };
 }
 
@@ -92,7 +93,7 @@ function decodeSnapshot(raw: string | null): HydratedWorkspace | null {
           )
         : undefined;
     return {
-      projectName: parsed.projectName || parsed.meta.projectName || '未命名工程',
+      projectName: parsed.projectName || parsed.meta.projectName || tr('未命名工程', 'Untitled Project'),
       activeScreenId: parsed.activeScreenId || '',
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
       ...(typeof parsed.linkedDirPath === 'string' && parsed.linkedDirPath.trim()

@@ -12521,7 +12521,10 @@ describe('Studio Agent browser regressions', () => {
       started.server.prependListener('upgrade', rewritePath);
     }
     const url = new URL(mountPath, started.url);
-    const page: Page = await browser.newPage({ viewport: { width: 1520, height: 920 } });
+    const page: Page = await browser.newPage({
+      viewport: { width: 1520, height: 920 },
+      locale: 'zh-CN',
+    });
     if (blockWasm) {
       await page.route('**/wasm/brookesia_gui_wasm.wasm*', (route) => route.abort('failed'));
     }
@@ -12532,7 +12535,7 @@ describe('Studio Agent browser regressions', () => {
     if (waitForKernel) {
       await page
         .getByTestId('studio-statusbar')
-        .filter({ hasText: blockWasm ? 'Kernel Error' : 'Kernel Ready' })
+        .filter({ hasText: blockWasm ? /Kernel Error|内核错误/ : /Kernel Ready|内核就绪/ })
         .waitFor();
     }
     await page.locator('[data-testid="btn-agent-popover"][title*="Agent 实时桥已连接"]').waitFor();
@@ -12666,7 +12669,7 @@ describe('Studio Agent browser regressions', () => {
     });
     try {
       await page.getByTestId('input-import-zip').waitFor({ state: 'detached', timeout: 8000 });
-      await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+      await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
     } catch (error) {
       const importError = (await page.locator('.metric-err').allTextContents()).join('\n');
       throw new Error(importError || 'Studio fixture import did not complete', { cause: error });
@@ -13086,7 +13089,7 @@ describe('Studio Agent browser regressions', () => {
       return !!(saved && JSON.parse(saved).meta.bindingFormats?.[nodePath]);
     }, formattedNodePath);
     await page.reload();
-    await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+    await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
     await page.locator('[data-testid="btn-agent-popover"][title*="Agent 实时桥已连接"]').waitFor();
   }
 
@@ -15413,7 +15416,7 @@ describe('Studio Agent browser regressions', () => {
         .getByTestId('studio-statusbar')
         .filter({
           hasText:
-            /Kernel Error.*Missing exports: studio_wasm_visual_document_json.*run build:wasm/,
+            /(?:Kernel Error|内核错误).*Missing exports: studio_wasm_visual_document_json.*run build:wasm/,
         })
         .waitFor();
     },
@@ -15657,7 +15660,7 @@ describe('Studio Agent browser regressions', () => {
       } finally {
         stalled!.resume();
       }
-      await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+      await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
       expect(
         await apply([
           blankHome,
@@ -15838,7 +15841,7 @@ describe('Studio Agent browser regressions', () => {
         stage: 'lvgl_wasm_validation',
         error: expect.stringMatching(/WASM instantiation failed in test/),
       });
-      await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+      await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
       expect(await rpc('get_context')).toMatchObject({
         project: { mode: 'design', resolution: before.project.resolution },
         history: before.history,
@@ -17720,7 +17723,7 @@ describe('Studio Agent browser regressions', () => {
         )
         .toBe('narrow');
       await page.reload();
-      await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+      await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
       await page.getByTestId('layer-row-/narrow').waitFor();
       expect(
         await page.locator('#canvas').evaluate((canvas) => (canvas as HTMLCanvasElement).width),

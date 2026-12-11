@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useI18n } from '../i18n/index.ts';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -66,6 +67,7 @@ export function StudioContextMenu({
   onExtractTemplate,
   onDelete,
 }: StudioContextMenuProps) {
+  const { tr } = useI18n();
   useEffect(() => {
     if (!menu) return;
     const handleGlobalClose = () => onClose();
@@ -106,7 +108,7 @@ export function StudioContextMenu({
         onClick={() => run(onGroup)}
       >
         <span>
-          <FolderPlus size={12} /> 编组为容器
+          <FolderPlus size={12} /> {tr('编组为容器', 'Group into Container')}
         </span>
         <kbd>Ctrl+G</kbd>
       </button>
@@ -118,7 +120,7 @@ export function StudioContextMenu({
         onClick={() => run(onUngroup)}
       >
         <span>
-          <FolderX size={12} /> 解散容器编组
+          <FolderX size={12} /> {tr('解散容器编组', 'Ungroup Container')}
         </span>
         <kbd>Ctrl+Shift+G</kbd>
       </button>
@@ -133,7 +135,7 @@ export function StudioContextMenu({
         onClick={() => run(onCopy)}
       >
         <span>
-          <Copy size={12} /> 复制节点
+          <Copy size={12} /> {tr('复制节点', 'Copy Node')}
         </span>
         <kbd>Ctrl+C</kbd>
       </button>
@@ -145,7 +147,7 @@ export function StudioContextMenu({
         onClick={() => run(onPaste)}
       >
         <span>
-          <ClipboardPaste size={12} /> 粘贴到当前容器
+          <ClipboardPaste size={12} /> {tr('粘贴到当前容器', 'Paste into Container')}
         </span>
         <kbd>Ctrl+V</kbd>
       </button>
@@ -157,7 +159,7 @@ export function StudioContextMenu({
         onClick={() => run(onDuplicate)}
       >
         <span>
-          <Copy size={12} /> 创建副本
+          <Copy size={12} /> {tr('创建副本', 'Duplicate')}
         </span>
         <kbd>Ctrl+D</kbd>
       </button>
@@ -172,7 +174,7 @@ export function StudioContextMenu({
         onClick={() => run(onStartRename)}
       >
         <span>
-          <Edit3 size={12} /> 重命名节点 ID
+          <Edit3 size={12} /> {tr('重命名节点 ID', 'Rename Node ID')}
         </span>
         <kbd>F2</kbd>
       </button>
@@ -185,7 +187,7 @@ export function StudioContextMenu({
       >
         <span>
           {isLocked ? <Unlock size={12} /> : <Lock size={12} />}{' '}
-          {isLocked ? '解锁图层' : '锁定图层'}
+          {isLocked ? tr('解锁图层', 'Unlock Layer') : tr('锁定图层', 'Lock Layer')}
         </span>
       </button>
       <button
@@ -196,7 +198,8 @@ export function StudioContextMenu({
         onClick={() => run(onToggleHidden)}
       >
         <span>
-          {isHidden ? <Eye size={12} /> : <EyeOff size={12} />} {isHidden ? '显示节点' : '隐藏节点'}
+          {isHidden ? <Eye size={12} /> : <EyeOff size={12} />}{' '}
+          {isHidden ? tr('显示节点', 'Show Node') : tr('隐藏节点', 'Hide Node')}
         </span>
       </button>
 
@@ -210,7 +213,7 @@ export function StudioContextMenu({
         onClick={() => run(onBringToFront)}
       >
         <span>
-          <ArrowUpToLine size={12} /> 移至顶层
+          <ArrowUpToLine size={12} /> {tr('移至顶层', 'Bring to Front')}
         </span>
         <kbd>]</kbd>
       </button>
@@ -222,7 +225,7 @@ export function StudioContextMenu({
         onClick={() => run(onSendToBack)}
       >
         <span>
-          <ArrowDownToLine size={12} /> 移至底层
+          <ArrowDownToLine size={12} /> {tr('移至底层', 'Send to Back')}
         </span>
         <kbd>[</kbd>
       </button>
@@ -237,7 +240,7 @@ export function StudioContextMenu({
             onClick={() => run(onExtractTemplate)}
           >
             <span style={{ color: '#d8b4fe' }}>
-              <ComponentIcon size={12} /> 抽离为组件模板
+              <ComponentIcon size={12} /> {tr('抽离为组件模板', 'Extract Component')}
             </span>
           </button>
         </>
@@ -253,7 +256,7 @@ export function StudioContextMenu({
         onClick={() => run(onDelete)}
       >
         <span>
-          <Trash2 size={12} /> 删除节点
+          <Trash2 size={12} /> {tr('删除节点', 'Delete Node')}
         </span>
         <kbd>Del</kbd>
       </button>

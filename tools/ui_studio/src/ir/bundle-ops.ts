@@ -1,3 +1,4 @@
+import { tr as localize } from '../i18n/index.ts';
 import {
   getConstantReferencePath,
   getManifestAssetLoadability,
@@ -2167,15 +2168,29 @@ export function renameNodeInBundle(
 ): { bundle: JsonUiPackageBundle; newPath: string | null; error?: string } {
   const trimmed = requestedNewId.trim();
   if (!trimmed) {
-    return { bundle, newPath: null, error: '节点 ID 不能为空' };
+    return { bundle, newPath: null, error: localize('节点 ID 不能为空', 'Node ID cannot be empty') };
   }
   if (trimmed.includes('/') || trimmed.includes('.')) {
-    return { bundle, newPath: null, error: '节点 ID 不能包含 "." 或 "/"（relativeTo 使用点路径）' };
+    return {
+      bundle,
+      newPath: null,
+      error: localize(
+        '节点 ID 不能包含 "." 或 "/"（relativeTo 使用点路径）',
+        'Node ID cannot contain "." or "/" (relativeTo uses dot paths)',
+      ),
+    };
   }
 
   const segments = targetPath.split('/').filter(Boolean);
   if (segments.length < 2) {
-    return { bundle, newPath: null, error: '不支持在此直接重命名顶层屏幕节点' };
+    return {
+      bundle,
+      newPath: null,
+      error: localize(
+        '不支持在此直接重命名顶层屏幕节点',
+        'Top-level screen nodes cannot be renamed directly here',
+      ),
+    };
   }
 
   const oldId = segments[segments.length - 1];
@@ -2186,11 +2201,19 @@ export function renameNodeInBundle(
   const parentPath = `/${segments.slice(0, -1).join('/')}`;
   const parentNode = findNodeInBundle(bundle, parentPath);
   if (!parentNode) {
-    return { bundle, newPath: null, error: '未找到父容器节点' };
+    return {
+      bundle,
+      newPath: null,
+      error: localize('未找到父容器节点', 'Parent container node not found'),
+    };
   }
 
   if ((parentNode.children ?? []).some((c) => c.id === trimmed)) {
-    return { bundle, newPath: null, error: `同级已存在 ID "${trimmed}"` };
+    return {
+      bundle,
+      newPath: null,
+      error: localize(`同级已存在 ID "${trimmed}"`, `Sibling ID "${trimmed}" already exists`),
+    };
   }
 
   const newAbsPath = `${parentPath}/${trimmed}`;
@@ -3754,10 +3777,21 @@ export function renameScreenInBundle(
 ): { bundle: JsonUiPackageBundle; newScreenId: string | null; error?: string } {
   const cleanNewId = requestedNewId.trim();
   if (!cleanNewId) {
-    return { bundle, newScreenId: null, error: '页面 ID 不能为空' };
+    return {
+      bundle,
+      newScreenId: null,
+      error: localize('页面 ID 不能为空', 'Screen ID cannot be empty'),
+    };
   }
   if (!/^[a-zA-Z0-9_]+$/.test(cleanNewId)) {
-    return { bundle, newScreenId: null, error: '页面 ID 仅支持字母、数字与下划线' };
+    return {
+      bundle,
+      newScreenId: null,
+      error: localize(
+        '页面 ID 仅支持字母、数字与下划线',
+        'Screen ID may only contain letters, numbers, and underscores',
+      ),
+    };
   }
   if (cleanNewId === oldScreenId) {
     return { bundle, newScreenId: oldScreenId };
@@ -3765,16 +3799,34 @@ export function renameScreenInBundle(
 
   const allScreens = listAuthoredScreensInBundle(bundle);
   if (allScreens.filter((screen) => screen.id === oldScreenId).length > 1) {
-    return { bundle, newScreenId: null, error: `页面 "${oldScreenId}" 的 ID 由多个变体共用` };
+    return {
+      bundle,
+      newScreenId: null,
+      error: localize(
+        `页面 "${oldScreenId}" 的 ID 由多个变体共用`,
+        `Screen ID "${oldScreenId}" is shared across multiple variants`,
+      ),
+    };
   }
   const target = resolveStudioAsset(bundle, 'viewScreen', oldScreenId, resolution, {
     omitAmbiguous: true,
   });
   if (!target) {
-    return { bundle, newScreenId: null, error: `未找到页面 "${oldScreenId}"` };
+    return {
+      bundle,
+      newScreenId: null,
+      error: localize(`未找到页面 "${oldScreenId}"`, `Screen "${oldScreenId}" not found`),
+    };
   }
   if (allScreens.some((screen) => screen.id === cleanNewId)) {
-    return { bundle, newScreenId: null, error: `已存在页面 ID "${cleanNewId}"` };
+    return {
+      bundle,
+      newScreenId: null,
+      error: localize(
+        `已存在页面 ID "${cleanNewId}"`,
+        `Screen ID "${cleanNewId}" already exists`,
+      ),
+    };
   }
   const flowReferenceError = checkScreenFlowReferencesForEdit(bundle, target, 'rename', cleanNewId);
   if (flowReferenceError) return { bundle, newScreenId: null, error: flowReferenceError };
@@ -3867,7 +3919,14 @@ export function renameScreenInBundle(
     const newFilePath = `screens/${cleanNewId}.json`;
     if (oldFilePath !== newFilePath) {
       if (Object.hasOwn(next.files, newFilePath)) {
-        return { bundle, newScreenId: null, error: `页面文件 "${newFilePath}" 已存在` };
+        return {
+          bundle,
+          newScreenId: null,
+          error: localize(
+            `页面文件 "${newFilePath}" 已存在`,
+            `Screen file "${newFilePath}" already exists`,
+          ),
+        };
       }
       delete next.files[oldFilePath];
       next.files[newFilePath] = clonedScreen;
@@ -4006,7 +4065,13 @@ export function deleteScreenFromBundle(
       }),
     )[0];
   }
-  if (!fallbackScreenId) return fail('工程在当前画布分辨率下至少需要保留 1 个可确定的页面');
+  if (!fallbackScreenId)
+    return fail(
+      localize(
+        '工程在当前画布分辨率下至少需要保留 1 个可确定的页面',
+        'The project must keep at least one deterministic screen at the current canvas resolution',
+      ),
+    );
 
   let next = replaceResolvedStudioAsset(bundle, target, undefined);
   if ('filePath' in target.location)
@@ -4195,7 +4260,11 @@ export function replaceImageAssetInBundle(
   }
 
   if (!found) {
-    return { bundle, updatedRefs: 0, error: `未找到图片资源 "${imageId}"` };
+    return {
+      bundle,
+      updatedRefs: 0,
+      error: localize(`未找到图片资源 "${imageId}"`, `Image asset "${imageId}" not found`),
+    };
   }
 
   const nextBundle: JsonUiPackageBundle = { files: nextFiles, binaryAssets: nextBinary };
@@ -4350,10 +4419,22 @@ export function deleteImageAssetFromBundle(
         (typed.node && checkRef(typed.node)) ||
         (Array.isArray(typed.children) && typed.children.some(checkRef))
       ) {
-        return { bundle, error: `图片 "${imageId}" 正在被页面控件引用，请先修改或移除对应图片控件` };
+        return {
+          bundle,
+          error: localize(
+            `图片 "${imageId}" 正在被页面控件引用，请先修改或移除对应图片控件`,
+            `Image "${imageId}" is referenced by screen widgets; update or remove those image widgets first`,
+          ),
+        };
       }
     } else if (typed.type === 'viewTemplate' && typed.node && checkRef(typed.node)) {
-      return { bundle, error: `图片 "${imageId}" 正在被组件模板 "${typed.id ?? ''}" 引用` };
+      return {
+        bundle,
+        error: localize(
+          `图片 "${imageId}" 正在被组件模板 "${typed.id ?? ''}" 引用`,
+          `Image "${imageId}" is referenced by component template "${typed.id ?? ''}"`,
+        ),
+      };
     }
   }
 
@@ -6719,15 +6800,15 @@ function readNodeDefaultValueForBindingField(
   for (const part of parts) {
     if (cur && typeof cur === 'object' && part in (cur as Record<string, unknown>)) {
       cur = resolveStudioValue((cur as Record<string, unknown>)[part], constants, resolution);
-      if (cur === undefined || cur === null) return '(未设默认值)';
+      if (cur === undefined || cur === null) return localize('(未设默认值)', '(No default)');
     } else {
       if (fieldPath === 'dropdownProps.options') return '[]';
       if (fieldPath === 'dropdownProps.selectedIndex') return '0';
-      return '(未设默认值)';
+      return localize('(未设默认值)', '(No default)');
     }
   }
   if (fieldPath === 'dropdownProps.options') {
-    if (!Array.isArray(cur)) return '(未设默认值)';
+    if (!Array.isArray(cur)) return localize('(未设默认值)', '(No default)');
     const options = cur.map((option) => {
       if (typeof option !== 'string') return undefined;
       return option.startsWith('${') && option.endsWith('}')
@@ -6736,7 +6817,7 @@ function readNodeDefaultValueForBindingField(
     });
     return options.every((option) => option !== undefined)
       ? JSON.stringify(options)
-      : '(未设默认值)';
+      : localize('(未设默认值)', '(No default)');
   }
   return String(cur);
 }
@@ -6827,7 +6908,10 @@ export function listAllBindingsInBundle(
       if (!previous) {
         byLocationAndKey.set(key, entry);
       } else if (previous.defaultValue !== entry.defaultValue) {
-        byLocationAndKey.set(key, { ...previous, defaultValue: '(未设默认值)' });
+        byLocationAndKey.set(key, {
+          ...previous,
+          defaultValue: localize('(未设默认值)', '(No default)'),
+        });
       }
       if (entry.storeKey.includes('${')) {
         const location = JSON.stringify([entry.nodePath, entry.fieldPath]);
@@ -6854,7 +6938,7 @@ export function listAllBindingsInBundle(
           defaultValue:
             byLocationAndKey.get(key)?.defaultValue ??
             (defaults?.size === 1 ? defaults.values().next().value : undefined) ??
-            '(未设默认值)',
+            localize('(未设默认值)', '(No default)'),
         };
       }),
     );
@@ -7531,8 +7615,14 @@ function diagnoseStaticActionConflicts(
             ...(type === 'viewScreen' && { screenId: id, nodePath }),
             message:
               type === 'viewScreen'
-                ? `静态 action "${action}" 必须在文档内全局唯一（已被 "${previous.path}" 使用）`
-                : `组件模板 "${id}" 包含重复静态 action "${action}"（与 "${previous.path}" 冲突，模板内不应硬编码静态 action）`,
+                ? localize(
+                    `静态 action "${action}" 必须在文档内全局唯一（已被 "${previous.path}" 使用）`,
+                    `Static action "${action}" must be globally unique in the document (already used by "${previous.path}")`,
+                  )
+                : localize(
+                    `组件模板 "${id}" 包含重复静态 action "${action}"（与 "${previous.path}" 冲突，模板内不应硬编码静态 action）`,
+                    `Component template "${id}" defines duplicate static action "${action}" (conflicts with "${previous.path}"; avoid hardcoding static actions in templates)`,
+                  ),
           });
         }
       };
@@ -7661,7 +7751,10 @@ function diagnoseScopedConstantReferences(
   }
   return [...missing.values()].map(({ diagnostic, labels }) => ({
     ...diagnostic,
-    message: `引用了未定义的常量 "${diagnostic.fixToken}"（资产加载作用域 ${[...labels].slice(0, 3).join('、')}${labels.size > 3 ? ` 等 ${labels.size} 个组合` : ''}）`,
+    message: localize(
+      `引用了未定义的常量 "${diagnostic.fixToken}"（资产加载作用域 ${[...labels].slice(0, 3).join('、')}${labels.size > 3 ? ` 等 ${labels.size} 个组合` : ''}）`,
+      `References undefined constant "${diagnostic.fixToken}" (asset load scope: ${[...labels].slice(0, 3).join(', ')}${labels.size > 3 ? ` and ${labels.size} total combinations` : ''})`,
+    ),
   }));
 }
 
@@ -7678,7 +7771,7 @@ export function diagnoseBundleCompatibility(
       category: 'structure',
       file: 'root.json',
       path: '$',
-      message: '缺少入口文件 root.json',
+      message: localize('缺少入口文件 root.json', 'Missing entry manifest root.json'),
     });
     return diagnostics;
   }
@@ -7715,7 +7808,13 @@ export function diagnoseBundleCompatibility(
   const checkRegistrations = (assets: unknown, path: string) => {
     if (assets === undefined) return;
     if (!Array.isArray(assets)) {
-      reportAssetError(path, `root.json.${path} 必须是资产注册数组`);
+      reportAssetError(
+        path,
+        localize(
+          `root.json.${path} 必须是资产注册数组`,
+          `root.json.${path} must be an asset registration array`,
+        ),
+      );
       return;
     }
     for (const [index, entry] of assets.entries()) {
@@ -7736,18 +7835,31 @@ export function diagnoseBundleCompatibility(
           ? asset.type
           : asset.Type
         : undefined;
-      const source = typeof entry === 'string' ? `文件 "${entry}"` : '内联资产';
+      const sourceZh = typeof entry === 'string' ? `文件 "${entry}"` : '内联资产';
+      const sourceEn = typeof entry === 'string' ? `file "${entry}"` : 'inline asset';
       if (type === 'fontSet' || normalized === 'fontSet.json') {
         reportAssetError(
           field,
-          `root.json.${field} 不允许注册 fontSet ${source}（fontSet.json 仅作为同级伴随文件导出）`,
+          localize(
+            `root.json.${field} 不允许注册 fontSet ${sourceZh}（fontSet.json 仅作为同级伴随文件导出）`,
+            `root.json.${field} cannot register fontSet ${sourceEn} (fontSet.json is exported only as a sibling companion file)`,
+          ),
         );
       } else if (typeof type !== 'string') {
-        reportAssetError(field, `root.json.${field} 的${source}不存在或缺少有效的资产 type`);
+        reportAssetError(
+          field,
+          localize(
+            `root.json.${field} 的${sourceZh}不存在或缺少有效的资产 type`,
+            `root.json.${field} references missing ${sourceEn} or lacks a valid asset type`,
+          ),
+        );
       } else if (!supportedAssetTypes.has(type)) {
         reportAssetError(
           field,
-          `root.json.${field} 的${source}使用了 C++ 运行时不支持的文档资产类型 "${type}"`,
+          localize(
+            `root.json.${field} 的${sourceZh}使用了 C++ 运行时不支持的文档资产类型 "${type}"`,
+            `root.json.${field} ${sourceEn} uses document asset type "${type}", which is not supported by the C++ runtime`,
+          ),
         );
       }
     }
@@ -7783,7 +7895,10 @@ export function diagnoseBundleCompatibility(
           category: 'structure',
           file: filePath,
           path: `styles.${styleName}.style`,
-          message: `命名样式 "${styleName}" 不应嵌套在 "style": { ... } 中（Brookesia C++ styleSet 要求将 bgColor/radius/borderColor 等字段直接平铺在样式条目顶层，与 stateStyles/partStyles 同级，否则 styleRefs 渲染会丢失底色）`,
+          message: localize(
+            `命名样式 "${styleName}" 不应嵌套在 "style": { ... } 中（Brookesia C++ styleSet 要求将 bgColor/radius/borderColor 等字段直接平铺在样式条目顶层，与 stateStyles/partStyles 同级，否则 styleRefs 渲染会丢失底色）`,
+            `Named style "${styleName}" must not nest fields under "style": { ... } (Brookesia C++ styleSet expects bgColor/radius/borderColor directly at the top level alongside stateStyles/partStyles, otherwise styleRefs will drop background styles)`,
+          ),
         });
       }
     }
@@ -7802,13 +7917,15 @@ export function diagnoseBundleCompatibility(
       category: 'compatibility',
       file: 'root.json',
       path: 'variants',
-      message:
+      message: localize(
         '变体组合预检已达到检查上限，其余组合的页面与模板 ID、模板引用、页面流转、E031、E060 未验证',
+        'Variant combination preflight reached its check limit; remaining combinations were not verified for screen/template IDs, templateRefs, screenFlow, E031, or E060',
+      ),
     });
   }
   const activeRegistrations = resolution ? listManifestAssets(bundle, resolution) : [];
   const activeScope = resolution && {
-    label: '当前画布',
+    label: localize('当前画布', 'Current canvas'),
     entries: activeRegistrations.filter(({ confirmed }) => confirmed),
     constants: resolvedDocument?.constants ?? getStudioConstants(bundle, resolution),
   };
@@ -7820,7 +7937,10 @@ export function diagnoseBundleCompatibility(
           ? {
               ...scope,
               resolution,
-              label: `当前画布 ${resolution.width}×${resolution.height} / density ${resolution.density}`,
+              label: localize(
+                `当前画布 ${resolution.width}×${resolution.height} / density ${resolution.density}`,
+                `Current canvas ${resolution.width}×${resolution.height} / density ${resolution.density}`,
+              ),
             }
           : scope,
       ),
@@ -7862,7 +7982,10 @@ export function diagnoseBundleCompatibility(
         severity: 'error',
         category: 'structure',
         ...source,
-        message: `重复的顶层节点 ID "${id}"（${scope.label}）: ${asset.type} 与 ${other.file} 中的 ${previous.type}（${other.path}）同名`,
+        message: localize(
+          `重复的顶层节点 ID "${id}"（${scope.label}）: ${asset.type} 与 ${other.file} 中的 ${previous.type}（${other.path}）同名`,
+          `Duplicate top-level node ID "${id}" (${scope.label}): ${asset.type} conflicts with ${previous.type} in ${other.file} (${other.path})`,
+        ),
       });
     }
   }
@@ -7879,7 +8002,10 @@ export function diagnoseBundleCompatibility(
         category: 'compatibility',
         file: 'images/index.json',
         path: `images.${img.id}`,
-        message: `仅支持非交错 8-bit PNG 图片，不支持 "${img.src}"`,
+        message: localize(
+          `仅支持非交错 8-bit PNG 图片，不支持 "${img.src}"`,
+          `Only non-interlaced 8-bit PNG images are supported; "${img.src}" is unsupported`,
+        ),
       });
       continue;
     }
@@ -7894,7 +8020,10 @@ export function diagnoseBundleCompatibility(
           category: 'compatibility',
           file: 'images/index.json',
           path: `images.${img.id}`,
-          message: `PNG "${img.src}" 必须为非交错 8-bit 格式 (实际 bitDepth=${hdr.bitDepth}, interlace=${hdr.interlaceMethod})`,
+          message: localize(
+            `PNG "${img.src}" 必须为非交错 8-bit 格式 (实际 bitDepth=${hdr.bitDepth}, interlace=${hdr.interlaceMethod})`,
+            `PNG "${img.src}" must be non-interlaced 8-bit (got bitDepth=${hdr.bitDepth}, interlace=${hdr.interlaceMethod})`,
+          ),
         });
       }
     }
@@ -7952,7 +8081,10 @@ export function diagnoseBundleCompatibility(
               file: filePath,
               path,
               ...(asset.type === 'viewScreen' ? { screenId: asset.id, nodePath: path } : {}),
-              message: `templateRef 引用了 ${scope.label} 中不存在或无法解析的模板 "${String(reference ?? '')}"`,
+              message: localize(
+                `templateRef 引用了 ${scope.label} 中不存在或无法解析的模板 "${String(reference ?? '')}"`,
+                `templateRef references a missing or unresolvable template "${String(reference ?? '')}" in ${scope.label}`,
+              ),
             });
           }
         }
@@ -7984,14 +8116,22 @@ export function diagnoseBundleCompatibility(
     const scopeResolution = scope === activeScope ? resolution : undefined;
     const resolve = (value: unknown) => resolveStudioValue(value, scope.constants, scopeResolution);
     const rootPath = `/${screen.id}`;
-    const reportUnresolvedNode = (path: string, expected: string, authored: unknown) => {
+    const reportUnresolvedNode = (
+      path: string,
+      expectedZh: string,
+      expectedEn: string,
+      authored: unknown,
+    ) => {
       diagnostics.push({
         severity: 'error',
         category: 'structure',
         file: filePath,
         path,
         ...(screen.type === 'viewScreen' ? { screenId: screen.id, nodePath: path } : {}),
-        message: `无法解析为${expected}${typeof authored === 'string' ? ` "${authored}"` : ''}（${scope.label}）`,
+        message: localize(
+          `无法解析为${expectedZh}${typeof authored === 'string' ? ` "${authored}"` : ''}（${scope.label}）`,
+          `Could not resolve to ${expectedEn}${typeof authored === 'string' ? ` "${authored}"` : ''} (${scope.label})`,
+        ),
       });
     };
     const resolveNode = (
@@ -8002,7 +8142,7 @@ export function diagnoseBundleCompatibility(
     ): JsonUiNode | undefined => {
       const properties = resolve(value);
       if (!isPropertyMap(properties)) {
-        reportUnresolvedNode(fieldPath, '控件对象', value);
+        reportUnresolvedNode(fieldPath, '控件对象', 'a widget object', value);
         return undefined;
       }
       const id = resolve(properties.id);
@@ -8019,7 +8159,7 @@ export function diagnoseBundleCompatibility(
         if (raw === undefined) continue;
         const list = resolve(raw);
         if (!Array.isArray(list)) {
-          reportUnresolvedNode(`${path}.${name}`, '控件列表', raw);
+          reportUnresolvedNode(`${path}.${name}`, '控件列表', 'a widget list', raw);
           continue;
         }
         for (const [index, child] of list.entries()) {
@@ -8037,7 +8177,10 @@ export function diagnoseBundleCompatibility(
         category: 'structure',
         file: filePath,
         path: screen.id,
-        message: 'viewTemplate.node 根节点禁止包含 id 字段（parser 会自动注入模板/实例 id）',
+        message: localize(
+          'viewTemplate.node 根节点禁止包含 id 字段（parser 会自动注入模板/实例 id）',
+          'viewTemplate.node root must not include an id field (the parser injects the template/instance id automatically)',
+        ),
       });
     }
     // Collect node paths on this screen so relativeTo & targetTextInput references can be verified
@@ -8070,7 +8213,10 @@ export function diagnoseBundleCompatibility(
           path: nodePath,
           screenId: screen.id,
           nodePath,
-          message: `未知控件类型 "${String(node.type)}"（不符合 JSON UI 0.1.1 契约）`,
+          message: localize(
+            `未知控件类型 "${String(node.type)}"（不符合 JSON UI 0.1.1 契约）`,
+            `Unknown widget type "${String(node.type)}" (not valid in JSON UI 0.1.1)`,
+          ),
         });
       }
       const resolvedLayout = resolve(node.layout);
@@ -8097,7 +8243,10 @@ export function diagnoseBundleCompatibility(
               path: `${childPath}.placement`,
               screenId: screen.id,
               nodePath: childPath,
-              message: `Flex 容器 "${nodePath}" 包含绝对定位且铺满尺寸的子节点 "${childPath}"（mode="absolute" + match/100%）。LVGL Flex 仍可能将其计入流式占位并把后续兄弟节点顶出画布；请改用父容器自身 style 背景，或在外层使用自由布局（layout.type="none"）拆分背景层与 Flex 内容层。`,
+              message: localize(
+                `Flex 容器 "${nodePath}" 包含绝对定位且铺满尺寸的子节点 "${childPath}"（mode="absolute" + match/100%）。LVGL Flex 仍可能将其计入流式占位并把后续兄弟节点顶出画布；请改用父容器自身 style 背景，或在外层使用自由布局（layout.type="none"）拆分背景层与 Flex 内容层。`,
+                `Flex container "${nodePath}" contains a full-span absolute child "${childPath}" (mode="absolute" + match/100%). LVGL Flex may still reserve flow space for it and push later siblings off-canvas; use the parent's own style background or separate background and Flex layers under a free-layout (layout.type="none") wrapper.`,
+              ),
             });
           }
         }
@@ -8112,7 +8261,10 @@ export function diagnoseBundleCompatibility(
               path: `${nodePath}.styleRefs`,
               screenId: screen.id,
               nodePath,
-              message: `styleRefs 引用了未定义的命名样式 "${sr}"`,
+              message: localize(
+                `styleRefs 引用了未定义的命名样式 "${sr}"`,
+                `styleRefs references undefined named style "${sr}"`,
+              ),
             });
           }
         }
@@ -8130,7 +8282,10 @@ export function diagnoseBundleCompatibility(
               path: `${nodePath}.placement.relativeTo`,
               screenId: screen.id,
               nodePath,
-              message: `相对定位目标 "${rawRel}" 在当前页面不存在`,
+              message: localize(
+                `相对定位目标 "${rawRel}" 在当前页面不存在`,
+                `Relative positioning target "${rawRel}" does not exist on this screen`,
+              ),
             });
           }
         }
@@ -8152,7 +8307,10 @@ export function diagnoseBundleCompatibility(
             path: `${nodePath}.keyboardProps.targetTextInput`,
             screenId: screen.id,
             nodePath,
-            message: `键盘绑定的输入框 "${rawTarget}" 在当前页面未找到`,
+            message: localize(
+              `键盘绑定的输入框 "${rawTarget}" 在当前页面未找到`,
+              `Keyboard target textInput "${rawTarget}" was not found on this screen`,
+            ),
           });
         }
       }
@@ -8164,7 +8322,10 @@ export function diagnoseBundleCompatibility(
           path: nodePath,
           screenId: screen.id,
           nodePath,
-          message: 'button 节点不允许直接挂载 labelProps，文本应作为子 label 节点表达',
+          message: localize(
+            'button 节点不允许直接挂载 labelProps，文本应作为子 label 节点表达',
+            'button nodes cannot carry labelProps directly; represent text using a child label node',
+          ),
         });
       }
       if (node.type === 'frameView' && node.frameViewProps?.autoRegisterOutput === false) {
@@ -8175,7 +8336,10 @@ export function diagnoseBundleCompatibility(
           path: `${nodePath}.frameViewProps.autoRegisterOutput`,
           screenId: screen.id,
           nodePath,
-          message: 'frameViewProps.autoRegisterOutput=false 不被固件导出支持，请保持默认开启',
+          message: localize(
+            'frameViewProps.autoRegisterOutput=false 不被固件导出支持，请保持默认开启',
+            'frameViewProps.autoRegisterOutput=false is not supported by firmware export; keep it enabled',
+          ),
         });
       }
       if (node.rangeProps?.step !== undefined && node.rangeProps.step < 1) {
@@ -8186,7 +8350,10 @@ export function diagnoseBundleCompatibility(
           path: `${nodePath}.rangeProps.step`,
           screenId: screen.id,
           nodePath,
-          message: `rangeProps.step 必须大于或等于 1，当前值: ${node.rangeProps.step}`,
+          message: localize(
+            `rangeProps.step 必须大于或等于 1，当前值: ${node.rangeProps.step}`,
+            `rangeProps.step must be >= 1 (current: ${node.rangeProps.step})`,
+          ),
         });
       }
       if (Array.isArray(node.animations)) {
@@ -8201,7 +8368,10 @@ export function diagnoseBundleCompatibility(
                 path: `${nodePath}.animations`,
                 screenId: screen.id,
                 nodePath,
-                message: `节点存在重复动画 id: "${anim.id}"`,
+                message: localize(
+                  `节点存在重复动画 id: "${anim.id}"`,
+                  `Duplicate animation id on node: "${anim.id}"`,
+                ),
               });
             }
             animIds.add(anim.id);
@@ -8214,7 +8384,10 @@ export function diagnoseBundleCompatibility(
               path: `${nodePath}.animations`,
               screenId: screen.id,
               nodePath,
-              message: '动画 fromMode 仅支持 "absolute" 或 "current"，不允许 "relative"',
+              message: localize(
+                '动画 fromMode 仅支持 "absolute" 或 "current"，不允许 "relative"',
+                'Animation fromMode only supports "absolute" or "current", not "relative"',
+              ),
             });
           }
           if ((anim.toMode as string) === 'current') {
@@ -8225,7 +8398,10 @@ export function diagnoseBundleCompatibility(
               path: `${nodePath}.animations`,
               screenId: screen.id,
               nodePath,
-              message: '动画 toMode 仅支持 "absolute" 或 "relative"，不允许 "current"',
+              message: localize(
+                '动画 toMode 仅支持 "absolute" 或 "relative"，不允许 "current"',
+                'Animation toMode only supports "absolute" or "relative", not "current"',
+              ),
             });
           }
           if ((anim.duration ?? 0) < 0 || (anim.delay ?? 0) < 0 || (anim.repeat ?? 0) < 0) {
@@ -8236,7 +8412,10 @@ export function diagnoseBundleCompatibility(
               path: `${nodePath}.animations`,
               screenId: screen.id,
               nodePath,
-              message: '动画 duration / delay / repeat 必须为非负整数',
+              message: localize(
+                '动画 duration / delay / repeat 必须为非负整数',
+                'Animation duration, delay, and repeat must be non-negative integers',
+              ),
             });
           }
         }
@@ -8251,7 +8430,10 @@ export function diagnoseBundleCompatibility(
             path: `${nodePath}.imageProps.src`,
             screenId: screen.id,
             nodePath,
-            message: `imageProps.src 必须使用 "\${image.<id>}" 语法，当前值: "${node.imageProps.src}"`,
+            message: localize(
+              `imageProps.src 必须使用 "\${image.<id>}" 语法，当前值: "${node.imageProps.src}"`,
+              `imageProps.src must use "\${image.<id>}" syntax (current: "${node.imageProps.src}")`,
+            ),
           });
         } else if (!imageIds.has(match[1])) {
           diagnostics.push({
@@ -8261,7 +8443,10 @@ export function diagnoseBundleCompatibility(
             path: `${nodePath}.imageProps.src`,
             screenId: screen.id,
             nodePath,
-            message: `引用了未在 imageSet 中登记的图片资源 "${match[1]}"`,
+            message: localize(
+              `引用了未在 imageSet 中登记的图片资源 "${match[1]}"`,
+              `References image asset "${match[1]}", which is not registered in imageSet`,
+            ),
           });
         }
       }
@@ -8273,7 +8458,10 @@ export function diagnoseBundleCompatibility(
           path: `${nodePath}.style.font`,
           screenId: screen.id,
           nodePath,
-          message: `style.font 应使用严格命名空间引用 "\${font.<id>}"，当前值: "${String(node.style.font)}"`,
+          message: localize(
+            `style.font 应使用严格命名空间引用 "\${font.<id>}"，当前值: "${String(node.style.font)}"`,
+            `style.font should use the strict "\${font.<id>}" namespace reference (current: "${String(node.style.font)}")`,
+          ),
         });
       }
       const effectiveFont = node.style?.font ?? inheritedFont;
@@ -8294,7 +8482,10 @@ export function diagnoseBundleCompatibility(
           screenId: screen.id,
           nodePath,
           fixKind: 'switch-to-zh-font',
-          message: `包含中文字符，但当前字体（${effectiveFont || '默认英文字体'}）不含中文字形，建议切换为 \${font.zh_CN}`,
+          message: localize(
+            `包含中文字符，但当前字体（${effectiveFont || '默认英文字体'}）不含中文字形，建议切换为 \${font.zh_CN}`,
+            `Contains CJK characters, but the current font (${effectiveFont || 'default Latin font'}) lacks CJK glyphs; switch to \${font.zh_CN}`,
+          ),
         });
       }
       if (node.bindings && typeof node.bindings === 'object') {
@@ -8310,7 +8501,10 @@ export function diagnoseBundleCompatibility(
             nodePath,
             fixKind: 'fix-binding-field',
             fixToken: fieldPath,
-            message: `${node.type} 控件不支持绑定字段 ${fieldPath}（推送 ${rawStoreKey} 不会刷新），建议改绑为 ${recommended}`,
+            message: localize(
+              `${node.type} 控件不支持绑定字段 ${fieldPath}（推送 ${rawStoreKey} 不会刷新），建议改绑为 ${recommended}`,
+              `Widget ${node.type} does not support binding field ${fieldPath} (pushing ${rawStoreKey} will not refresh it); rebind to ${recommended}`,
+            ),
           });
         }
       }
@@ -8337,7 +8531,10 @@ export function diagnoseBundleCompatibility(
               path: `${nodePath}.style.${cf}`,
               screenId: screen.id,
               nodePath,
-              message: `颜色字段 style.${cf} 必须为 #RRGGBB 或 \${constant.*} / \${color.*} 引用（透明容器可留空，不支持 "${v}"）`,
+              message: localize(
+                `颜色字段 style.${cf} 必须为 #RRGGBB 或 \${constant.*} / \${color.*} 引用（透明容器可留空，不支持 "${v}"）`,
+                `Color field style.${cf} must be #RRGGBB or a \${constant.*} / \${color.*} reference (leave empty for transparent containers; "${v}" is unsupported)`,
+              ),
             });
           }
         }
@@ -8435,14 +8632,28 @@ export function diagnoseBundleCompatibility(
           category,
           file: filePath,
           path,
-          message: `${reason}（${scope.label}）`,
+          message: localize(`${reason}（${scope.label}）`, `${reason} (${scope.label})`),
         });
       };
       const checkLoaded = (field: string, reference: unknown, wildcard = false) => {
         const id = resolveId(reference);
         if (id === '*' && wildcard) return id;
-        if (!id) report(field, `screenFlow 屏幕引用无法解析 "${String(reference ?? '')}"`);
-        else if (!loaded.has(id)) report(field, `screenFlow 引用了不存在的屏幕 "${id}"`);
+        if (!id)
+          report(
+            field,
+            localize(
+              `screenFlow 屏幕引用无法解析 "${String(reference ?? '')}"`,
+              `screenFlow screen reference could not be resolved "${String(reference ?? '')}"`,
+            ),
+          );
+        else if (!loaded.has(id))
+          report(
+            field,
+            localize(
+              `screenFlow 引用了不存在的屏幕 "${id}"`,
+              `screenFlow references non-existent screen "${id}"`,
+            ),
+          );
         return id;
       };
       const rawScreens = resolveStudioConstant(authoredFlow.screens, scope.constants);
@@ -8453,28 +8664,58 @@ export function diagnoseBundleCompatibility(
           if (id) members.add(id);
         }
       } else {
-        report('screens', 'screenFlow.screens 无法解析为屏幕列表');
+        report(
+          'screens',
+          localize(
+            'screenFlow.screens 无法解析为屏幕列表',
+            'screenFlow.screens could not be resolved to a screen list',
+          ),
+        );
       }
       const initial = checkLoaded('initial', authoredFlow.initial);
       if (initial && !members.has(initial)) {
-        report('initial', `初始屏幕 "${initial}" 未包含在 flow.screens 中`);
+        report(
+          'initial',
+          localize(
+            `初始屏幕 "${initial}" 未包含在 flow.screens 中`,
+            `Initial screen "${initial}" is not included in flow.screens`,
+          ),
+        );
       }
 
       const routes = resolveFlowTransitions(authoredFlow.transitions, scope.constants);
       if (!routes && authoredFlow.transitions !== undefined) {
-        report('transitions', 'screenFlow.transitions 无法解析为跳转列表');
+        report(
+          'transitions',
+          localize(
+            'screenFlow.transitions 无法解析为跳转列表',
+            'screenFlow.transitions could not be resolved to a transition list',
+          ),
+        );
       }
       const routeKeys = new Set<string>();
       for (const [index, tr] of (routes ?? []).entries()) {
         if (!isPropertyMap(tr)) continue;
         const to = checkLoaded(`transitions[${index}].to`, tr.to);
         if (to && !members.has(to)) {
-          report(`transitions[${index}].to`, `跳转目标 "${to}" 不在当前 flow.screens 列表中`);
+          report(
+            `transitions[${index}].to`,
+            localize(
+              `跳转目标 "${to}" 不在当前 flow.screens 列表中`,
+              `Transition target "${to}" is not in flow.screens`,
+            ),
+          );
         }
         const rawSources =
           tr.from === undefined ? [] : resolveStudioConstant(tr.from, scope.constants);
         if (!Array.isArray(rawSources)) {
-          report(`transitions[${index}].from`, '跳转来源无法解析为屏幕列表');
+          report(
+            `transitions[${index}].from`,
+            localize(
+              '跳转来源无法解析为屏幕列表',
+              'Transition source could not be resolved to a screen list',
+            ),
+          );
           continue;
         }
         const action = resolveId(tr.action);
@@ -8482,14 +8723,23 @@ export function diagnoseBundleCompatibility(
           const from = checkLoaded(`transitions[${index}].from`, reference, true);
           if (!from) continue;
           if (from !== '*' && !members.has(from)) {
-            report(`transitions[${index}].from`, `跳转来源 "${from}" 不在当前 flow.screens 列表中`);
+            report(
+              `transitions[${index}].from`,
+              localize(
+                `跳转来源 "${from}" 不在当前 flow.screens 列表中`,
+                `Transition source "${from}" is not in flow.screens`,
+              ),
+            );
           }
           if (!action) continue;
           const routeKey = JSON.stringify([from, action]);
           if (routeKeys.has(routeKey)) {
             report(
               'transitions',
-              `同一来源 "${from}" 与 action "${action}" 的路由重复定义`,
+              localize(
+                `同一来源 "${from}" 与 action "${action}" 的路由重复定义`,
+                `Duplicate transition route for source "${from}" and action "${action}"`,
+              ),
               'structure',
             );
           }
@@ -8507,7 +8757,10 @@ export function diagnoseBundleCompatibility(
       const flowId =
         resolveStudioString(authoredFlow.id, scope.constants, scopeResolution) ?? authoredFlow.id;
       if (flowIds.has(flowId)) {
-        reportOwnershipConflict(`screenFlow.${flowId}.id`, `重复的 screenFlow id "${flowId}"`);
+        reportOwnershipConflict(
+          `screenFlow.${flowId}.id`,
+          localize(`重复的 screenFlow id "${flowId}"`, `Duplicate screenFlow id "${flowId}"`),
+        );
       }
       flowIds.add(flowId);
       const screenIds = resolveFlowScreenIds(
@@ -8522,7 +8775,10 @@ export function diagnoseBundleCompatibility(
         } else {
           reportOwnershipConflict(
             `screenFlow.${flowId}.screens`,
-            `屏幕 "${sid}" 同时被多个 screenFlow ("${prevOwner}" 和 "${flowId}") 声明`,
+            localize(
+              `屏幕 "${sid}" 同时被多个 screenFlow ("${prevOwner}" 和 "${flowId}") 声明`,
+              `Screen "${sid}" is claimed by multiple screenFlows ("${prevOwner}" and "${flowId}")`,
+            ),
           );
         }
       }
@@ -8535,7 +8791,10 @@ export function diagnoseBundleCompatibility(
         if (!previous) {
           actionTargets.set(action, target);
         } else if (previous !== target) {
-          const message = `AOT 转 C 约束 (E060)：动作 "${action}" 同时指向 /${previous} 与 /${target}，建议拆分为不同动作名`;
+          const message = localize(
+            `AOT 转 C 约束 (E060)：动作 "${action}" 同时指向 /${previous} 与 /${target}，建议拆分为不同动作名`,
+            `AOT C-codegen constraint (E060): action "${action}" targets both /${previous} and /${target}; split into distinct action names`,
+          );
           if (reportedActionConflicts.has(message)) continue;
           reportedActionConflicts.add(message);
           diagnostics.push({
@@ -8600,7 +8859,10 @@ export function diagnoseBundleCompatibility(
         ...(!hasActiveContext || !scope
           ? { fixKind: 'split-aot-binding-key' as const, fixToken: b.fieldPath }
           : {}),
-        message: `AOT 转 C 约束 (E031)${scope ? ` [${scope}]` : ''}：变量 "${b.storeKey}" 同时绑定了数值/布尔与文字字段，建议将文字改绑为 "${suggested}"（本地预览会自动跟随 "${b.storeKey}" 联动）`,
+        message: localize(
+          `AOT 转 C 约束 (E031)${scope ? ` [${scope}]` : ''}：变量 "${b.storeKey}" 同时绑定了数值/布尔与文字字段，建议将文字改绑为 "${suggested}"（本地预览会自动跟随 "${b.storeKey}" 联动）`,
+          `AOT C-codegen constraint (E031)${scope ? ` [${scope}]` : ''}: storeKey "${b.storeKey}" binds both numeric/boolean and text fields; rebind the text field to "${suggested}" (Studio preview will auto-sync it with "${b.storeKey}")`,
+        ),
       });
     }
   }
@@ -8846,7 +9108,7 @@ export function computeOverflowRepairOptions(
       (targetFrame?.localX ?? 0) !== 0;
     options.push({
       id: 'match-width',
-      label: '改为宽铺满 (match)',
+      label: localize('改为宽铺满 (match)', 'Fill width (match)'),
       detail: `width: ${String(pl.width ?? `${ov.width}px`)} → match${needResetX ? ', x → 0dp' : ''}`,
       previewBox: { x: safeLeft, y: ov.y, width: availContentW, height: ov.height },
       apply: (b) =>
@@ -8865,7 +9127,7 @@ export function computeOverflowRepairOptions(
       (targetFrame?.localY ?? 0) !== 0;
     options.push({
       id: 'match-height',
-      label: '改为高铺满 (match)',
+      label: localize('改为高铺满 (match)', 'Fill height (match)'),
       detail: `height: ${String(pl.height ?? `${ov.height}px`)} → match${needResetY ? ', y → 0dp' : ''}`,
       previewBox: { x: ov.x, y: safeTop, width: ov.width, height: availContentH },
       apply: (b) =>
@@ -8886,7 +9148,7 @@ export function computeOverflowRepairOptions(
     if (maxFitW < ov.width) {
       options.push({
         id: 'fit-width',
-        label: `调整宽度为 ${maxFitW}dp`,
+        label: localize(`调整宽度为 ${maxFitW}dp`, `Resize width to ${maxFitW}dp`),
         detail: `width: ${ov.width}px → ${maxFitW}dp`,
         previewBox: {
           x: Math.max(safeLeft, ov.x),
@@ -8909,7 +9171,7 @@ export function computeOverflowRepairOptions(
     if (maxFitH < ov.height) {
       options.push({
         id: 'fit-height',
-        label: `调整高度为 ${maxFitH}dp`,
+        label: localize(`调整高度为 ${maxFitH}dp`, `Resize height to ${maxFitH}dp`),
         detail: `height: ${ov.height}px → ${maxFitH}dp`,
         previewBox: {
           x: ov.x,
@@ -8947,7 +9209,7 @@ export function computeOverflowRepairOptions(
     if (clampedX !== targetFrame.localX || clampedY !== targetFrame.localY) {
       options.push({
         id: 'shift-in-bounds',
-        label: '调整坐标挪回安全区',
+        label: localize('调整坐标挪回安全区', 'Move back into safe bounds'),
         detail: `x: ${targetFrame.localX} → ${clampedX}dp, y: ${targetFrame.localY} → ${clampedY}dp`,
         previewBox: {
           x: safeLeft + clampedX,
@@ -8981,7 +9243,7 @@ export function computeOverflowRepairOptions(
     if (padPx > 6 || padSides) {
       options.push({
         id: 'reduce-parent-padding',
-        label: '修改父边距 (padding → 6dp)',
+        label: localize('修改父边距 (padding → 6dp)', 'Reduce parent padding (→ 6dp)'),
         detail: `${parentNode.id}.style.padding → 6dp`,
         previewBox: {
           x: Math.max(0, ov.x - Math.max(0, Math.round(padPx - 6))),
@@ -9377,6 +9639,9 @@ export function importJsonUiPayload(rawText: string): JsonUiPackageBundle {
   }
 
   throw new Error(
-    '不支持的 JSON 格式：请导入包含 files 映射的 Brookesia JSON UI Bundle，或顶层 type="viewScreen" 的单屏幕 JSON。',
+    localize(
+      '不支持的 JSON 格式：请导入包含 files 映射的 Brookesia JSON UI Bundle，或顶层 type="viewScreen" 的单屏幕 JSON。',
+      'Unsupported JSON format: import a Brookesia JSON UI Bundle with a files map, or a single-screen JSON with top-level type="viewScreen".',
+    ),
   );
 }

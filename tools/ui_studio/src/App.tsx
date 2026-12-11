@@ -8,6 +8,7 @@ import {
   Eye,
   FolderDown,
   FolderUp,
+  Globe,
   Grid,
   HelpCircle,
   History,
@@ -80,6 +81,7 @@ import {
   StarterTemplatesModal,
 } from './components/StarterTemplatesModal.tsx';
 import { type ContextMenuState, StudioContextMenu } from './components/StudioContextMenu.tsx';
+import { tr, useI18n } from './i18n/index.ts';
 import { createClimateHubBenchmarkBundle } from './ir/benchmark-climate-hub.ts';
 import { STARTER_TEMPLATES, type StarterTemplatePreset } from './ir/starter-templates.ts';
 import {
@@ -261,16 +263,58 @@ const RESIZE_HANDLES: Array<{
 
 const QUICK_CREATE_TOOLS: Array<{
   presetId: WidgetPresetId;
-  title: string;
+  readonly title: string;
   icon: typeof Square;
 }> = [
-  { presetId: 'container', title: '容器 Container (F)', icon: Square },
-  { presetId: 'label', title: '文本 Label (T)', icon: Type },
-  { presetId: 'button', title: '按钮 Button (B)', icon: MousePointer2 },
-  { presetId: 'switch', title: '开关 Switch', icon: ToggleLeft },
-  { presetId: 'slider', title: '滑条 Slider', icon: SlidersHorizontal },
-  { presetId: 'arc', title: '圆弧 Arc', icon: CircleDot },
-  { presetId: 'image', title: '图片 Image (I)', icon: ImageIcon },
+  {
+    presetId: 'container',
+    get title() {
+      return tr('容器 (F)', 'Container (F)');
+    },
+    icon: Square,
+  },
+  {
+    presetId: 'label',
+    get title() {
+      return tr('文本 (T)', 'Label (T)');
+    },
+    icon: Type,
+  },
+  {
+    presetId: 'button',
+    get title() {
+      return tr('按钮 (B)', 'Button (B)');
+    },
+    icon: MousePointer2,
+  },
+  {
+    presetId: 'switch',
+    get title() {
+      return tr('开关', 'Switch');
+    },
+    icon: ToggleLeft,
+  },
+  {
+    presetId: 'slider',
+    get title() {
+      return tr('滑条', 'Slider');
+    },
+    icon: SlidersHorizontal,
+  },
+  {
+    presetId: 'arc',
+    get title() {
+      return tr('圆弧', 'Arc');
+    },
+    icon: CircleDot,
+  },
+  {
+    presetId: 'image',
+    get title() {
+      return tr('图片 (I)', 'Image (I)');
+    },
+    icon: ImageIcon,
+  },
 ];
 
 type InteractionSession =
@@ -346,17 +390,65 @@ type InteractionSession =
 
 const DEVICE_PRESETS: Array<{
   id: string;
-  label: string;
+  readonly label: string;
   width: number;
   height: number;
   shape: 'rect' | 'circle';
 }> = [
-  { id: '480x480', label: '480×480 方屏', width: 480, height: 480, shape: 'rect' },
-  { id: '480x480-circle', label: '480×480 圆屏', width: 480, height: 480, shape: 'circle' },
-  { id: '320x480', label: '320×480 竖屏 (S31)', width: 320, height: 480, shape: 'rect' },
-  { id: '320x240', label: '320×240 横屏', width: 320, height: 240, shape: 'rect' },
-  { id: '800x480', label: '800×480 7寸屏', width: 800, height: 480, shape: 'rect' },
-  { id: '1024x600', label: '1024×600 宽屏 (P4X)', width: 1024, height: 600, shape: 'rect' },
+  {
+    id: '480x480',
+    get label() {
+      return tr('480×480 方屏', '480×480 Square');
+    },
+    width: 480,
+    height: 480,
+    shape: 'rect',
+  },
+  {
+    id: '480x480-circle',
+    get label() {
+      return tr('480×480 圆屏', '480×480 Round');
+    },
+    width: 480,
+    height: 480,
+    shape: 'circle',
+  },
+  {
+    id: '320x480',
+    get label() {
+      return tr('320×480 竖屏 (S31)', '320×480 Portrait (S31)');
+    },
+    width: 320,
+    height: 480,
+    shape: 'rect',
+  },
+  {
+    id: '320x240',
+    get label() {
+      return tr('320×240 横屏', '320×240 Landscape');
+    },
+    width: 320,
+    height: 240,
+    shape: 'rect',
+  },
+  {
+    id: '800x480',
+    get label() {
+      return tr('800×480 7寸屏', '800×480 7-inch');
+    },
+    width: 800,
+    height: 480,
+    shape: 'rect',
+  },
+  {
+    id: '1024x600',
+    get label() {
+      return tr('1024×600 宽屏 (P4X)', '1024×600 Wide (P4X)');
+    },
+    width: 1024,
+    height: 600,
+    shape: 'rect',
+  },
 ];
 
 function isEditableFocusedElement(): boolean {
@@ -495,7 +587,7 @@ async function readLocalImageFile(file: File): Promise<{
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('无法解码图片文件'));
+      el.onerror = () => reject(new Error(tr('无法解码图片文件', 'Unable to decode image file')));
       el.src = url;
     });
     const w = Math.max(1, img.naturalWidth || 64);
@@ -504,7 +596,10 @@ async function readLocalImageFile(file: File): Promise<{
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('无法创建离屏画布转码图片');
+    if (!ctx)
+      throw new Error(
+        tr('无法创建离屏画布转码图片', 'Unable to create offscreen canvas to transcode image'),
+      );
     ctx.drawImage(img, 0, 0, w, h);
 
     const normalizedName = `${file.name.replace(/\.[^.]+$/, '')}.png`;
@@ -535,7 +630,12 @@ async function readLocalImageFile(file: File): Promise<{
 }
 
 function getKnownBindingDefault({ defaultValue }: ProjectBindingEntry): string | undefined {
-  if (defaultValue === '(未设默认值)' || defaultValue.includes('${')) return undefined;
+  if (
+    defaultValue === '(未设默认值)' ||
+    defaultValue === '(No default)' ||
+    defaultValue.includes('${')
+  )
+    return undefined;
   return defaultValue;
 }
 
@@ -658,7 +758,15 @@ async function writePreviewBinding(
   }
 }
 
-const RECOVERY_EDIT_BLOCK = '请先恢复或丢弃待处理的浏览器备份，再继续编辑。';
+const RECOVERY_EDIT_BLOCK_ZH = '请先恢复或丢弃待处理的浏览器备份，再继续编辑。';
+const RECOVERY_EDIT_BLOCK_EN =
+  'Please restore or discard the pending browser backup before editing.';
+function getRecoveryEditBlock(): string {
+  return tr(RECOVERY_EDIT_BLOCK_ZH, RECOVERY_EDIT_BLOCK_EN);
+}
+function isRecoveryEditBlockMessage(message: string): boolean {
+  return message === RECOVERY_EDIT_BLOCK_ZH || message === RECOVERY_EDIT_BLOCK_EN;
+}
 type DiskAutoSaveResult = { ok: true } | { ok: false; error: string };
 
 type WorkspaceSwitchOptions = {
@@ -686,6 +794,7 @@ export function App() {
 }
 
 function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus }) {
+  const { locale, toggleLocale } = useI18n();
   const appProjectRoot = localFsStatus.appProjectRoot;
   const initialStartup = useMemo(() => {
     const saved = loadSavedWorkspace(appProjectRoot);
@@ -733,7 +842,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         bundle: initialStartup.bundle,
         meta: initialStartup.meta,
         activeScreenId: initialStartup.activeScreenId,
-        label: '初始状态',
+        label: tr('初始状态', 'Initial state'),
         timestamp: Date.now(),
       },
     ],
@@ -1528,7 +1637,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         const recoveryDir = (err as { dirPath?: string })?.dirPath || startupTarget;
         updateRecoveryBackup(loadLinkedWorkspaceRecoveries(recoveryDir)[0] ?? null);
         setDiskConflictNotice(
-          `启动加载本地工程失败：${err instanceof Error ? err.message : String(err)}`,
+          tr(
+            `启动加载本地工程失败：${err instanceof Error ? err.message : String(err)}`,
+            `Failed to load local project on startup: ${err instanceof Error ? err.message : String(err)}`,
+          ),
         );
       } finally {
         if (active) {
@@ -1601,9 +1713,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const targetDirPath = linkedLocalDir.dirPath;
     const savedToDisk = diskSaveChainRef.current.then(async (): Promise<DiskAutoSaveResult> => {
       if (saveGen !== workspaceGenRef.current || boundWorkspaceRef.current !== linkedLocalDir)
-        return { ok: false, error: '当前绑定的工程已切换。' };
+        return {
+          ok: false,
+          error: tr('当前绑定的工程已切换。', 'The bound project has switched.'),
+        };
       if (diskConflictRef.current) return { ok: false, error: diskConflictRef.current };
-      if (crashRecoveryBackupRef.current) return { ok: false, error: RECOVERY_EDIT_BLOCK };
+      if (crashRecoveryBackupRef.current) return { ok: false, error: getRecoveryEditBlock() };
       if (!workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta))
         return { ok: true };
       setSaveState((prev) => ({ ...prev, status: 'saving' }));
@@ -1858,12 +1973,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     ) => {
       if (workspaceLoadInProgress()) return;
       if (crashRecoveryBackupRef.current) {
-        setKernelError(RECOVERY_EDIT_BLOCK);
+        setKernelError(getRecoveryEditBlock());
         return;
       }
       if (importedRuntimeSourceDirRef.current) {
         setKernelError(
-          '当前工程来自只读 Runtime 目录（不可直接修改），请点击顶部「另存为本地完整工程目录」解锁编辑。',
+          tr(
+            '当前工程来自只读 Runtime 目录（不可直接修改），请点击顶部「另存为本地完整工程目录」解锁编辑。',
+            'This project is opened from a read-only Runtime directory. Click "Save As Full Local Project Directory" in the top banner to unlock editing.',
+          ),
         );
         return;
       }
@@ -1892,7 +2010,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         bundle: nextBundle,
         meta: nextMeta,
         activeScreenId: nextScreenId,
-        label: options?.label ?? latestEntry.label ?? '修改属性',
+        label: options?.label ?? latestEntry.label ?? tr('修改属性', 'Edit property'),
         timestamp: now,
         coalesceKey: options?.coalesceKey,
       };
@@ -1999,7 +2117,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       nextBundle: JsonUiPackageBundle,
       nextMeta: StudioSidecarMeta,
       nextScreenId: string,
-      label = '打开/重置工程',
+      label = tr('打开/重置工程', 'Open / Reset Project'),
     ) => {
       clearSimVariablesState();
       const nextState = {
@@ -2180,7 +2298,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         setKernelStatus('ready');
         setKernelError('');
         setResolutionNotice(
-          `已切换为 ${cleanW}×${cleanH}${shape === 'circle' ? ' 圆屏' : ''}（全工程所有页面共用此尺寸）`,
+          tr(
+            `已切换为 ${cleanW}×${cleanH}${shape === 'circle' ? ' 圆屏' : ''}（全工程所有页面共用此尺寸）`,
+            `Switched to ${cleanW}×${cleanH}${shape === 'circle' ? ' Round' : ''} (shared by all screens in this project)`,
+          ),
         );
         setViewport({ panX: 0, panY: 0, zoom: 1 });
       } catch (error) {
@@ -2626,7 +2747,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             const recMsg = recErr instanceof Error ? recErr.message : String(recErr);
             kernelStatusRef.current = 'error';
             setKernelStatus('error');
-            setKernelError(`${errMsg} (内核恢复失败: ${recMsg})`);
+            setKernelError(
+  tr(`${errMsg} (内核恢复失败: ${recMsg})`, `${errMsg} (Kernel recovery failed: ${recMsg})`),
+);
           }
         } else if (!resChanged && previousBridge && bridgeRef.current === previousBridge) {
           // A failed load/update has already replaced MEMFS and invalidated the loaded document.
@@ -2677,7 +2800,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               const recMsg = recErr instanceof Error ? recErr.message : String(recErr);
               kernelStatusRef.current = 'error';
               setKernelStatus('error');
-              setKernelError(`${errMsg} (内核恢复失败: ${recMsg})`);
+              setKernelError(
+  tr(`${errMsg} (内核恢复失败: ${recMsg})`, `${errMsg} (Kernel recovery failed: ${recMsg})`),
+);
             }
           }
         } else if (!hadHealthyBridge) {
@@ -2740,12 +2865,18 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         if (!result.ok)
           throw new Error(result.error || 'Failed to restore history entry in LVGL WASM');
         if (action === 'undo') {
-          showUndoFeedback(`已撤销：${stack[index].label}`, 'redo');
+          showUndoFeedback(
+            tr(`已撤销：${stack[index].label}`, `Undone: ${stack[index].label}`),
+            'redo',
+          );
         } else if (action === 'redo') {
-          showUndoFeedback(`已重做：${stack[targetIndex].label}`, 'undo');
+          showUndoFeedback(
+            tr(`已重做：${stack[targetIndex].label}`, `Redone: ${stack[targetIndex].label}`),
+            'undo',
+          );
         } else {
           showUndoFeedback(
-            `已跳转到：${stack[targetIndex].label}`,
+            tr(`已跳转到：${stack[targetIndex].label}`, `Jumped to: ${stack[targetIndex].label}`),
             targetIndex > 0 ? 'undo' : 'redo',
           );
         }
@@ -2777,7 +2908,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         if (res.action) {
           setStepWiredInteraction(true);
           commitBundleChange(res.bundle, undefined, undefined, {
-            label: `绑定跳转至 /${targetId}`,
+            label: tr(`绑定跳转至 /${targetId}`, `Bind navigation to /${targetId}`),
           });
         }
       } catch (err) {
@@ -2797,10 +2928,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           : ensureMainScreenFlow(bundle, screenId, resolution);
         const updated = updateScreenFlowInitial(flow.bundle, flow.flowId, screenId, resolution);
         commitBundleChange(updated);
-        showUndoFeedback(`已将 /${screenId} 设为入口首屏`);
+        showUndoFeedback(
+          tr(`已将 /${screenId} 设为入口首屏`, `Set /${screenId} as initial entry screen`),
+        );
       } catch (error) {
         setKernelError(
-          `无法设置入口页面。${error instanceof Error ? error.message : String(error)}`,
+          tr(
+            `无法设置入口页面。${error instanceof Error ? error.message : String(error)}`,
+            `Unable to set entry screen. ${error instanceof Error ? error.message : String(error)}`,
+          ),
         );
       }
     },
@@ -2973,7 +3109,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         crashRecoveryBackupRef.current !== null,
       isReadOnlyWorkspace: () =>
         crashRecoveryBackupRef.current
-          ? RECOVERY_EDIT_BLOCK
+          ? getRecoveryEditBlock()
           : importedRuntimeSourceDirRef.current
             ? `Workspace is currently opened read-only from Runtime directory '${importedRuntimeSourceDirRef.current}'. Save As a Full Studio local project directory before applying edits.`
             : null,
@@ -3128,16 +3264,24 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       ),
     );
     if (dupRes?.newPath) {
-      const id = primarySelectedPath.split('/').filter(Boolean).pop() ?? '控件';
+      const id = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       setSelectedPaths([dupRes.newPath]);
-      commitBundleChange(dupRes.bundle, undefined, undefined, { label: `复制 ${id}` });
+      commitBundleChange(dupRes.bundle, undefined, undefined, {
+        label: tr(`复制 ${id}`, `Duplicate ${id}`),
+      });
       if (dupRes.skippedFlowRoutes.length > 0) {
         const firstRoute = dupRes.skippedFlowRoutes[0];
         showUndoFeedback(
-          `已复制 ${id}（仅复制外观与独立动作标识，未复制跳转至 /${firstRoute.targetScreenId}）`,
+          tr(
+            `已复制 ${id}（仅复制外观与独立动作标识，未复制跳转至 /${firstRoute.targetScreenId}）`,
+            `Duplicated ${id} (appearance & unique action copied; navigation to /${firstRoute.targetScreenId} was not copied)`,
+          ),
           'undo',
           {
-            label: `同时复制跳转 → /${firstRoute.targetScreenId}`,
+            label: tr(
+              `同时复制跳转 → /${firstRoute.targetScreenId}`,
+              `Also copy navigation → /${firstRoute.targetScreenId}`,
+            ),
             testId: 'btn-toast-copy-route',
             onClick: () => {
               try {
@@ -3163,9 +3307,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   },
                   undefined,
                   undefined,
-                  { label: `为副本复制跳转至 /${firstRoute.targetScreenId}` },
+                  {
+                    label: tr(
+                      `为副本复制跳转至 /${firstRoute.targetScreenId}`,
+                      `Copy navigation to /${firstRoute.targetScreenId} for duplicate`,
+                    ),
+                  },
                 );
-                showUndoFeedback(`已为副本同步添加跳转至 /${firstRoute.targetScreenId}`);
+                showUndoFeedback(
+                  tr(
+                    `已为副本同步添加跳转至 /${firstRoute.targetScreenId}`,
+                    `Added navigation to /${firstRoute.targetScreenId} for duplicate`,
+                  ),
+                );
               } catch (error) {
                 setKernelError(error instanceof Error ? error.message : String(error));
               }
@@ -3173,7 +3327,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           },
         );
       } else if (dupRes.dedupedActionsCount > 0) {
-        showUndoFeedback(`已复制 ${id}（已自动生成独立动作标识，未复制页面跳转）`);
+        showUndoFeedback(
+          tr(
+            `已复制 ${id}（已自动生成独立动作标识，未复制页面跳转）`,
+            `Duplicated ${id} (generated unique action ID; screen transitions were not copied)`,
+          ),
+        );
       }
     }
   }, [
@@ -3199,8 +3358,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const cleaned = cleanupOrphanedFlowTransitions(deleted.bundle, undefined, bundle);
     const label =
       deletable.length === 1
-        ? `删除 ${deletable[0].split('/').filter(Boolean).pop() ?? '控件'}`
-        : `删除 ${deletable.length} 个控件`;
+        ? tr(
+            `删除 ${deletable[0].split('/').filter(Boolean).pop() ?? '控件'}`,
+            `Delete ${deletable[0].split('/').filter(Boolean).pop() ?? 'Widget'}`,
+          )
+        : tr(`删除 ${deletable.length} 个控件`, `Delete ${deletable.length} widgets`);
     setSelectedPaths([fallbackParent]);
     commitBundleChange(
       cleaned.bundle,
@@ -3225,7 +3387,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       { label },
     );
     if (cleaned.removedCount > 0) {
-      showUndoFeedback(`已${label}（同时清理了 ${cleaned.removedCount} 条失效的页面跳转）`);
+      showUndoFeedback(
+        tr(
+          `已${label}（同时清理了 ${cleaned.removedCount} 条失效的页面跳转）`,
+          `${label} (also cleaned up ${cleaned.removedCount} orphaned screen transition(s))`,
+        ),
+      );
     }
   }, [
     bundle,
@@ -3270,15 +3437,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (result?.newPath) {
         const { bundle: nextBundle, newPath } = result;
         setStepPlacedWidget(true);
-        setStepPlacedReason(`放入 ${preset.label}`);
+        setStepPlacedReason(tr(`放入 ${preset.label}`, `Placed ${preset.label}`));
         setSelectedPaths([newPath]);
         layerSelectionAnchorRef.current = newPath;
         setActiveDrawPreset(null);
         commitBundleChange(nextBundle, undefined, undefined, {
-          label: `插入 ${preset.label}`,
+          label: tr(`插入 ${preset.label}`, `Insert ${preset.label}`),
         });
         const parentName = targetParentPath.split('/').filter(Boolean).pop() ?? targetParentPath;
-        showUndoFeedback(`已将「${preset.label}」放入容器「${parentName}」`);
+        showUndoFeedback(
+          tr(
+            `已将「${preset.label}」放入容器「${parentName}」`,
+            `Placed "${preset.label}" into "${parentName}"`,
+          ),
+        );
       }
     },
     [
@@ -3341,7 +3513,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         setSelectedPaths([newPath]);
         setActiveDrawPreset(null);
         commitBundleChange(nextBundle, undefined, undefined, {
-          label: `绘制 ${preset.label}`,
+          label: tr(`绘制 ${preset.label}`, `Draw ${preset.label}`),
         });
       }
     },
@@ -3366,9 +3538,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         sidecarMetaRef.current.canvasResolution,
       );
       setSelectedPaths([`/${screenId}`]);
-      commitBundleChange(nextBundle, screenId, undefined, { label: `新建页面 /${screenId}` });
+      commitBundleChange(nextBundle, screenId, undefined, {
+        label: tr(`新建页面 /${screenId}`, `Create screen /${screenId}`),
+      });
       if (skeleton === 'detail' || skeleton === 'cards') {
-        showUndoFeedback(`已按骨架新建页面 /${screenId}（已自动配好返回首页导航）`);
+        showUndoFeedback(
+          tr(
+            `已按骨架新建页面 /${screenId}（已自动配好返回首页导航）`,
+            `Created screen /${screenId} from template (back-to-home navigation wired)`,
+          ),
+        );
       }
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -3394,13 +3573,23 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             ...prevMeta,
             nodes: {
               ...prevMeta.nodes,
-              [`/${newId}`]: { displayName: `${oldDisplay} 副本` },
+              [`/${newId}`]: { displayName: tr(`${oldDisplay} 副本`, `${oldDisplay} Copy`) },
             },
           };
         },
-        { label: `复制页面 /${sourceScreenId} → /${newId}` },
+        {
+          label: tr(
+            `复制页面 /${sourceScreenId} → /${newId}`,
+            `Duplicate screen /${sourceScreenId} → /${newId}`,
+          ),
+        },
       );
-      showUndoFeedback(`已复制页面 /${sourceScreenId} 为 /${newId}（动作 ID 已自动去重）`);
+      showUndoFeedback(
+        tr(
+          `已复制页面 /${sourceScreenId} 为 /${newId}（动作 ID 已自动去重）`,
+          `Duplicated screen /${sourceScreenId} to /${newId} (action IDs deduplicated)`,
+        ),
+      );
     },
     [bundle, commitBundleChange, showUndoFeedback],
   );
@@ -3414,7 +3603,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         sidecarMetaRef.current.canvasResolution,
       );
       if (res.error || !res.newScreenId) {
-        return { error: res.error ?? '重命名页面失败' };
+        return { error: res.error ?? tr('重命名页面失败', 'Failed to rename screen') };
       }
       const nextId = res.newScreenId;
       if (nextId === oldId) return {};
@@ -3450,9 +3639,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           }
           return { ...prevMeta, nodes: nextNodes, bindingFormats: nextFormats };
         },
-        { label: `重命名页面 /${oldId} → /${nextId}` },
+        { label: tr(`重命名页面 /${oldId} → /${nextId}`, `Rename screen /${oldId} → /${nextId}`) },
       );
-      showUndoFeedback(`已将页面 /${oldId} 重命名为 /${nextId}`);
+      showUndoFeedback(
+        tr(`已将页面 /${oldId} 重命名为 /${nextId}`, `Renamed screen /${oldId} to /${nextId}`),
+      );
       return {};
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -3462,7 +3653,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     (screenId: string) => {
       const res = deleteScreenFromBundle(bundle, screenId, sidecarMetaRef.current.canvasResolution);
       if (res.error || !res.nextActiveScreenId) {
-        setKernelError(res.error ?? '无法删除页面');
+        setKernelError(res.error ?? tr('无法删除页面', 'Unable to delete screen'));
         return;
       }
       const removedPrefix = `/${screenId}`;
@@ -3492,12 +3683,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           }
           return { ...prevMeta, nodes: nextNodes, bindingFormats: nextFormats };
         },
-        { label: `删除页面 /${screenId}` },
+        { label: tr(`删除页面 /${screenId}`, `Delete screen /${screenId}`) },
       );
       showUndoFeedback(
         res.removedTransitionsCount > 0
-          ? `已删除页面 /${screenId}（已同步清理 ${res.removedTransitionsCount} 条页面流转规则）`
-          : `已删除页面 /${screenId}`,
+          ? tr(
+              `已删除页面 /${screenId}（已同步清理 ${res.removedTransitionsCount} 条页面流转规则）`,
+              `Deleted screen /${screenId} (cleaned up ${res.removedTransitionsCount} screen flow rule(s))`,
+            )
+          : tr(`已删除页面 /${screenId}`, `Deleted screen /${screenId}`),
       );
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -3512,9 +3706,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
       if (res.error) return { error: res.error };
       commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-        label: `删除组件模板 ${templateId}`,
+        label: tr(`删除组件模板 ${templateId}`, `Delete component template ${templateId}`),
       });
-      showUndoFeedback(`已删除复用组件模板 ${templateId}`);
+      showUndoFeedback(
+        tr(`已删除复用组件模板 ${templateId}`, `Deleted reusable component template ${templateId}`),
+      );
       return {};
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -3525,9 +3721,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const res = deleteImageAssetFromBundle(bundle, imageId);
       if (res.error) return { error: res.error };
       commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-        label: `删除图片 ${imageId}`,
+        label: tr(`删除图片 ${imageId}`, `Delete image ${imageId}`),
       });
-      showUndoFeedback(`已删除图片资源 ${imageId}`);
+      showUndoFeedback(tr(`已删除图片资源 ${imageId}`, `Deleted image asset ${imageId}`));
       return {};
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -3559,7 +3755,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         (d) => d.severity === 'error',
       );
       if (afterErrors.length > beforeErrorCount) {
-        setKernelError(`抽离组件已自动回滚：${afterErrors[0]?.message ?? '检测到新结构错误'}`);
+        setKernelError(
+          tr(
+            `抽离组件已自动回滚：${afterErrors[0]?.message ?? '检测到新结构错误'}`,
+            `Component extraction rolled back: ${afterErrors[0]?.message ?? 'new structural error detected'}`,
+          ),
+        );
         return;
       }
       const bridge = bridgeRef.current;
@@ -3578,17 +3779,28 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           } catch {
             // Keep error banner visible if restore also fails
           }
-          setKernelError(`抽离组件已自动回滚（WASM 校验未通过）：${reason}`);
+          setKernelError(
+            tr(
+              `抽离组件已自动回滚（WASM 校验未通过）：${reason}`,
+              `Component extraction rolled back (WASM validation failed): ${reason}`,
+            ),
+          );
           return;
         }
       }
       commitBundleChange(nextBundle, curScreen, undefined, {
-        label: `抽离组件 ${templateId}`,
+        label: tr(`抽离组件 ${templateId}`, `Extract component ${templateId}`),
       });
       showUndoFeedback(
         liftedActionCount > 0
-          ? `已抽离为组件模板「${templateId}」（已将原有 ${liftedActionCount} 个动作保留在当前实例，避免动作重名）`
-          : `已抽离为可复用组件模板「${templateId}」`,
+          ? tr(
+              `已抽离为组件模板「${templateId}」（已将原有 ${liftedActionCount} 个动作保留在当前实例，避免动作重名）`,
+              `Extracted component "${templateId}" (kept ${liftedActionCount} action(s) on this instance to avoid ID collisions)`,
+            )
+          : tr(
+              `已抽离为可复用组件模板「${templateId}」`,
+              `Extracted reusable component template "${templateId}"`,
+            ),
       );
     },
     [commitBundleChange, replaySimVariablesOnScreen, showUndoFeedback],
@@ -3604,12 +3816,23 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         batchApplyStyleColorInBundle(screenBundle, validTargets, prop, colorValue.trim()),
       );
       if (!res?.updatedCount) return;
-      const propLabel = prop === 'bgColor' ? '背景色' : prop === 'textColor' ? '文字色' : '边框色';
+      const propLabel =
+        prop === 'bgColor'
+          ? tr('背景色', 'background color')
+          : prop === 'textColor'
+            ? tr('文字色', 'text color')
+            : tr('边框色', 'border color');
       commitBundleChange(res.bundle, undefined, undefined, {
-        label: `批量设置 ${res.updatedCount} 个控件${propLabel}`,
+        label: tr(
+          `批量设置 ${res.updatedCount} 个控件${propLabel}`,
+          `Batch set ${propLabel} on ${res.updatedCount} widget(s)`,
+        ),
       });
       showUndoFeedback(
-        `已将 ${res.updatedCount} 个控件的${propLabel}统一设为 ${colorValue.trim()}`,
+        tr(
+          `已将 ${res.updatedCount} 个控件的${propLabel}统一设为 ${colorValue.trim()}`,
+          `Set ${propLabel} to ${colorValue.trim()} on ${res.updatedCount} widget(s)`,
+        ),
       );
     },
     [bundle, commitBundleChange, editScreen, primarySelectedPath, selectedPaths, showUndoFeedback],
@@ -3617,35 +3840,50 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleRepairNodeFontToZh = useCallback(
     (nodePath: string) => {
-      const id = nodePath.split('/').filter(Boolean).pop() ?? '控件';
+      const id = nodePath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitScreenTransform(
         nodePath,
         (latest) => repairNodeFontToZhInBundle(latest, nodePath),
         undefined,
-        { label: `将 ${id} 字体切换为中英混排 (Noto)` },
+        {
+          label: tr(
+            `将 ${id} 字体切换为中英混排 (Noto)`,
+            `Switch ${id} font to CJK + Latin (Noto)`,
+          ),
+        },
       );
-      showUndoFeedback(`已将 ${id} 字体切换为中英混排 (\${font.zh_CN})`);
+      showUndoFeedback(
+        tr(
+          `已将 ${id} 字体切换为中英混排 (\${font.zh_CN})`,
+          `Switched ${id} font to Noto CJK (\${font.zh_CN})`,
+        ),
+      );
     },
     [commitScreenTransform, showUndoFeedback],
   );
 
   const handleRepairIncompatibleBindingField = useCallback(
     (nodePath: string, badFieldPath: string) => {
-      const id = nodePath.split('/').filter(Boolean).pop() ?? '控件';
+      const id = nodePath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitScreenTransform(
         nodePath,
         (latest) => repairIncompatibleBindingFieldInBundle(latest, nodePath, badFieldPath),
         undefined,
-        { label: `修正 ${id} 绑定字段` },
+        { label: tr(`修正 ${id} 绑定字段`, `Fix binding field on ${id}`) },
       );
-      showUndoFeedback(`已将 ${id} 的不兼容绑定字段 ${badFieldPath} 修正为合法字段`);
+      showUndoFeedback(
+        tr(
+          `已将 ${id} 的不兼容绑定字段 ${badFieldPath} 修正为合法字段`,
+          `Fixed incompatible binding field ${badFieldPath} on ${id}`,
+        ),
+      );
     },
     [commitScreenTransform, showUndoFeedback],
   );
 
   const handleRepairAotBindingTypeConflict = useCallback(
     (nodePath: string, fieldPath: string) => {
-      const id = nodePath.split('/').filter(Boolean).pop() ?? '控件';
+      const id = nodePath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       let repairedOk = false;
       commitScreenTransform(
         nodePath,
@@ -3673,12 +3911,22 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           return next;
         },
         undefined,
-        { label: `拆分 ${id} 的 AOT 文字绑定键` },
+        { label: tr(`拆分 ${id} 的 AOT 文字绑定键`, `Split AOT text binding key for ${id}`) },
       );
       if (repairedOk) {
-        showUndoFeedback(`已为 ${id} 拆分为独立文字键（满足 AOT E031 约束，本地预览继续自动联动）`);
+        showUndoFeedback(
+          tr(
+            `已为 ${id} 拆分为独立文字键（满足 AOT E031 约束，本地预览继续自动联动）`,
+            `Split ${id} into a dedicated text key (satisfies AOT E031 while keeping live preview sync)`,
+          ),
+        );
       } else {
-        setKernelError(`无法自动拆分 ${id} 的绑定键，请手动在绑定面板修改文字键名`);
+        setKernelError(
+          tr(
+            `无法自动拆分 ${id} 的绑定键，请手动在绑定面板修改文字键名`,
+            `Unable to auto-split binding key on ${id}; please rename the text key manually in the Binding panel`,
+          ),
+        );
       }
     },
     [commitScreenTransform, showUndoFeedback],
@@ -3686,7 +3934,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleBindLabelToStoreKey = useCallback(
     (labelPath: string, storeKey: string) => {
-      const id = labelPath.split('/').filter(Boolean).pop() ?? '文字';
+      const id = labelPath.split('/').filter(Boolean).pop() ?? tr('文字', 'Label');
       const srcPath = primarySelectedPath;
       // Use a dedicated unique string subject key so AOT codegen (E031) never sees mixed
       // int/string types on the same storeKey while local Studio auto-links them.
@@ -3776,14 +4024,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               },
             })
           : undefined,
-        { label: `将 ${id} 联动到 ${storeKey}` },
+        { label: tr(`将 ${id} 联动到 ${storeKey}`, `Link ${id} to ${storeKey}`) },
       );
       setStepWiredInteraction(true);
-      setStepWiredReason(`联动 ${storeKey}`);
+      setStepWiredReason(tr(`联动 ${storeKey}`, `Linked ${storeKey}`));
       showUndoFeedback(
         extractedFmt
-          ? `已将 ${id} 绑定为 ${textStoreKey} 并自动保留格式「${extractedFmt.prefix}{值}${extractedFmt.suffix}」（兼容 AOT 转 C，本地推送与拖动自动联动）`
-          : `已将 ${id} 绑定为 ${textStoreKey}，并已同步当前数值与实测拖动联动（兼容 AOT 转 C）`,
+          ? tr(
+              `已将 ${id} 绑定为 ${textStoreKey} 并自动保留格式「${extractedFmt.prefix}{值}${extractedFmt.suffix}」（兼容 AOT 转 C，本地推送与拖动自动联动）`,
+              `Bound ${id} to ${textStoreKey} keeping format "${extractedFmt.prefix}{value}${extractedFmt.suffix}" (AOT-safe with live sync)`,
+            )
+          : tr(
+              `已将 ${id} 绑定为 ${textStoreKey}，并已同步当前数值与实测拖动联动（兼容 AOT 转 C）`,
+              `Bound ${id} to ${textStoreKey} with synced value & live drag writeback (AOT-safe)`,
+            ),
       );
     },
     [commitScreenTransform, layerMap, primarySelectedPath, showUndoFeedback],
@@ -3791,7 +4045,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleEnableLiveWriteback = useCallback(
     (nodePath: string) => {
-      const nodeId = nodePath.split('/').filter(Boolean).pop() ?? '控件';
+      const nodeId = nodePath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitScreenTransform(
         nodePath,
         (latest) => {
@@ -3823,11 +4077,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           });
         },
         undefined,
-        { label: `为 ${nodeId} 启用实测拖动回写` },
+        { label: tr(`为 ${nodeId} 启用实测拖动回写`, `Enable live drag writeback for ${nodeId}`) },
       );
       setStepWiredInteraction(true);
-      setStepWiredReason(`启用 ${nodeId} 回写`);
-      showUndoFeedback(`已为 ${nodeId} 启用实测交互回写动作`);
+      setStepWiredReason(tr(`启用 ${nodeId} 回写`, `Writeback on ${nodeId}`));
+      showUndoFeedback(
+        tr(
+          `已为 ${nodeId} 启用实测交互回写动作`,
+          `Enabled live interactive writeback action on ${nodeId}`,
+        ),
+      );
     },
     [commitScreenTransform, showUndoFeedback],
   );
@@ -3895,10 +4154,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         setSelectedPaths([newPath]);
         layerSelectionAnchorRef.current = newPath;
         commitBundleChange(nextBundle, undefined, undefined, {
-          label: `插入组件 ${templateId}`,
+          label: tr(`插入组件 ${templateId}`, `Insert component ${templateId}`),
         });
         const parentName = targetParentPath.split('/').filter(Boolean).pop() ?? targetParentPath;
-        showUndoFeedback(`已在「${parentName}」中插入组件实例 ${templateId}`);
+        showUndoFeedback(
+          tr(
+            `已在「${parentName}」中插入组件实例 ${templateId}`,
+            `Inserted component instance ${templateId} into "${parentName}"`,
+          ),
+        );
       }
     },
     [
@@ -3948,13 +4212,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         undefined,
         undefined,
         {
-          label: `修改组件母版 ${templateId}`,
+          label: tr(`修改组件母版 ${templateId}`, `Edit component master ${templateId}`),
           coalesceKey: `tpl-master:${templateId}:${relPath}:${patchKeys}`,
         },
       );
       if (updatedInstances === undefined) return;
       showUndoFeedback(
-        `已更新组件母版「${templateId}」（全部 ${Math.max(1, updatedInstances)} 处实例同步生效）`,
+        tr(
+          `已更新组件母版「${templateId}」（全部 ${Math.max(1, updatedInstances)} 处实例同步生效）`,
+          `Updated component master "${templateId}" (${Math.max(1, updatedInstances)} instance(s) updated)`,
+        ),
       );
     },
     [commitBundleTransform, showUndoFeedback],
@@ -4048,11 +4315,21 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             bindingFormats: Object.keys(nextFormats).length > 0 ? nextFormats : undefined,
           };
         },
-        { label: `将数值拆分为 数值+${unitText} 行` },
+        {
+          label: tr(
+            `将数值拆分为 数值+${unitText} 行`,
+            `Split value into Value + ${unitText} row`,
+          ),
+        },
       );
       setSelectedPaths([res.groupPath]);
       layerSelectionAnchorRef.current = res.groupPath;
-      showUndoFeedback(`已拆分为横向行「动态数值 + ${unitText}」，真机零代码直接带单位显示`);
+      showUndoFeedback(
+        tr(
+          `已拆分为横向行「动态数值 + ${unitText}」，真机零代码直接带单位显示`,
+          `Split into horizontal row "Dynamic Value + ${unitText}" for zero-code unit display on hardware`,
+        ),
+      );
     },
     [commitBundleChange, editScreen, showUndoFeedback],
   );
@@ -4065,7 +4342,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       actionLabel?: string,
       coalesceKey?: string,
     ) => {
-      const id = instancePath.split('/').filter(Boolean).pop() ?? '组件实例';
+      const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
       commitScreenTransform(
         instancePath,
         (latest) =>
@@ -4077,7 +4354,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMetaRef.current.canvasResolution,
           ),
         undefined,
-        { label: actionLabel ?? `修改组件实例 ${id}`, coalesceKey },
+        { label: actionLabel ?? tr(`修改组件实例 ${id}`, `Edit component instance ${id}`), coalesceKey },
       );
     },
     [commitScreenTransform],
@@ -4085,12 +4362,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleResetTemplateOverride = useCallback(
     (instancePath: string, relPath?: string) => {
-      const id = instancePath.split('/').filter(Boolean).pop() ?? '组件实例';
+      const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
       commitScreenTransform(
         instancePath,
         (latest) => resetTemplateOverrideInBundle(latest, instancePath, relPath),
         undefined,
-        { label: `重置组件实例 ${id}` },
+        { label: tr(`重置组件实例 ${id}`, `Reset component instance ${id}`) },
       );
     },
     [commitScreenTransform],
@@ -4098,7 +4375,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleDetachTemplate = useCallback(
     (instancePath: string) => {
-      const id = instancePath.split('/').filter(Boolean).pop() ?? '组件实例';
+      const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
       commitScreenTransform(
         instancePath,
         (latest) =>
@@ -4108,7 +4385,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMetaRef.current.canvasResolution,
           ),
         undefined,
-        { label: `脱离组件模板 ${id}` },
+        { label: tr(`脱离组件模板 ${id}`, `Detach component template ${id}`) },
       );
     },
     [commitScreenTransform],
@@ -4129,9 +4406,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       }
       if (res.templateId && res.instanceCount > 0) {
         commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-          label: `同步样式到模板 ${res.templateId}`,
+          label: tr(`同步样式到模板 ${res.templateId}`, `Push style to template ${res.templateId}`),
         });
-        showUndoFeedback(`已同步到当前组件母版「${res.templateId}」`);
+        showUndoFeedback(
+          tr(
+            `已同步到当前组件母版「${res.templateId}」`,
+            `Synced overrides to component master "${res.templateId}"`,
+          ),
+        );
       }
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -4173,7 +4455,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         },
         undefined,
         undefined,
-        { label: `上传图片 ${uploadedId}` },
+        { label: tr(`上传图片 ${uploadedId}`, `Upload image ${uploadedId}`) },
       );
     },
     [commitBundleTransform, editScreen],
@@ -4203,14 +4485,17 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         },
         undefined,
         undefined,
-        { label: `替换图片资源 ${imageId}` },
+        { label: tr(`替换图片资源 ${imageId}`, `Replace image asset ${imageId}`) },
       );
       if (replaceError) {
         setKernelError(replaceError);
         return;
       }
       showUndoFeedback(
-        `已替换图片「${imageId}」(${width}×${height})，${updatedRefs} 处控件引用已同步更新`,
+        tr(
+          `已替换图片「${imageId}」(${width}×${height})，${updatedRefs} 处控件引用已同步更新`,
+          `Replaced image "${imageId}" (${width}×${height}); ${updatedRefs} widget reference(s) updated`,
+        ),
       );
     },
     [commitBundleTransform, showUndoFeedback],
@@ -4244,7 +4529,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const { bundle: nextBundle, pastedPaths } = result;
       setSelectedPaths(pastedPaths);
       commitBundleChange(nextBundle, undefined, undefined, {
-        label: `粘贴 ${pastedPaths.length} 个控件`,
+        label: tr(`粘贴 ${pastedPaths.length} 个控件`, `Paste ${pastedPaths.length} widget(s)`),
       });
     }
   }, [
@@ -4280,7 +4565,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             prevMeta,
           ),
         {
-          label: `编组为 ${groupPath.split('/').pop() ?? 'group'}`,
+          label: tr(
+            `编组为 ${groupPath.split('/').pop() ?? 'group'}`,
+            `Group as ${groupPath.split('/').pop() ?? 'group'}`,
+          ),
         },
       );
     }
@@ -4317,7 +4605,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             prevMeta,
           ),
         {
-          label: `解组 ${primarySelectedPath.split('/').pop() ?? '容器'}`,
+          label: tr(
+            `解组 ${primarySelectedPath.split('/').pop() ?? '容器'}`,
+            `Ungroup ${primarySelectedPath.split('/').pop() ?? 'container'}`,
+          ),
         },
       );
     }
@@ -4370,7 +4661,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             }
             return { ...prevMeta, nodes: nextNodes, bindingFormats: nextFormats };
           },
-          { label: `重命名 ${targetPath.split('/').pop() ?? ''} → ${nextId}` },
+          {
+            label: tr(
+              `重命名 ${targetPath.split('/').pop() ?? ''} → ${nextId}`,
+              `Rename ${targetPath.split('/').pop() ?? ''} → ${nextId}`,
+            ),
+          },
         );
       }
     },
@@ -4405,7 +4701,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   const handleToggleHidden = useCallback(
     (path: string) => {
-      const id = path.split('/').filter(Boolean).pop() ?? '控件';
+      const id = path.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitScreenTransform(
         path,
         (latest) =>
@@ -4417,7 +4713,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             },
           })),
         undefined,
-        { label: `切换 ${id} 显隐` },
+        { label: tr(`切换 ${id} 显隐`, `Toggle visibility of ${id}`) },
       );
     },
     [commitScreenTransform],
@@ -4444,7 +4740,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           undefined,
           (prevMeta) => remapSidecarPathMetadata(nextBundle, prevMeta, sourcePath, nextPath),
           {
-            label: `调整 ${sourcePath.split('/').pop() ?? '控件'} 层级`,
+            label: tr(
+              `调整 ${sourcePath.split('/').pop() ?? '控件'} 层级`,
+              `Move ${sourcePath.split('/').pop() ?? 'widget'} in tree`,
+            ),
           },
         );
       }
@@ -4455,12 +4754,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleReorderZIndex = useCallback(
     (direction: 'front' | 'back' | 'forward' | 'backward') => {
       if (!primarySelectedPath || primarySelectedPath === screenRootPath) return;
-      const id = primarySelectedPath.split('/').filter(Boolean).pop() ?? '控件';
+      const id = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitScreenTransform(
         primarySelectedPath,
         (latest) => reorderLayerZIndex(latest, primarySelectedPath, direction),
         undefined,
-        { label: `调整 ${id} 叠放顺序` },
+        { label: tr(`调整 ${id} 叠放顺序`, `Reorder z-index of ${id}`) },
       );
     },
     [commitScreenTransform, primarySelectedPath, screenRootPath],
@@ -4469,7 +4768,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleCommitInlineText = useCallback(() => {
     if (!inlineTextEdit) return;
     const { targetPath, text } = inlineTextEdit;
-    const id = targetPath.split('/').filter(Boolean).pop() ?? '文本';
+    const id = targetPath.split('/').filter(Boolean).pop() ?? tr('文本', 'Label');
     setInlineTextEdit(null);
     setStepEditedContent(true);
     commitScreenTransform(
@@ -4480,7 +4779,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           labelProps: { ...node.labelProps, text },
         })),
       undefined,
-      { label: `修改 ${id} 文字内容` },
+      { label: tr(`修改 ${id} 文字内容`, `Edit text of ${id}`) },
     );
   }, [commitScreenTransform, inlineTextEdit]);
 
@@ -4507,7 +4806,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMeta.canvasResolution.density,
           ),
         undefined,
-        { label: '对齐控件' },
+        { label: tr('对齐控件', 'Align widgets') },
       );
     },
     [
@@ -4536,9 +4835,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMeta.canvasResolution.density,
           ),
         undefined,
-        { label: '九宫格对齐控件' },
+        { label: tr('九宫格对齐控件', 'Grid-align widgets') },
       );
-      showUndoFeedback('已对齐控件位置');
+      showUndoFeedback(tr('已对齐控件位置', 'Aligned widget position'));
     },
     [
       commitScreenTransform,
@@ -4555,11 +4854,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     (preset: SemanticThemePreset) => {
       const res = applySemanticThemeToBundle(bundle, preset);
       commitBundleChange(res.bundle, undefined, undefined, {
-        label: `切换主题：${preset.name}`,
+        label: tr(`切换主题：${preset.name}`, `Apply theme: ${preset.name}`),
       });
       setShowThemeBar(false);
       showUndoFeedback(
-        `已应用「${preset.name}」语义主题（更新了 constants/default.json 与 ${res.updatedScreens} 个页面）`,
+        tr(
+          `已应用「${preset.name}」语义主题（更新了 constants/default.json 与 ${res.updatedScreens} 个页面）`,
+          `Applied "${preset.name}" semantic theme (updated constants/default.json and ${res.updatedScreens} screen(s))`,
+        ),
       );
     },
     [bundle, commitBundleChange, showUndoFeedback],
@@ -4569,9 +4871,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     (ov: OverflowFrameInfo, option: OverflowRepairOption) => {
       setRepairPreviewBox(null);
       commitScreenTransform(ov.path, option.apply, undefined, {
-        label: `修复 ${ov.id} 越界：${option.label}`,
+        label: tr(`修复 ${ov.id} 越界：${option.label}`, `Fix overflow on ${ov.id}: ${option.label}`),
       });
-      showUndoFeedback(`已修复 ${ov.id} 越界：${option.label}`);
+      showUndoFeedback(
+        tr(`已修复 ${ov.id} 越界：${option.label}`, `Fixed overflow on ${ov.id}: ${option.label}`),
+      );
     },
     [commitScreenTransform, showUndoFeedback],
   );
@@ -4864,7 +5168,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               (latest) =>
                 applyFreeMoveToBundle(latest, moves, sidecarMeta.canvasResolution.density),
               undefined,
-              { label: '微调控件位置', coalesceKey: `nudge:${selectedPaths.join(',')}` },
+              {
+                label: tr('微调控件位置', 'Nudge widgets'),
+                coalesceKey: `nudge:${selectedPaths.join(',')}`,
+              },
             );
           }
         }
@@ -5583,8 +5890,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (sess.kind === 'move') {
         if (sess.parentLayoutType === 'none' && sess.previewBundle) {
           if (sess.lastDeltaX !== 0 || sess.lastDeltaY !== 0) {
-            const id = sess.primaryPath.split('/').filter(Boolean).pop() ?? '控件';
-            commitBundleChange(sess.previewBundle, undefined, undefined, { label: `移动 ${id}` });
+            const id = sess.primaryPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
+            commitBundleChange(sess.previewBundle, undefined, undefined, {
+              label: tr(`移动 ${id}`, `Move ${id}`),
+            });
           } else {
             setTransientBoxes(new Map());
           }
@@ -5598,7 +5907,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             parentPath,
             (latest) => reorderChildInBundle(latest, parentPath, draggedId, insertIndex),
             undefined,
-            { label: `调整 ${draggedId} 顺序` },
+            { label: tr(`调整 ${draggedId} 顺序`, `Reorder ${draggedId}`) },
           );
         } else {
           setTransientBoxes(new Map());
@@ -5607,9 +5916,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       }
 
       if (sess.kind === 'resize' && sess.previewBundle) {
-        const id = sess.targetPath.split('/').filter(Boolean).pop() ?? '控件';
+        const id = sess.targetPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
         commitBundleChange(sess.previewBundle, undefined, undefined, {
-          label: `调整 ${id} 尺寸`,
+          label: tr(`调整 ${id} 尺寸`, `Resize ${id}`),
         });
       } else {
         setTransientBoxes(new Map());
@@ -6032,7 +6341,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const targetMode = modeRef.current;
     const failedKeys = new Set<string>();
     const failures: string[] = [];
-    const resetMessage = '已清除全部模拟变量，相关绑定已恢复 JSON 默认值';
+    const resetMessage = tr(
+      '已清除全部模拟变量，相关绑定已恢复 JSON 默认值',
+      'Cleared all simulated variables; bindings restored to JSON defaults',
+    );
     setUndoToast((toast) => (toast?.message === resetMessage ? null : toast));
     const isCurrent = () =>
       simGenerationRef.current === generation &&
@@ -6140,7 +6452,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
       appliedSimVariablesRef.current = remainingApplied;
       setAppliedSimVariables(remainingApplied);
-      setSimError(failures.length ? `部分模拟值重置失败\n${failures.join('\n')}` : '');
+      setSimError(
+        failures.length
+          ? tr(
+              `部分模拟值重置失败\n${failures.join('\n')}`,
+              `Failed to reset some simulated values\n${failures.join('\n')}`,
+            )
+          : '',
+      );
       if (!failures.length && Object.keys(remainingApplied).length === 0) {
         showUndoFeedback(resetMessage);
       }
@@ -6159,7 +6478,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const nextFrames = await bridge.queryFrames();
       setFrames(nextFrames);
       setMetrics({ ...bridge.metrics });
-      showUndoFeedback('已重新向全工程画布同步所有模拟变量');
+      showUndoFeedback(
+        tr(
+          '已重新向全工程画布同步所有模拟变量',
+          'Re-synced all simulated variables across the canvas',
+        ),
+      );
     } catch (err) {
       setKernelError(err instanceof Error ? err.message : String(err));
     }
@@ -6173,11 +6497,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (trimmedNew && trimmedNew !== trimmedOld) {
         const used = collectUsedActionsInBundle(bundleRef.current);
         if (used.has(trimmedNew)) {
-          setKernelError(`动作标识 "${trimmedNew}" 已被其他控件使用，请换一个唯一名称`);
+          setKernelError(
+            tr(
+              `动作标识 "${trimmedNew}" 已被其他控件使用，请换一个唯一名称`,
+              `Action ID "${trimmedNew}" is already used by another widget; please choose a unique name`,
+            ),
+          );
           return;
         }
       }
-      const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? '控件';
+      const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitBundleTransform(
         (latest) => {
           const edited = editScreen(latest, primarySelectedPath, (screenBundle) => ({
@@ -6208,7 +6537,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         undefined,
         undefined,
         {
-          label: `修改 ${nodeId} 动作标识`,
+          label: tr(`修改 ${nodeId} 动作标识`, `Rename action ID on ${nodeId}`),
           coalesceKey: `rename-action:${primarySelectedPath}:${eventIdx}`,
         },
       );
@@ -6219,7 +6548,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleRemoveEvent = useCallback(
     (eventIdx: number, removedAction?: string) => {
       if (!primarySelectedPath) return;
-      const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? '控件';
+      const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       const edited = editScreen(bundle, primarySelectedPath, (screenBundle) => ({
         bundle: updateNodeInBundle(screenBundle, primarySelectedPath, (node) => ({
           ...node,
@@ -6229,11 +6558,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (!edited) return;
       const cleaned = cleanupOrphanedFlowTransitions(edited.bundle, undefined, bundle);
       commitBundleChange(cleaned.bundle, undefined, undefined, {
-        label: `移除 ${nodeId} 事件`,
+        label: tr(`移除 ${nodeId} 事件`, `Remove event on ${nodeId}`),
       });
       if (cleaned.removedCount > 0) {
         showUndoFeedback(
-          `已移除事件${removedAction ? ` (${removedAction})` : ''}，并同步清理 ${cleaned.removedCount} 条关联页面跳转`,
+          tr(
+            `已移除事件${removedAction ? ` (${removedAction})` : ''}，并同步清理 ${cleaned.removedCount} 条关联页面跳转`,
+            `Removed event${removedAction ? ` (${removedAction})` : ''} and cleaned up ${cleaned.removedCount} linked screen transition(s)`,
+          ),
         );
       }
     },
@@ -6244,9 +6576,17 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const cleaned = cleanupOrphanedFlowTransitions(bundle);
     if (cleaned.removedCount > 0) {
       commitBundleChange(cleaned.bundle, undefined, undefined, {
-        label: `清理 ${cleaned.removedCount} 条孤立页面流转`,
+        label: tr(
+          `清理 ${cleaned.removedCount} 条孤立页面流转`,
+          `Clean up ${cleaned.removedCount} orphaned screen transition(s)`,
+        ),
       });
-      showUndoFeedback(`已清理 ${cleaned.removedCount} 条无触发控件的孤立页面跳转规则`);
+      showUndoFeedback(
+        tr(
+          `已清理 ${cleaned.removedCount} 条无触发控件的孤立页面跳转规则`,
+          `Cleaned up ${cleaned.removedCount} orphaned screen transition(s) with no trigger widget`,
+        ),
+      );
     }
   }, [bundle, commitBundleChange, showUndoFeedback]);
 
@@ -6263,16 +6603,18 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     markContentEdited = true,
   ) => {
     if (!primarySelectedPath) return;
-    const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? '控件';
+    const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
     if (markContentEdited) {
       setStepEditedContent(true);
-      setStepEditedReason(actionLabel ? actionLabel.slice(0, 14) : `修改 ${nodeId}`);
+      setStepEditedReason(
+        actionLabel ? actionLabel.slice(0, 14) : tr(`修改 ${nodeId}`, `Edit ${nodeId}`),
+      );
     }
     commitScreenTransform(
       primarySelectedPath,
       (latest) => updateNodeInBundle(latest, primarySelectedPath, mutator),
       undefined,
-      { label: actionLabel ?? `编辑 ${nodeId}`, coalesceKey },
+      { label: actionLabel ?? tr(`编辑 ${nodeId}`, `Edit ${nodeId}`), coalesceKey },
     );
   };
 
@@ -6570,15 +6912,33 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
       if (!res) return;
       if (res.animatedCount === 0) {
-        showUndoFeedback('当前页面没有可添加入场动画的独立子控件');
+        showUndoFeedback(
+          tr(
+            '当前页面没有可添加入场动画的独立子控件',
+            'No standalone child widgets on this screen can receive entrance animations',
+          ),
+        );
         return;
       }
-      const styleName = style === 'fade' ? '顺次淡入' : style === 'pop' ? '顺次弹出' : '顺次上滑';
+      const styleName =
+        style === 'fade'
+          ? tr('顺次淡入', 'Stagger Fade')
+          : style === 'pop'
+            ? tr('顺次弹出', 'Stagger Pop')
+            : tr('顺次上滑', 'Stagger Slide');
       setStepWiredInteraction(true);
       commitBundleChange(res.bundle, sid, undefined, {
-        label: `整页${styleName} (${res.animatedCount} 个控件)`,
+        label: tr(
+          `整页${styleName} (${res.animatedCount} 个控件)`,
+          `Whole-screen ${styleName} (${res.animatedCount} widget(s))`,
+        ),
       });
-      showUndoFeedback(`已为 ${res.animatedCount} 个控件编排「${styleName}」入场动画`);
+      showUndoFeedback(
+        tr(
+          `已为 ${res.animatedCount} 个控件编排「${styleName}」入场动画`,
+          `Scheduled "${styleName}" entrance animation for ${res.animatedCount} widget(s)`,
+        ),
+      );
       // Play entrance right after the queued WASM load/mount finishes (no racy fixed timeout)
       const bridge = bridgeRef.current;
       if (bridge) {
@@ -6635,8 +6995,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const firstId =
       chooseStudioScreenId(imported, resolution, options.preferredScreenId ?? '') ??
       listScreensInBundle(imported)[0]?.screen.id;
-    if (!firstId) throw new Error('工程中没有可加载的页面。');
-    const resolvedProjectName = options.nextProjectName ?? importedMeta?.projectName ?? '导入工程';
+    if (!firstId)
+      throw new Error(tr('工程中没有可加载的页面。', 'No loadable screens found in project.'));
+    const resolvedProjectName =
+      options.nextProjectName ?? importedMeta?.projectName ?? tr('导入工程', 'Imported Project');
     const resolvedMeta: StudioSidecarMeta = importedMeta
       ? { ...importedMeta, projectName: resolvedProjectName }
       : {
@@ -6673,7 +7035,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 sidecarMetaRef.current,
               )
             ) {
-              throw new Error(`切换工程前备份失败：${backup.error || '无法写入浏览器存储。'}`);
+              throw new Error(
+                tr(
+                  `切换工程前备份失败：${backup.error || '无法写入浏览器存储。'}`,
+                  `Backup failed before switching project: ${backup.error || 'unable to write to browser storage.'}`,
+                ),
+              );
             }
           }
         }
@@ -6752,7 +7119,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       setImportError(picked.error);
       setExportNotice({
         kind: 'info',
-        message: `系统目录选择器暂不可用，可直接在路径框输入目录：${picked.error}`,
+        message: tr(
+          `系统目录选择器暂不可用，可直接在路径框输入目录：${picked.error}`,
+          `Native directory picker is unavailable; enter the path directly: ${picked.error}`,
+        ),
       });
       return null;
     }
@@ -6771,7 +7141,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   function updateRecoveryBackup(backup: HydratedWorkspace | null) {
     if (crashRecoveryBackupRef.current && !backup) {
-      setKernelError((message) => (message === RECOVERY_EDIT_BLOCK ? '' : message));
+      setKernelError((message) => (isRecoveryEditBlockMessage(message) ? '' : message));
     }
     crashRecoveryBackupRef.current = backup;
     setCrashRecoveryBackup(backup);
@@ -6817,7 +7187,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const notice = error instanceof Error ? error.message : String(error);
     diskConflictRef.current = backup.ok
       ? notice
-      : notice + ' 浏览器备份保存失败，请在关闭页面前另存。';
+      : notice +
+        tr(
+          ' 浏览器备份保存失败，请在关闭页面前另存。',
+          ' Failed to save browser backup; please save elsewhere before closing.',
+        );
     setDiskConflictNotice(diskConflictRef.current);
   }
 
@@ -6934,7 +7308,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     } catch (err) {
       if (committedGeneration !== workspaceGenRef.current) return;
       setDiskConflictNotice(
-        `已将 Runtime 加载到只读画布。磁盘目录登记转换失败：${err instanceof Error ? err.message : String(err)}`,
+        tr(
+          `已将 Runtime 加载到只读画布。磁盘目录登记转换失败：${err instanceof Error ? err.message : String(err)}`,
+          `Loaded Runtime into read-only canvas. Failed to register directory protection: ${err instanceof Error ? err.message : String(err)}`,
+        ),
       );
     }
   }
@@ -6956,7 +7333,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       setImportError('');
       const chosenPath =
         explicitDirPath?.trim() ||
-        (await handlePickLocalDirectory('打开已有工程或 Figma / AI Brookesia JSON 目录', {
+        (await handlePickLocalDirectory(
+          tr(
+            '打开已有工程或 Figma / AI Brookesia JSON 目录',
+            'Open existing project or Figma / AI Brookesia JSON directory',
+          ),
+          {
           defaultPath: openDirPathInput || localFsStatus.defaultRootDir,
         }));
       if (!chosenPath || !canCommit()) return;
@@ -6984,7 +7366,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         ) {
           const backup = saveBoundBrowserBackup(bound.dirPath);
           throw new Error(
-            `重新打开前自动保存失败：${saved.error}${backup.ok ? '' : ' 浏览器备份保存失败，请在关闭页面前另存。'}`,
+            tr(
+              `重新打开前自动保存失败：${saved.error}${backup.ok ? '' : ' 浏览器备份保存失败，请在关闭页面前另存。'}`,
+              `Auto-save failed before reopening: ${saved.error}${backup.ok ? '' : ' Failed to save browser backup; please save elsewhere before closing.'}`,
+            ),
           );
         }
       };
@@ -7031,7 +7416,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const chosenPath =
         explicitDirPath?.trim() ||
         (await handlePickLocalDirectory(
-          isFull ? '选择完整工程保存目录' : '选择独立的 Runtime 导出目录',
+          isFull
+            ? tr('选择完整工程保存目录', 'Choose Full Project Save Directory')
+            : tr('选择独立的 Runtime 导出目录', 'Choose Separate Runtime Export Directory'),
           {
             defaultPath:
               (isFull ? saveFullDirInput : runtimeExportDirInput) || localFsStatus.defaultRootDir,
@@ -7040,7 +7427,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (!chosenPath || !isCurrent()) return;
       const pending = diskSaveChainRef.current.then(async () => {
         if (!isCurrent()) return;
-        if (crashRecoveryBackupRef.current) throw new Error(RECOVERY_EDIT_BLOCK);
+        if (crashRecoveryBackupRef.current) throw new Error(getRecoveryEditBlock());
         const bound = boundWorkspaceRef.current;
         const recoverySource = recoveredFromDirRef.current;
         const protectRuntime = (source: string) => matches(chosenPath, source);
@@ -7050,26 +7437,56 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             protectRuntime(importedRuntimeSourceDirRef.current)) ||
             [...protectedRuntimeSourcesRef.current].some(protectRuntime))
         ) {
-          throw new Error('请选择独立的 Runtime 导出目录。当前目录曾作为只读源打开。');
+          throw new Error(
+            tr(
+              '请选择独立的 Runtime 导出目录。当前目录曾作为只读源打开。',
+              'Choose a separate Runtime export directory. This folder was opened as a read-only source.',
+            ),
+          );
         }
         let expectedRevision: string | undefined;
         const { existing, dirPath: resolvedPath } = await inspectLocalProjectForSave(chosenPath);
         if (!isCurrent()) return;
         if (isFull && existing?.detectedLayout === 'runtime-only') {
-          throw new Error('请选择独立的完整工程目录，Runtime 源目录受到保护。');
+          throw new Error(
+            tr(
+              '请选择独立的完整工程目录，Runtime 源目录受到保护。',
+              'Choose a separate full project directory; the Runtime source directory is protected.',
+            ),
+          );
         }
         if (!isFull && existing?.detectedLayout === 'full-studio') {
-          throw new Error('请选择独立的 Runtime 导出目录，完整工程目录受到保护。');
+          throw new Error(
+            tr(
+              '请选择独立的 Runtime 导出目录，完整工程目录受到保护。',
+              'Choose a separate Runtime export directory; the full project directory is protected.',
+            ),
+          );
         }
         const sameBound = Boolean(isFull && bound && matches(resolvedPath, bound.dirPath));
         if (recoverySource && matches(existing?.dirPath ?? resolvedPath, recoverySource)) {
-          throw new Error('请选择新目录保存恢复的备份。');
+          throw new Error(
+            tr(
+              '请选择新目录保存恢复的备份。',
+              'Choose a new directory to save the recovered backup.',
+            ),
+          );
         }
         if (sameBound) {
           expectedRevision = diskRevisionRef.current;
         } else if (existing) {
-          const label = isFull ? '完整工程' : 'Runtime 导出';
-          if (!window.confirm('确认覆盖已有' + label + ' "' + existing.dirPath + '" 吗？')) return;
+          const label = isFull
+            ? tr('完整工程', 'full project')
+            : tr('Runtime 导出', 'Runtime export');
+          if (
+            !window.confirm(
+              tr(
+                `确认覆盖已有${label} "${existing.dirPath}" 吗？`,
+                `Overwrite existing ${label} at "${existing.dirPath}"?`,
+              ),
+            )
+          )
+            return;
           expectedRevision = existing.revision;
         }
 
@@ -7120,11 +7537,17 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         }
         if (isCurrent() || (isFull && boundWorkspaceRef.current?.dirPath === saved.dirPath)) {
           const auxiliaryNote = saved.auxiliaryFiles.length
-            ? ` 另写入 ${saved.auxiliaryFiles.length} 个目录管理文件（${saved.auxiliaryFiles.join('、')}）。`
+            ? tr(
+                ` 另写入 ${saved.auxiliaryFiles.length} 个目录管理文件（${saved.auxiliaryFiles.join('、')}）。`,
+                ` Also wrote ${saved.auxiliaryFiles.length} directory manifest file(s) (${saved.auxiliaryFiles.join(', ')}).`,
+              )
             : '';
           setExportNotice({
             kind: 'success',
-            message: `已写入 "${saved.dirPath}"（本次 ${saved.fileCount} 个${isFull ? '工程' : '资源'}文件）。${auxiliaryNote}`,
+            message: tr(
+              `已写入 "${saved.dirPath}"（本次 ${saved.fileCount} 个${isFull ? '工程' : '资源'}文件）。${auxiliaryNote}`,
+              `Wrote to "${saved.dirPath}" (${saved.fileCount} ${isFull ? 'project' : 'asset'} file(s)).${auxiliaryNote}`,
+            ),
           });
         }
       });
@@ -7134,7 +7557,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (isCurrent()) {
         setExportNotice({
           kind: 'error',
-          message: '目录写入失败：' + (err instanceof Error ? err.message : String(err)),
+          message:
+            tr('目录写入失败：', 'Failed to write directory: ') +
+            (err instanceof Error ? err.message : String(err)),
         });
       }
     }
@@ -7170,7 +7595,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             setExportNotice(
               detached.ok
                 ? null
-                : { kind: 'error', message: '浏览器无法保存独立副本，请另存到本地目录。' },
+                : {
+                    kind: 'error',
+                    message: tr(
+                      '浏览器无法保存独立副本，请另存到本地目录。',
+                      'Browser could not save a standalone copy; please save to a local directory.',
+                    ),
+                  },
             );
             setExportModalOpen(true);
           }
@@ -7179,7 +7610,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     } catch (err) {
       if (canCommit())
         setDiskConflictNotice(
-          '恢复备份失败：' + (err instanceof Error ? err.message : String(err)),
+          tr('恢复备份失败：', 'Failed to restore backup: ') +
+            (err instanceof Error ? err.message : String(err)),
         );
     }
   }
@@ -7213,7 +7645,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       }
     } catch (error) {
       setDiskConflictNotice(
-        '无法丢弃浏览器备份：' + (error instanceof Error ? error.message : String(error)),
+        tr('无法丢弃浏览器备份：', 'Unable to discard browser backup: ') +
+          (error instanceof Error ? error.message : String(error)),
       );
     }
   }
@@ -7252,7 +7685,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     });
     if (!committed && createdDisk && reqSeq !== switchRequestSeq.current) {
       setCreatedProjectNotice(
-        `工程已创建在「${createdDisk.dirPath}」。随后发起的请求优先使用画布。`,
+        tr(
+          `工程已创建在「${createdDisk.dirPath}」。随后发起的请求优先使用画布。`,
+          `Project created at "${createdDisk.dirPath}". A newer request took over the canvas.`,
+        ),
       );
     }
     return committed && reqSeq === switchRequestSeq.current;
@@ -7264,7 +7700,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     options?: { guided?: boolean },
   ) => {
     if (localFsProbeState === 'probing') {
-      showUndoFeedback('正在连接本地文件服务，请稍候片刻再新建工程');
+      showUndoFeedback(
+        tr(
+          '正在连接本地文件服务，请稍候片刻再新建工程',
+          'Connecting to local file service; please wait a moment before creating a project',
+        ),
+      );
       return;
     }
     if (localFsStatus.available && !saveLocation) {
@@ -7287,7 +7728,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       )
         return;
     } catch (err) {
-      showUndoFeedback(`无法加载新工程：${err instanceof Error ? err.message : String(err)}`);
+      showUndoFeedback(
+        tr(
+          `无法加载新工程：${err instanceof Error ? err.message : String(err)}`,
+          `Unable to load new project: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
       return;
     }
     dismissStartChooser();
@@ -7299,13 +7745,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       layerSelectionAnchorRef.current = '/home/welcome_card';
       setLeftTab('widgets');
       setShowQuickstart(true);
-      showUndoFeedback('已选中「欢迎卡片」，点左侧任意「+ 插入」即可把第一个控件放入卡片中');
+      showUndoFeedback(
+        tr(
+          '已选中「欢迎卡片」，点左侧任意「+ 插入」即可把第一个控件放入卡片中',
+          'Selected "welcome_card". Click any "+ Insert" on the left to add your first widget',
+        ),
+      );
     }
   };
 
   const handleStartGuidedFirstUi = async () => {
     if (localFsProbeState === 'probing') {
-      showUndoFeedback('正在连接本地文件服务，请稍候片刻');
+      showUndoFeedback(
+        tr('正在连接本地文件服务，请稍候片刻', 'Connecting to local file service, please wait'),
+      );
       return;
     }
     if (localFsStatus.available) {
@@ -7334,7 +7787,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       setStarterModalOpen(true);
       return;
     }
-    const nextName = saveLocation?.projectName?.trim() || `空白界面 (${width}×${height})`;
+    const nextName =
+      saveLocation?.projectName?.trim() ||
+      tr(`空白界面 (${width}×${height})`, `Blank UI (${width}×${height})`);
     const nextBundle: JsonUiPackageBundle = {
       files: {
         'root.json': {
@@ -7391,7 +7846,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       )
         return;
     } catch (err) {
-      showUndoFeedback(`无法加载空白工程：${err instanceof Error ? err.message : String(err)}`);
+      showUndoFeedback(
+        tr(
+          `无法加载空白工程：${err instanceof Error ? err.message : String(err)}`,
+          `Unable to load blank project: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
       return;
     }
     setMode('design');
@@ -7418,12 +7878,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         return;
     } catch (err) {
       if (reqSeq === switchRequestSeq.current)
-        showUndoFeedback(`恢复备份失败：${err instanceof Error ? err.message : String(err)}`);
+        showUndoFeedback(
+          tr(
+            `恢复备份失败：${err instanceof Error ? err.message : String(err)}`,
+            `Failed to restore backup: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
       return;
     }
     if (prevLinked && reqSeq === switchRequestSeq.current) {
       showUndoFeedback(
-        `已恢复浏览器备份「${backup.projectName}」到画布；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+        tr(
+          `已恢复浏览器备份「${backup.projectName}」到画布；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+          `Restored browser backup "${backup.projectName}" to canvas; unbound "${prevLinked.dirName}" to protect the original directory`,
+        ),
       );
     }
   };
@@ -7447,8 +7915,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       kind: 'success',
       message:
         layout === 'runtime-only'
-          ? `已导出 Runtime ZIP（共 ${fileCount} 个文件，不含编辑元数据）。`
-          : `已导出完整工程 ZIP（runtime/ + studio.meta.json，共 ${fileCount} 个文件）。`,
+          ? tr(
+              `已导出 Runtime ZIP（共 ${fileCount} 个文件，不含编辑元数据）。`,
+              `Exported Runtime ZIP (${fileCount} file(s), without editor metadata).`,
+            )
+          : tr(
+              `已导出完整工程 ZIP（runtime/ + studio.meta.json，共 ${fileCount} 个文件）。`,
+              `Exported Full Project ZIP (runtime/ + studio.meta.json, ${fileCount} file(s)).`,
+            ),
     });
   };
 
@@ -7971,7 +8445,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     if (!picker) {
       setExportNotice({
         kind: 'info',
-        message: '当前浏览器不支持直接写入本地目录，请使用上方的标准 ZIP 导出。',
+        message: tr(
+          '当前浏览器不支持直接写入本地目录，请使用上方的标准 ZIP 导出。',
+          'This browser does not support writing local directories directly; please use the ZIP export above.',
+        ),
       });
       return;
     }
@@ -7981,7 +8458,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         keys(): AsyncIterableIterator<string>;
       };
       if (!(await directory.keys().next()).done) {
-        throw new Error('请选择空目录来保存完整工程。');
+        throw new Error(
+          tr(
+            '请选择空目录来保存完整工程。',
+            'Please choose an empty directory to save the full project.',
+          ),
+        );
       }
       if (exportGen !== workspaceGenRef.current) return;
       const metaForExport: StudioSidecarMeta = { ...sidecarMeta, projectName };
@@ -8002,13 +8484,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (runtimeSource && exportGen === workspaceGenRef.current) commitDetachedWorkspace(null);
       setExportNotice({
         kind: 'success',
-        message: `已成功写入本地文件夹 "${rootHandle.name}"（共 ${entries.length} 个文件）。`,
+        message: tr(
+          `已成功写入本地文件夹 "${rootHandle.name}"（共 ${entries.length} 个文件）。`,
+          `Successfully wrote to local folder "${rootHandle.name}" (${entries.length} file(s)).`,
+        ),
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setExportNotice({
         kind: 'error',
-        message: `目录写入失败：${err instanceof Error ? err.message : String(err)}`,
+        message: tr(
+          `目录写入失败：${err instanceof Error ? err.message : String(err)}`,
+          `Failed to write directory: ${err instanceof Error ? err.message : String(err)}`,
+        ),
       });
     }
   };
@@ -8023,7 +8511,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     a.download = `brookesia-ui-studio-${activeScreenId}.bundle.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setExportNotice({ kind: 'success', message: '已下载单文件 .bundle.json。' });
+    setExportNotice({
+      kind: 'success',
+      message: tr('已下载单文件 .bundle.json。', 'Downloaded single-file .bundle.json.'),
+    });
   };
 
   const handleConfirmImport = async () => {
@@ -8047,7 +8538,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (reqSeq !== switchRequestSeq.current) return;
       if (prevLinked) {
         showUndoFeedback(
-          `已载入导入文本；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+          tr(
+            `已载入导入文本；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+            `Loaded imported JSON; unbound "${prevLinked.dirName}" to protect the original directory`,
+          ),
         );
       }
     } catch (err) {
@@ -8077,12 +8571,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (reqSeq !== switchRequestSeq.current) return;
       if (prevLinked) {
         showUndoFeedback(
-          `已导入 ZIP；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+          tr(
+            `已导入 ZIP；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+            `Imported ZIP; unbound "${prevLinked.dirName}" to protect the original directory`,
+          ),
         );
       }
     } catch (err) {
       if (reqSeq === switchRequestSeq.current)
-        setImportError(`ZIP 导入失败：${err instanceof Error ? err.message : String(err)}`);
+        setImportError(
+          tr(
+            `ZIP 导入失败：${err instanceof Error ? err.message : String(err)}`,
+            `ZIP import failed: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
     }
   };
 
@@ -8112,12 +8614,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (reqSeq !== switchRequestSeq.current) return;
       if (prevLinked) {
         showUndoFeedback(
-          `已导入本地目录副本；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+          tr(
+            `已导入本地目录副本；为保护原目录「${prevLinked.dirName}」不被覆盖，已自动解绑本地目录`,
+            `Imported local directory copy; unbound "${prevLinked.dirName}" to protect the original directory`,
+          ),
         );
       }
     } catch (err) {
       if (reqSeq === switchRequestSeq.current)
-        setImportError(`目录导入失败：${err instanceof Error ? err.message : String(err)}`);
+        setImportError(
+          tr(
+            `目录导入失败：${err instanceof Error ? err.message : String(err)}`,
+            `Directory import failed: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
     }
   };
 
@@ -8194,14 +8704,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           <input
             data-testid='project-name-input'
             className='project-name-input'
-            aria-label='工程名称'
+            aria-label={tr('工程名称', 'Project name')}
             readOnly={Boolean(importedRuntimeSourceDir || crashRecoveryBackup)}
             title={
               crashRecoveryBackup
-                ? RECOVERY_EDIT_BLOCK
+                ? getRecoveryEditBlock()
                 : importedRuntimeSourceDir
-                  ? '当前为只读 Runtime 源目录模式，请先另存为本地完整工程后再编辑'
-                  : '点击修改当前工程名称（完整工程自动落盘，浏览器缓存仅作意外备份）'
+                  ? tr(
+                      '当前为只读 Runtime 源目录模式，请先另存为本地完整工程后再编辑',
+                      'Opened as a read-only Runtime source directory. Save as a full local project before editing.',
+                    )
+                  : tr(
+                      '点击修改当前工程名称（完整工程自动落盘，浏览器缓存仅作意外备份）',
+                      'Click to rename this project (full projects auto-save to disk; browser storage is kept as crash backup)',
+                    )
             }
             value={projectName}
             onChange={(e) => {
@@ -8224,19 +8740,28 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             }}
             title={
               linkedLocalDir
-                ? `工程已绑定本地目录：${linkedLocalDir.dirPath}（最后保存：${formatWorkspaceSavedAt(saveState.savedAt)}）；点击查看保存位置和工程文件`
+                ? tr(
+                    `工程已绑定本地目录：${linkedLocalDir.dirPath}（最后保存：${formatWorkspaceSavedAt(saveState.savedAt)}）；点击查看保存位置和工程文件`,
+                    `Bound to local directory: ${linkedLocalDir.dirPath} (last saved: ${formatWorkspaceSavedAt(saveState.savedAt)}); click to inspect save location and files`,
+                  )
                 : saveState.status === 'error'
-                  ? '保存异常，请点击绑定本地工程目录或导出完整工程 ZIP'
-                  : `当前仅存浏览器临时备份 (${formatWorkspaceSavedAt(saveState.savedAt)})，点此选择本地保存位置`
+                  ? tr(
+                      '保存异常，请点击绑定本地工程目录或导出完整工程 ZIP',
+                      'Save error; click to bind a local project directory or export a Full Project ZIP',
+                    )
+                  : tr(
+                      `当前仅存浏览器临时备份 (${formatWorkspaceSavedAt(saveState.savedAt)})，点此选择本地保存位置`,
+                      `Stored only in browser temporary backup (${formatWorkspaceSavedAt(saveState.savedAt)}); click to choose a local save location`,
+                    )
             }
           >
             {saveState.status === 'saving'
-              ? '保存中…'
+              ? tr('保存中…', 'Saving…')
               : saveState.status === 'error'
-                ? '需保存备份'
+                ? tr('需保存备份', 'Backup Needed')
                 : linkedLocalDir
-                  ? `● 目录: ${linkedLocalDir.dirName}`
-                  : '● 临时备份'}
+                  ? tr(`● 目录: ${linkedLocalDir.dirName}`, `● Folder: ${linkedLocalDir.dirName}`)
+                  : tr('● 临时备份', '● Temp Backup')}
           </button>
 
           <div className='toolbar-divider' />
@@ -8246,9 +8771,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             data-testid='btn-open-starter-templates'
             className='studio-btn ghost'
             onClick={() => setStarterModalOpen(true)}
-            title='切换内置行业模板或新建空白画布'
+            title={tr(
+              '切换内置行业模板或新建空白画布',
+              'Switch starter templates or create a blank canvas',
+            )}
           >
-            <Sparkles size={12} color='#a855f7' /> 模板
+            <Sparkles size={12} color='#a855f7' /> {tr('模板', 'Templates')}
           </button>
           <button
             ref={themeBtnRef}
@@ -8265,9 +8793,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               }
               setShowThemeBar((v) => !v);
             }}
-            title='按需切换语义主题，应用前可对比覆盖范围'
+            title={tr(
+              '按需切换语义主题，应用前可对比覆盖范围',
+              'Switch semantic themes with a before/after preview',
+            )}
           >
-            <Palette size={12} color='#38bdf8' /> 主题
+            <Palette size={12} color='#38bdf8' /> {tr('主题', 'Theme')}
           </button>
           <button
             type='button'
@@ -8281,18 +8812,21 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 setViewMode('editor');
               }
             }}
-            title='并排查看所有页面的缩略图与视觉一致性'
+            title={tr(
+              '并排查看所有页面的缩略图与视觉一致性',
+              'Inspect thumbnails of all screens side by side',
+            )}
           >
-            <LayoutGrid size={12} /> 总览
+            <LayoutGrid size={12} /> {tr('总览', 'Overview')}
           </button>
           <button
             type='button'
             data-testid='btn-toggle-quickstart'
             className={`studio-btn ghost ${showQuickstart ? 'active' : ''}`}
             onClick={() => setShowQuickstart((v) => !v)}
-            title='显示/收起新手快速上手向导'
+            title={tr('显示/收起新手快速上手向导', 'Show/hide quickstart guide')}
           >
-            <Compass size={12} /> 向导
+            <Compass size={12} /> {tr('向导', 'Guide')}
           </button>
         </div>
 
@@ -8300,8 +8834,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         <div className='topbar-center-group'>
           <select
             data-testid='device-resolution-select'
-            aria-label='屏幕分辨率与形状'
-            title='全工程所有页面共用此设备分辨率；切换后固定宽高的控件不会自动缩放'
+            aria-label={tr('屏幕分辨率与形状', 'Screen resolution and shape')}
+            title={tr(
+              '全工程所有页面共用此设备分辨率；切换后固定宽高的控件不会自动缩放',
+              'All screens in this project share this device resolution; fixed-size widgets do not auto-scale',
+            )}
             className='resolution-select'
             value={currentPresetValue}
             onChange={(e) => {
@@ -8324,7 +8861,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               </option>
             ))}
             <option value='custom'>
-              自定义 ({sidecarMeta.canvasResolution.width}×{sidecarMeta.canvasResolution.height})...
+              {tr('自定义', 'Custom')} ({sidecarMeta.canvasResolution.width}×
+              {sidecarMeta.canvasResolution.height})...
             </option>
           </select>
 
@@ -8334,9 +8872,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               data-testid='btn-mode-design'
               className={`segmented-pill-item ${mode === 'design' ? 'active' : ''}`}
               onClick={() => setMode('design')}
-              title='设计态：编辑控件布局与样式'
+              title={tr('设计态：编辑控件布局与样式', 'Design mode: edit widget layout and styles')}
             >
-              <Eye size={12} /> 设计
+              <Eye size={12} /> {tr('设计', 'Design')}
             </button>
             <button
               type='button'
@@ -8349,9 +8887,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 setRightTab('design');
                 setMode('interactive');
               }}
-              title='交互实测：真实点击控件并测试页面跳转'
+              title={tr(
+                '交互实测：真实点击控件并测试页面跳转',
+                'Live Play: click widgets and test screen transitions live',
+              )}
             >
-              <Play size={12} /> 实测
+              <Play size={12} /> {tr('实测', 'Live Play')}
             </button>
           </div>
         </div>
@@ -8378,10 +8919,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             }}
             title={
               agentBridge.agentBusyLabel
-                ? `Agent 正在执行：${agentBridge.agentBusyLabel}`
+                ? tr(
+                    `Agent 正在执行：${agentBridge.agentBusyLabel}`,
+                    `Agent running: ${agentBridge.agentBusyLabel}`,
+                  )
                 : agentBridge.connectionStatus === 'ready'
-                  ? 'Agent 实时桥已连接（点击查看共享焦点、AI 记录与 MCP 配置）'
-                  : '查看 Agent 实时协作 (MCP) 配置'
+                  ? tr(
+                      'Agent 实时桥已连接（点击查看共享焦点、AI 记录与 MCP 配置）',
+                      'Agent live bridge connected (click to view shared focus, activity log & MCP config)',
+                    )
+                  : tr('查看 Agent 实时协作 (MCP) 配置', 'View Agent live collaboration (MCP) config')
             }
           >
             <Bot
@@ -8394,7 +8941,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     : '#94a3b8'
               }
             />
-            <span>{agentBridge.agentBusyLabel ? 'AI 编辑中…' : 'Agent'}</span>
+            <span>{agentBridge.agentBusyLabel ? tr('AI 编辑中…', 'AI Editing…') : 'Agent'}</span>
             {agentBridge.connectionStatus === 'ready' && !agentBridge.agentBusyLabel && (
               <span
                 style={{
@@ -8418,8 +8965,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             onClick={handleUndo}
             title={
               historyIndex > 0
-                ? `撤销：${history[historyIndex].label} (Ctrl+Z)`
-                : '暂无可撤销操作 (Ctrl+Z)'
+                ? tr(
+                    `撤销：${history[historyIndex].label} (Ctrl+Z)`,
+                    `Undo: ${history[historyIndex].label} (Ctrl+Z)`,
+                  )
+                : tr('暂无可撤销操作 (Ctrl+Z)', 'Nothing to undo (Ctrl+Z)')
             }
           >
             <Undo2 size={13} />
@@ -8432,8 +8982,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             onClick={handleRedo}
             title={
               historyIndex < history.length - 1
-                ? `重做：${history[historyIndex + 1].label} (Ctrl+Y)`
-                : '暂无可重做操作 (Ctrl+Y)'
+                ? tr(
+                    `重做：${history[historyIndex + 1].label} (Ctrl+Y)`,
+                    `Redo: ${history[historyIndex + 1].label} (Ctrl+Y)`,
+                  )
+                : tr('暂无可重做操作 (Ctrl+Y)', 'Nothing to redo (Ctrl+Y)')
             }
           >
             <Redo2 size={13} />
@@ -8455,8 +9008,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             }}
             title={
               historyIndex > 0
-                ? `最近操作：${history[historyIndex].label}（点击查看历史列表）`
-                : '查看操作历史列表'
+                ? tr(
+                    `最近操作：${history[historyIndex].label}（点击查看历史列表）`,
+                    `Latest action: ${history[historyIndex].label} (click to view history)`,
+                  )
+                : tr('查看操作历史列表', 'View edit history')
             }
           >
             <History size={12} />
@@ -8472,7 +9028,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             className='studio-btn ghost icon-only'
             disabled={isRootScreenSelected || !selectedTreeItem}
             onClick={handleDuplicateSelected}
-            title='复制节点 (Ctrl+D)'
+            title={tr('复制节点 (Ctrl+D)', 'Duplicate node (Ctrl+D)')}
           >
             <Copy size={13} />
           </button>
@@ -8481,7 +9037,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             className='studio-btn ghost icon-only'
             disabled={isRootScreenSelected || !selectedTreeItem}
             onClick={handleDeleteSelected}
-            title='删除节点 (Delete)'
+            title={tr('删除节点 (Delete)', 'Delete node (Delete)')}
           >
             <Trash2 size={13} />
           </button>
@@ -8498,7 +9054,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   zoom: Math.max(0.25, Number((v.zoom - 0.25).toFixed(2))),
                 }))
               }
-              title='缩小画布'
+              title={tr('缩小画布', 'Zoom out')}
             >
               <ZoomOut size={12} />
             </button>
@@ -8507,7 +9063,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               className='studio-btn ghost tabular-num'
               style={{ minWidth: 40, justifyContent: 'center', padding: '0 4px' }}
               onClick={() => setViewport({ panX: 0, panY: 0, zoom: 1 })}
-              title='点击复位视图为 100% (Ctrl+0)'
+              title={tr('点击复位视图为 100% (Ctrl+0)', 'Click to reset zoom to 100% (Ctrl+0)')}
             >
               {Math.round(viewport.zoom * 100)}%
             </button>
@@ -8520,7 +9076,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   zoom: Math.min(4, Number((v.zoom + 0.25).toFixed(2))),
                 }))
               }
-              title='放大画布'
+              title={tr('放大画布', 'Zoom in')}
             >
               <ZoomIn size={12} />
             </button>
@@ -8529,7 +9085,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               data-testid='btn-zoom-fit'
               className='studio-btn ghost icon-only'
               onClick={handleFitCanvasToViewport}
-              title='自动缩放画布以铺满中央编辑区'
+              title={tr('自动缩放画布以铺满中央编辑区', 'Fit canvas to viewport')}
             >
               <Maximize2 size={12} />
             </button>
@@ -8539,15 +9095,33 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
           <button
             type='button'
+            data-testid='btn-studio-locale'
+            className='studio-btn ghost'
+            style={{ padding: '0 7px', fontSize: 11, fontWeight: 600 }}
+            onClick={toggleLocale}
+            title={tr('Switch interface language to English', '将界面语言切换为简体中文')}
+            aria-label={tr('切换界面语言', 'Switch interface language')}
+          >
+            <Globe size={12} /> {locale === 'zh-CN' ? 'EN' : '中文'}
+          </button>
+
+          <button
+            type='button'
             data-testid='btn-studio-appearance'
             className='studio-btn ghost icon-only'
             onClick={() => setStudioAppearance((t) => (t === 'dark' ? 'light' : 'dark'))}
             title={
               studioAppearance === 'dark'
-                ? '切换工作室外观为浅色（不影响设备工程配色）'
-                : '切换工作室外观为深色（不影响设备工程配色）'
+                ? tr(
+                    '切换工作室外观为浅色（不影响设备工程配色）',
+                    'Switch Studio UI to Light Mode (does not affect device theme)',
+                  )
+                : tr(
+                    '切换工作室外观为深色（不影响设备工程配色）',
+                    'Switch Studio UI to Dark Mode (does not affect device theme)',
+                  )
             }
-            aria-label='切换工作室深浅色外观'
+            aria-label={tr('切换工作室深浅色外观', 'Toggle Studio light/dark appearance')}
           >
             {studioAppearance === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
           </button>
@@ -8562,9 +9136,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               setImportError('');
               setImportModalOpen(true);
             }}
-            title='导入工程 ZIP / 目录 / JSON，或备份完整工程'
+            title={tr(
+              '导入工程 ZIP / 目录 / JSON，或备份完整工程',
+              'Import project ZIP / directory / JSON, or back up current project',
+            )}
           >
-            <Upload size={13} /> 导入
+            <Upload size={13} /> {tr('导入', 'Import')}
           </button>
           <button
             type='button'
@@ -8575,9 +9152,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               setOpenedExport(true);
               setExportModalOpen(true);
             }}
-            title='导出完整工程 ZIP 或设备代码生成器所需的 Runtime 包'
+            title={tr(
+              '导出完整工程 ZIP 或设备代码生成器所需的 Runtime 包',
+              'Export Full Project ZIP or Runtime package for firmware / codegen',
+            )}
           >
-            <Download size={13} /> 导出
+            <Download size={13} /> {tr('导出', 'Export')}
           </button>
         </div>
       </header>
@@ -8595,8 +9175,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           >
             <span>
               {saveState.status === 'error'
-                ? '当前工程未关联本地目录，浏览器备份保存失败。请立即保存到本地或导出备份。'
-                : '当前工程未关联本地目录，后续修改仅保存在浏览器中。'}
+                ? tr(
+                    '当前工程未关联本地目录，浏览器备份保存失败。请立即保存到本地或导出备份。',
+                    'This project is not linked to a local folder and browser backup failed. Save locally or export a backup now.',
+                  )
+                : tr(
+                    '当前工程未关联本地目录，后续修改仅保存在浏览器中。',
+                    'This project is not linked to a local folder; edits are saved only in browser storage.',
+                  )}
             </span>
             <button
               type='button'
@@ -8606,7 +9192,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 setProjectLocationOpen(true);
               }}
             >
-              选择保存位置
+              {tr('选择保存位置', 'Choose Save Location')}
             </button>
           </div>
         )}
@@ -8637,13 +9223,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           {crashRecoveryBackup || (diskConflictNotice && linkedLocalDir) ? (
             <>
               <span>
-                {diskConflictNotice ?? '检测到可恢复的浏览器备份。'}
+                {diskConflictNotice ??
+                  tr('检测到可恢复的浏览器备份。', 'Recoverable browser backup detected.')}
                 {crashRecoveryBackup &&
                   ' ' +
-                    RECOVERY_EDIT_BLOCK +
-                    ' 备份时间 ' +
+                    getRecoveryEditBlock() +
+                    tr(' 备份时间 ', ' Saved at ') +
                     new Date(crashRecoveryBackup.savedAt).toLocaleTimeString() +
-                    '。'}
+                    tr('。', '.')}
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -8656,7 +9243,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     if (backup) void restoreDirectoryBackup(backup);
                   }}
                 >
-                  恢复到独立工作区
+                  {tr('恢复到独立工作区', 'Restore to Standalone Workspace')}
                 </button>
                 <button
                   type='button'
@@ -8668,20 +9255,27 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     if (backup) void restoreDirectoryBackup(backup, true);
                   }}
                 >
-                  将备份另存为新目录
+                  {tr('将备份另存为新目录', 'Save Backup to New Folder')}
                 </button>
                 <button
                   type='button'
                   className='mini-pill-btn'
                   onClick={() => {
-                    if (!window.confirm('确认丢弃这份浏览器备份吗？')) return;
+                    if (
+                      !window.confirm(
+                        tr('确认丢弃这份浏览器备份吗？', 'Discard this browser backup?'),
+                      )
+                    )
+                      return;
                     const backup =
                       crashRecoveryBackup ??
                       (linkedLocalDir && currentDirectoryBackup(linkedLocalDir.dirPath));
                     if (backup) discardDirectoryBackup(backup, !crashRecoveryBackup);
                   }}
                 >
-                  {crashRecoveryBackup ? '忽略并丢弃备份' : '丢弃备份并从磁盘重新加载'}
+                  {crashRecoveryBackup
+                    ? tr('忽略并丢弃备份', 'Ignore & Discard Backup')
+                    : tr('丢弃备份并从磁盘重新加载', 'Discard Backup & Reload from Disk')}
                 </button>
               </div>
             </>
@@ -8690,9 +9284,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           ) : (
             <>
               <span>
-                当前内容来自只读 Runtime / Figma JSON 目录（
+                {tr(
+                  '当前内容来自只读 Runtime / Figma JSON 目录（',
+                  'Opened from read-only Runtime / Figma JSON directory (',
+                )}
                 <code>{importedRuntimeSourceDir}</code>
-                ），已锁定写保护（不会自动回写覆盖源目录）。
+                {tr(
+                  '），已锁定写保护（不会自动回写覆盖源目录）。',
+                  '); write-protected so the source directory is never overwritten.',
+                )}
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -8703,7 +9303,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     setExportModalOpen(true);
                   }}
                 >
-                  另存为本地完整工程目录（解锁编辑）
+                  {tr(
+                    '另存为本地完整工程目录（解锁编辑）',
+                    'Save As Full Local Project Directory (Unlock Editing)',
+                  )}
                 </button>
               </div>
             </>
@@ -8718,15 +9321,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           style={{ top: themePopoverPos.top, left: themePopoverPos.left }}
           data-testid='semantic-theme-bar'
           role='dialog'
-          aria-label='语义主题对比与应用'
+          aria-label={tr('语义主题对比与应用', 'Semantic theme diff and apply')}
         >
           <div className='theme-popover-head'>
-            <span>语义主题 · 应用前对比</span>
+            <span>{tr('语义主题 · 应用前对比', 'Semantic Theme · Pre-Apply Diff')}</span>
             <button
               type='button'
               className='layer-icon-btn'
               onClick={() => setShowThemeBar(false)}
-              title='关闭'
+              title={tr('关闭', 'Close')}
             >
               ×
             </button>
@@ -8756,19 +9359,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
           <div className='theme-diff-box' data-testid='theme-diff-preview'>
             <div className='theme-rule-banner'>
-              规则：将更新所有主题引用色（<code>{'${constant.colors.*}'}</code>
-              ）与默认模板色，保留您手动设置的固定色值。
+              {tr('规则：将更新所有主题引用色（', 'Rule: updates all theme token colors (')}
+              <code>{'${constant.colors.*}'}</code>
+              {tr(
+                '）与默认模板色，保留您手动设置的固定色值。',
+                ') and default template colors while preserving manual fixed colors.',
+              )}
             </div>
             <div className='theme-diff-section'>
               <div className='theme-diff-title'>
-                ① 将更新主题引用色（constants/default.json · {
-                  activeThemeImpact.followingRefCount
-                }{' '}
-                处引用
-                {activeThemeImpact.migratedStarterColorCount > 0
-                  ? ` + ${activeThemeImpact.migratedStarterColorCount} 处默认底色`
-                  : ''}
-                ）
+                {tr(
+                  `① 将更新主题引用色（constants/default.json · ${activeThemeImpact.followingRefCount} 处引用${activeThemeImpact.migratedStarterColorCount > 0 ? ` + ${activeThemeImpact.migratedStarterColorCount} 处默认底色` : ''}）`,
+                  `① Theme token colors to update (constants/default.json · ${activeThemeImpact.followingRefCount} ref(s)${activeThemeImpact.migratedStarterColorCount > 0 ? ` + ${activeThemeImpact.migratedStarterColorCount} default surface(s)` : ''})`,
+                )}
               </div>
               <div className='theme-token-diff-grid'>
                 {activeThemeImpact.tokenDiffs.slice(0, 6).map((td) => (
@@ -8778,7 +9381,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       <span
                         className='theme-dot'
                         style={{ background: td.before ?? 'transparent' }}
-                        title={td.before ?? '未定义'}
+                        title={td.before ?? tr('未定义', 'Undefined')}
                       />
                       <span style={{ color: '#64748b' }}>→</span>
                       <span
@@ -8802,8 +9405,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 }}
               >
                 <div className='theme-diff-title'>
-                  ② 保留手动色值与自定义样式（共 {activeThemeImpact.preservedCustomColors.length}{' '}
-                  处例外）
+                  {tr(
+                    `② 保留手动色值与自定义样式（共 ${activeThemeImpact.preservedCustomColors.length} 处例外）`,
+                    `② Preserved manual colors & custom styles (${activeThemeImpact.preservedCustomColors.length} exception(s))`,
+                  )}
                 </div>
                 {activeThemeImpact.preservedCustomColors.length > 0 && (
                   <button
@@ -8812,7 +9417,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     className='mini-pill-btn'
                     onClick={() => setShowPreservedColorsDetail((v) => !v)}
                   >
-                    {showPreservedColorsDetail ? '收起例外' : '查看例外控件'}
+                    {showPreservedColorsDetail
+                      ? tr('收起例外', 'Hide Exceptions')
+                      : tr('查看例外控件', 'View Exceptions')}
                   </button>
                 )}
               </div>
@@ -8833,7 +9440,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     ))}
                     {activeThemeImpact.preservedCustomColors.length > 6 && (
                       <span style={{ fontSize: 10, color: '#94a3b8' }}>
-                        +{activeThemeImpact.preservedCustomColors.length - 6} 处
+                        {tr(
+                          `+${activeThemeImpact.preservedCustomColors.length - 6} 处`,
+                          `+${activeThemeImpact.preservedCustomColors.length - 6} more`,
+                        )}
                       </span>
                     )}
                   </div>
@@ -8881,7 +9491,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                   }
                                 }}
                               >
-                                定位
+                                {tr('定位', 'Locate')}
                               </button>
                             )}
                           </div>
@@ -8892,7 +9502,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 </>
               ) : (
                 <div style={{ fontSize: 10.5, color: '#64748b' }}>
-                  当前工程未检测到额外手写固定色值，全部配色将跟随所选主题更新。
+                  {tr(
+                    '当前工程未检测到额外手写固定色值，全部配色将跟随所选主题更新。',
+                    'No manual fixed colors detected; all colors will follow the selected theme.',
+                  )}
                 </div>
               )}
             </div>
@@ -8900,7 +9513,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
           <div className='theme-popover-foot'>
             <button type='button' className='mini-pill-btn' onClick={() => setShowThemeBar(false)}>
-              取消
+              {tr('取消', 'Cancel')}
             </button>
             <button
               type='button'
@@ -8908,7 +9521,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               className='mini-pill-btn active'
               onClick={() => handleApplySemanticTheme(selectedThemePreset)}
             >
-              确认应用「{selectedThemePreset.name}」（可撤销）
+              {tr(
+                `确认应用「${selectedThemePreset.name}」（可撤销）`,
+                `Apply "${selectedThemePreset.name}" (Undoable)`,
+              )}
             </button>
           </div>
         </div>
@@ -8925,9 +9541,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           wiredInteractionReason: stepWiredReason,
           testedAndExported: (testedInteractive && liveEvents.length > 0) || openedExport,
           testedAndExportedReason: openedExport
-            ? '已检查导出'
+            ? tr('已检查导出', 'Checked export')
             : testedInteractive && liveEvents.length > 0
-              ? '已实测交互'
+              ? tr('已实测交互', 'Tested live')
               : '',
         }}
         onDismiss={dismissQuickstart}
@@ -9187,7 +9803,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 {resolutionNotice ? `${resolutionNotice}` : ''}
                 {resolutionNotice && overflowFrames.length > 0 ? ' · ' : ''}
                 {overflowFrames.length > 0
-                  ? `检测到 ${overflowFrames.length} 个控件超出当前画布边界被裁切`
+                  ? tr(
+                      `检测到 ${overflowFrames.length} 个控件超出当前画布边界被裁切`,
+                      `${overflowFrames.length} widget(s) overflow the current canvas bounds`,
+                    )
                   : ''}
               </span>
               {overflowFrames.length > 0 && (
@@ -9197,7 +9816,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     className='mini-pill-btn active'
                     onClick={() => setSelectedPaths([overflowFrames[0].path])}
                   >
-                    定位首个越界控件
+                    {tr('定位首个越界控件', 'Locate First Overflow')}
                   </button>
                   {(overflowRepairsByPath.get(overflowFrames[0].path) ?? []).map((opt) => (
                     <button
@@ -9205,7 +9824,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       type='button'
                       data-testid={`banner-repair-${opt.id}`}
                       className='mini-pill-btn'
-                      title={`预览：${opt.detail}（点击应用，可撤销）`}
+                      title={tr(
+                        `预览：${opt.detail}（点击应用，可撤销）`,
+                        `Preview: ${opt.detail} (click to apply, undoable)`,
+                      )}
                       onMouseEnter={() => setRepairPreviewBox(opt.previewBox)}
                       onMouseLeave={() => setRepairPreviewBox(null)}
                       onClick={() => handleApplyOverflowRepair(overflowFrames[0], opt)}
@@ -9221,7 +9843,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   className='mini-pill-btn'
                   onClick={() => setResolutionNotice('')}
                 >
-                  知道了
+                  {tr('知道了', 'Got it')}
                 </button>
               )}
             </div>
@@ -9272,7 +9894,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       padding: '1px 6px',
                     }}
                   >
-                    ⚡ 实测运行页: /{activeFlowState || activeScreenId}
+                    {tr('⚡ 实测运行页: ', '⚡ Live Screen: ')}/{activeFlowState || activeScreenId}
                   </span>
                   {activeFlowState && activeFlowState !== activeScreenId && (
                     <span
@@ -9289,14 +9911,17 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                         gap: 6,
                       }}
                     >
-                      ⚠ 视图 /{activeScreenId} 与运行页 /{activeFlowState} 不一致
+                      {tr(
+                        `⚠ 视图 /${activeScreenId} 与运行页 /${activeFlowState} 不一致`,
+                        `⚠ Editor view /${activeScreenId} differs from live screen /${activeFlowState}`,
+                      )}
                       <button
                         type='button'
                         data-testid='btn-sync-live-screen'
                         className='mini-pill-btn active'
                         onClick={() => void handleSwitchScreen(activeFlowState)}
                       >
-                        同步到 /{activeFlowState}
+                        {tr(`同步到 /${activeFlowState}`, `Sync to /${activeFlowState}`)}
                       </button>
                     </span>
                   )}
@@ -9307,7 +9932,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     style={{ marginLeft: 'auto' }}
                     onClick={() => setMode('design')}
                   >
-                    ← 返回设计编辑
+                    {tr('← 返回设计编辑', '← Back to Design')}
                   </button>
                 </>
               ) : (
@@ -9315,16 +9940,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   <strong>/{activeScreenId}</strong>
                   <span>
                     {sidecarMeta.canvasResolution.width}×{sidecarMeta.canvasResolution.height}px
-                    {sidecarMeta.screenShape === 'circle' ? ' (圆屏)' : ''} ·{' '}
+                    {sidecarMeta.screenShape === 'circle' ? tr(' (圆屏)', ' (Round)') : ''} ·{' '}
                     {frameByPath.get(screenRootPath)?.layoutType === 'flex'
-                      ? 'Flex Auto Layout'
+                      ? tr('弹性自动排版', 'Flex Auto Layout')
                       : frameByPath.get(screenRootPath)?.layoutType === 'grid'
-                        ? 'Grid Layout'
-                        : 'Free Absolute Layout'}
+                        ? tr('网格排版', 'Grid Layout')
+                        : tr('自由绝对定位', 'Free Absolute Layout')}
                   </span>
                   {activeDrawPreset && (
                     <span style={{ color: '#6ee7b7', fontWeight: 600 }}>
-                      · 绘制模式: {getWidgetPreset(activeDrawPreset).label}（点击或拖拽画框放置）
+                      {tr(
+                        `· 绘制模式: ${getWidgetPreset(activeDrawPreset).label}（点击或拖拽画框放置）`,
+                        `· Draw mode: ${getWidgetPreset(activeDrawPreset).label} (click or drag to place)`,
+                      )}
                     </span>
                   )}
                 </>
@@ -9341,10 +9969,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               <div className='empty-canvas-guide' data-testid='empty-canvas-guide'>
                 <div className='empty-canvas-card'>
                   <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-                    当前页面还没有控件
+                    {tr('当前页面还没有控件', 'No widgets on this screen yet')}
                   </strong>
                   <span style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    从上方工具栏选控件直接在画布拉框，或点击下方快速添加示例：
+                    {tr(
+                      '从上方工具栏选控件直接在画布拉框，或点击下方快速添加示例：',
+                      'Pick a tool from the canvas dock to draw, or quickly insert a starter widget:',
+                    )}
                   </span>
                   <div
                     style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}
@@ -9354,21 +9985,21 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       className='mini-pill-btn active'
                       onClick={() => handleQuickInsertWidget('container')}
                     >
-                      + 卡片容器
+                      {tr('+ 卡片容器', '+ Card Container')}
                     </button>
                     <button
                       type='button'
                       className='mini-pill-btn'
                       onClick={() => handleQuickInsertWidget('label')}
                     >
-                      + 文字标题
+                      {tr('+ 文字标题', '+ Text Heading')}
                     </button>
                     <button
                       type='button'
                       className='mini-pill-btn'
                       onClick={() => handleQuickInsertWidget('button')}
                     >
-                      + 操作按钮
+                      {tr('+ 操作按钮', '+ Action Button')}
                     </button>
                   </div>
                 </div>
@@ -9561,7 +10192,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                           fontFamily='Consolas, monospace'
                           textAnchor='middle'
                         >
-                          新控件将放入: {displayName}
+                          {tr(`新控件将放入: ${displayName}`, `Insert into: ${displayName}`)}
                         </text>
                       </g>
                     );
@@ -9644,7 +10275,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                             fontFamily='Consolas, monospace'
                             textAnchor='middle'
                           >
-                            内边距作用: {f.id}
+                            {tr(`内边距作用: ${f.id}`, `Padding: ${f.id}`)}
                           </text>
                         </g>
                       );
@@ -9741,7 +10372,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                           fontFamily='Consolas, monospace'
                           textAnchor='middle'
                         >
-                          间距作用: {f.id} ({directChildFrames.length} 子项)
+                          {tr(
+                            `间距作用: ${f.id} (${directChildFrames.length} 子项)`,
+                            `Gap: ${f.id} (${directChildFrames.length} children)`,
+                          )}
                         </text>
                       </g>
                     );
@@ -10068,7 +10702,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               }}
             >
               <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                首次使用？选一种方式开始：
+                {tr('首次使用？选一种方式开始：', 'New here? Pick how to start:')}
               </span>
               <button
                 type='button'
@@ -10076,7 +10710,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='mini-pill-btn active'
                 onClick={() => void handleStartGuidedFirstUi()}
               >
-                跟着做第一个界面
+                {tr('跟着做第一个界面', 'Build Your First UI')}
               </button>
               <button
                 type='button'
@@ -10084,7 +10718,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='mini-pill-btn'
                 onClick={() => {
                   if (localFsProbeState === 'probing') {
-                    showUndoFeedback('正在连接本地文件服务，请稍候片刻');
+                    showUndoFeedback(
+                      tr(
+                        '正在连接本地文件服务，请稍候片刻',
+                        'Connecting to local file service, please wait',
+                      ),
+                    );
                     return;
                   }
                   if (localFsStatus.available) {
@@ -10097,7 +10736,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   else dismissStartChooser();
                 }}
               >
-                从空白开始
+                {tr('从空白开始', 'Start Blank')}
               </button>
               <button
                 type='button'
@@ -10105,13 +10744,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='mini-pill-btn'
                 onClick={dismissStartChooser}
               >
-                浏览当前温控示例
+                {tr('浏览当前温控示例', 'Explore Climate Hub Sample')}
               </button>
               <button
                 type='button'
                 data-testid='btn-dismiss-start-chooser'
                 className='layer-icon-btn'
-                title='关闭起步选择'
+                title={tr('关闭起步选择', 'Dismiss starter chooser')}
                 onClick={dismissStartChooser}
               >
                 ×
@@ -10121,21 +10760,23 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
           {mode === 'interactive' && (
             <div className='live-events-bar' data-testid='live-events-bar'>
-              <span>⚡ 交互实测中</span>
+              <span>{tr('⚡ 交互实测中', '⚡ Live Play Active')}</span>
               <span>·</span>
               <span>
-                当前页面: <strong>/{activeFlowState || activeScreenId}</strong>
+                {tr('当前页面: ', 'Active screen: ')}
+                <strong>/{activeFlowState || activeScreenId}</strong>
               </span>
               {liveEvents[0] ? (
                 <>
                   <span>·</span>
                   <span>
-                    最近触发: <code>{liveEvents[0].action}</code>
+                    {tr('最近触发: ', 'Last event: ')}
+                    <code>{liveEvents[0].action}</code>
                     {liveEvents[0].flowTo ? ` → /${liveEvents[0].flowTo}` : ''}
                     {liveEvents[0].payload?.checked !== undefined
-                      ? ` (${liveEvents[0].payload.checked ? '已开启' : '已关闭'})`
+                      ? ` (${liveEvents[0].payload.checked ? tr('已开启', 'On') : tr('已关闭', 'Off')})`
                       : liveEvents[0].payload?.value !== undefined
-                        ? ` (当前值: ${String(liveEvents[0].payload.value)})`
+                        ? ` (${tr('当前值', 'Value')}: ${String(liveEvents[0].payload.value)})`
                         : ''}
                   </span>
                 </>
@@ -10145,22 +10786,32 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     <>
                       <span>·</span>
                       <span style={{ color: '#bae6fd' }}>
-                        可点击/拖动: {interactiveHintIds.join(' / ')}
+                        {tr('可点击/拖动: ', 'Interactive: ')}
+                        {interactiveHintIds.join(' / ')}
                       </span>
                     </>
                   )}
                   <span>·</span>
-                  <span style={{ color: '#94a3b8' }}>开关与滑条可直接改变自身状态</span>
+                  <span style={{ color: '#94a3b8' }}>
+                    {tr(
+                      '开关与滑条可直接改变自身状态',
+                      'Switches and sliders update their state directly',
+                    )}
+                  </span>
                 </>
               )}
               <button
                 type='button'
                 data-testid='btn-toggle-live-writeback'
                 className={`mini-pill-btn ${localLiveWriteback ? 'active' : ''}`}
-                title='开启后，实测中拖动滑条或拨动开关会自动把实时值写回本地模拟变量，联动同变量文字与跨页控件（仅编辑器本地预览辅助）'
+                title={tr(
+                  '开启后，实测中拖动滑条或拨动开关会自动把实时值写回本地模拟变量，联动同变量文字与跨页控件（仅编辑器本地预览辅助）',
+                  'When enabled, dragging sliders or toggling switches writes live values back to local simulated variables to sync peer labels and screens (preview helper only)',
+                )}
                 onClick={() => setLocalLiveWriteback((v) => !v)}
               >
-                本地变量回写: {localLiveWriteback ? '开' : '关'}
+                {tr('本地变量回写: ', 'Local Writeback: ')}
+                {localLiveWriteback ? tr('开', 'On') : tr('关', 'Off')}
               </button>
               {screenFlows[0]?.flow && (
                 <button
@@ -10177,7 +10828,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     });
                   }}
                 >
-                  重启流程
+                  {tr('重启流程', 'Restart Flow')}
                 </button>
               )}
             </div>
@@ -10190,17 +10841,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               style={{ top: historyPopoverPos.top, left: historyPopoverPos.left }}
               data-testid='history-popover'
               role='dialog'
-              aria-label='操作历史栈'
+              aria-label={tr('操作历史栈', 'Edit history')}
             >
               <div className='theme-popover-head'>
                 <span>
-                  操作历史（当前 {historyIndex + 1}/{history.length} 步）
+                  {tr(
+                    `操作历史（当前 ${historyIndex + 1}/${history.length} 步）`,
+                    `Edit History (Step ${historyIndex + 1}/${history.length})`,
+                  )}
                 </span>
                 <button
                   type='button'
                   className='layer-icon-btn'
                   onClick={() => setShowHistoryPopover(false)}
-                  title='关闭'
+                  title={tr('关闭', 'Close')}
                 >
                   ×
                 </button>
@@ -10223,7 +10877,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                         <span className='history-step-idx'>#{idx}</span>
                         <span className='history-step-label'>{entry.label}</span>
                         <span className='history-step-tag'>
-                          {isCurrent ? '当前' : isFuture ? '可重做' : ''}
+                          {isCurrent
+                            ? tr('当前', 'Current')
+                            : isFuture
+                              ? tr('可重做', 'Redoable')
+                              : ''}
                         </span>
                       </button>
                     );
@@ -10255,7 +10913,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     handleRedo();
                   }}
                 >
-                  ↪ 重做
+                  {tr('↪ 重做', '↪ Redo')}
                 </button>
               ) : (
                 <button
@@ -10267,7 +10925,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     handleUndo();
                   }}
                 >
-                  ↩ 撤销
+                  {tr('↩ 撤销', '↩ Undo')}
                 </button>
               )}
               <button type='button' className='layer-icon-btn' onClick={() => setUndoToast(null)}>
@@ -10285,19 +10943,31 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   <div className='shortcuts-row'>
-                    <span>选择 / 容器 / 文本 / 按钮 / 图片</span>
+                    <span>
+                      {tr(
+                        '选择 / 容器 / 文本 / 按钮 / 图片',
+                        'Select / Container / Label / Button / Image',
+                      )}
+                    </span>
                     <kbd>V · F · T · B · I</kbd>
                   </div>
                   <div className='shortcuts-row'>
-                    <span>撤销 / 重做 / 复制 / 编组</span>
+                    <span>
+                      {tr('撤销 / 重做 / 复制 / 编组', 'Undo / Redo / Duplicate / Group')}
+                    </span>
                     <kbd>Ctrl+Z · Y · D · G</kbd>
                   </div>
                   <div className='shortcuts-row'>
-                    <span>双击改字或深选 · 标尺拖参考线</span>
+                    <span>
+                      {tr(
+                        '双击改字或深选 · 标尺拖参考线',
+                        'Double-click text / deep select · Drag ruler guides',
+                      )}
+                    </span>
                     <kbd>DblClick</kbd>
                   </div>
                   <div className='shortcuts-row'>
-                    <span>测距 / 平移画布 / 缩放</span>
+                    <span>{tr('测距 / 平移画布 / 缩放', 'Measure / Pan / Zoom')}</span>
                     <kbd>Alt · Space · Ctrl+Wheel</kbd>
                   </div>
                 </div>
@@ -10313,7 +10983,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   data-testid='tool-select'
                   className={`dock-tool-btn ${activeDrawPreset === null ? 'active' : ''}`}
                   onClick={() => setActiveDrawPreset(null)}
-                  title='选择与拖拽工具 (V)'
+                  title={tr('选择与拖拽工具 (V)', 'Select & move tool (V)')}
                 >
                   <MousePointer2 size={15} />
                 </button>
@@ -10340,7 +11010,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   type='button'
                   className={`dock-tool-btn ${measurePinned || altPressed ? 'measure-active' : ''}`}
                   onClick={() => setMeasurePinned((v) => !v)}
-                  title='红线测距（也可按住 Alt 键）'
+                  title={tr('红线测距（也可按住 Alt 键）', 'Distance guides (or hold Alt)')}
                 >
                   <Ruler size={14} />
                 </button>
@@ -10348,7 +11018,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   type='button'
                   className={`dock-tool-btn ${lvglDebugOutline ? 'active' : ''}`}
                   onClick={handleToggleLvglDebug}
-                  title='切换底层 LVGL 原生框线调试'
+                  title={tr('切换底层 LVGL 原生框线调试', 'Toggle LVGL native debug outlines')}
                 >
                   <Grid size={14} />
                 </button>
@@ -10356,7 +11026,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   type='button'
                   className={`dock-tool-btn ${showShortcutsPopover ? 'active' : ''}`}
                   onClick={() => setShowShortcutsPopover((v) => !v)}
-                  title='画布快捷键速查'
+                  title={tr('画布快捷键速查', 'Canvas keyboard shortcuts')}
                 >
                   <HelpCircle size={14} />
                 </button>
@@ -10377,7 +11047,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='panel-tab active'
                 onClick={() => setRightTab('design')}
               >
-                ⚡ 实测控制台
+                {tr('⚡ 实测控制台', '⚡ Live Console')}
               </button>
               <button
                 type='button'
@@ -10385,12 +11055,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='panel-tab'
                 onClick={() => setRightTab('interaction')}
               >
-                模拟变量 · 绑定
+                {tr('模拟变量 · 绑定', 'Sim Vars · Bindings')}
               </button>
             </div>
             <div className='panel-section-header'>
               <span style={{ color: 'var(--accent-emerald)', fontWeight: 700 }}>
-                ⚡ 交互实测控制台
+                {tr('⚡ 交互实测控制台', '⚡ Interactive Test Console')}
               </span>
               <button
                 type='button'
@@ -10398,7 +11068,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='mini-pill-btn active'
                 onClick={() => setMode('design')}
               >
-                ← 返回设计编辑
+                {tr('← 返回设计编辑', '← Back to Design')}
               </button>
             </div>
             <div
@@ -10416,17 +11086,24 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 }}
               >
                 <div style={{ fontWeight: 700, color: 'var(--accent-emerald)', marginBottom: 4 }}>
-                  设计编辑已锁定 · 画布处于真实操作态
+                  {tr(
+                    '设计编辑已锁定 · 画布处于真实操作态',
+                    'Design Editing Locked · Live Canvas Active',
+                  )}
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
-                  现在点击按钮、拨动开关、拖动滑条都会直接驱动 LVGL
-                  模拟器与页面跳转，不会误选中图层或误改位置。
+                  {tr(
+                    '现在点击按钮、拨动开关、拖动滑条都会直接驱动 LVGL 模拟器与页面跳转，不会误选中图层或误改位置。',
+                    'Clicking buttons, toggling switches, and dragging sliders now drive the LVGL simulator and screen transitions directly without accidental edits.',
+                  )}
                 </div>
               </div>
 
               <div className='inspector-group' style={{ margin: 0 }}>
                 <div className='inspector-group-title'>
-                  <span>① 操作画布（验证触摸与跳转）</span>
+                  <span>
+                    {tr('① 操作画布（验证触摸与跳转）', '① Interact with Canvas (Touch & Flows)')}
+                  </span>
                   <span
                     style={{ fontFamily: 'Consolas, monospace', color: 'var(--accent-emerald)' }}
                   >
@@ -10440,7 +11117,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       className={`mini-pill-btn ${localLiveWriteback ? 'active' : ''}`}
                       onClick={() => setLocalLiveWriteback((v) => !v)}
                     >
-                      本地变量回写: {localLiveWriteback ? '开' : '关'}
+                      {tr('本地变量回写: ', 'Local Writeback: ')}
+                      {localLiveWriteback ? tr('开', 'On') : tr('关', 'Off')}
                     </button>
                     <button
                       type='button'
@@ -10448,7 +11126,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       className='mini-pill-btn'
                       onClick={() => setRightTab('interaction')}
                     >
-                      ③ 切到配置区（改绑定/事件）→
+                      {tr('③ 切到配置区（改绑定/事件）→', '③ Open Config (Bindings/Events) →')}
                     </button>
                   </div>
                   {screenFlows[0]?.flow && (
@@ -10472,7 +11150,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                         });
                       }}
                     >
-                      回到流程起始页 (/{screenFlows[0].flow.initial})
+                      {tr(
+                        `回到流程起始页 (/${screenFlows[0].flow.initial})`,
+                        `Back to Initial Screen (/${screenFlows[0].flow.initial})`,
+                      )}
                     </button>
                   )}
                 </div>
@@ -10502,14 +11183,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       style={{ margin: 0 }}
                     >
                       <div className='inspector-group-title'>
-                        <span>② 推送模拟值（仅测试，不改工程）</span>
+                        <span>
+                          {tr(
+                            '② 推送模拟值（仅测试，不改工程）',
+                            '② Push Simulated Values (Preview Only)',
+                          )}
+                        </span>
                         {Object.keys(appliedSimVariables).length > 0 && (
                           <button
                             type='button'
                             className='mini-pill-btn'
                             onClick={() => void handleResetAllSimVariables()}
                           >
-                            重置模拟
+                            {tr('重置模拟', 'Reset Sim')}
                           </button>
                         )}
                       </div>
@@ -10528,8 +11214,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                               >
                                 <code style={{ color: 'var(--accent-primary)' }}>{storeKey}</code>
                                 <span style={{ color: 'var(--text-muted)' }}>
-                                  {curApplied !== undefined ? `当前: ${curApplied}` : '未推送'} ·{' '}
-                                  {info.count} 处
+                                  {curApplied !== undefined
+                                    ? tr(`当前: ${curApplied}`, `Current: ${curApplied}`)
+                                    : tr('未推送', 'Not pushed')}{' '}
+                                  · {tr(`${info.count} 处`, `${info.count} ref(s)`)}
                                 </span>
                               </div>
                               {info.isBool && !info.hasInteger ? (
@@ -10540,7 +11228,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                     style={{ flex: 1 }}
                                     onClick={() => pushManualSimVariable(storeKey, 'true')}
                                   >
-                                    推送 true (开)
+                                    {tr('推送 true (开)', 'Push true (On)')}
                                   </button>
                                   <button
                                     type='button'
@@ -10548,14 +11236,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                     style={{ flex: 1 }}
                                     onClick={() => pushManualSimVariable(storeKey, 'false')}
                                   >
-                                    推送 false (关)
+                                    {tr('推送 false (关)', 'Push false (Off)')}
                                   </button>
                                 </div>
                               ) : (
                                 <div style={{ display: 'flex', gap: 4 }}>
                                   <input
                                     className='prop-input'
-                                    placeholder='输入模拟值...'
+                                    placeholder={tr('输入模拟值...', 'Enter simulated value...')}
                                     value={draft}
                                     onChange={(e) =>
                                       setSimVariables((prev) => ({
@@ -10569,7 +11257,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                     className='mini-pill-btn active'
                                     onClick={() => pushManualSimVariable(storeKey, draft)}
                                   >
-                                    推送
+                                    {tr('推送', 'Push')}
                                   </button>
                                 </div>
                               )}
@@ -10583,11 +11271,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
               <div className='inspector-group' style={{ margin: 0 }}>
                 <div className='inspector-group-title'>
-                  <span>最近触发事件 ({liveEvents.length})</span>
+                  <span>
+                    {tr(
+                      `最近触发事件 (${liveEvents.length})`,
+                      `Recent Events (${liveEvents.length})`,
+                    )}
+                  </span>
                 </div>
                 {liveEvents.length === 0 ? (
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    在左侧画布上点击按钮、拨动开关或拖动滑条即可看到实时事件与数值。
+                    {tr(
+                      '在左侧画布上点击按钮、拨动开关或拖动滑条即可看到实时事件与数值。',
+                      'Click buttons, toggle switches, or drag sliders on the canvas to inspect live events and values.',
+                    )}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -10656,7 +11352,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               commitScreenTransform(nodePath, (latest) =>
                 repairMissingConstantRefInBundle(latest, nodePath, badToken, '#090E17'),
               );
-              showUndoFeedback(`已将缺失常量 ${badToken} 替换为 #090E17`);
+              showUndoFeedback(
+                tr(
+                  `已将缺失常量 ${badToken} 替换为 #090E17`,
+                  `Replaced missing constant ${badToken} with #090E17`,
+                ),
+              );
             }}
             onRepairNodeFontToZh={handleRepairNodeFontToZh}
             onRepairIncompatibleBindingField={handleRepairIncompatibleBindingField}
@@ -10668,7 +11369,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             onFastSetBinding={(_path, key, val) => pushManualSimVariable(key, val)}
             onConvertLayoutMode={(targetPath, nextType, postMutator, customLabel) => {
               const modeLabel =
-                nextType === 'flex' ? '自动排队' : nextType === 'grid' ? '网格排版' : '自由定位';
+                nextType === 'flex'
+                  ? tr('自动排队', 'Auto Flex')
+                  : nextType === 'grid'
+                    ? tr('网格排版', 'Grid Layout')
+                    : tr('自由定位', 'Free Position');
               commitScreenTransform(
                 targetPath,
                 (latest) => {
@@ -10684,10 +11389,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     : converted;
                 },
                 undefined,
-                { label: customLabel ?? `切换排版为${modeLabel}` },
+                {
+                  label:
+                    customLabel ??
+                    tr(`切换排版为${modeLabel}`, `Switch layout to ${modeLabel}`),
+                },
               );
               if (!customLabel) {
-                showUndoFeedback(`已将容器切换为「${modeLabel}」`);
+                showUndoFeedback(
+                  tr(`已将容器切换为「${modeLabel}」`, `Switched container to "${modeLabel}"`),
+                );
               }
             }}
             onAlignSelected={handleAlignSelected}
@@ -10745,7 +11456,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 onDetachTemplate={handleDetachTemplate}
                 onMutateSelectedNode={(mut, label) => {
                   setStepWiredInteraction(true);
-                  setStepWiredReason(label ? label.slice(0, 14) : '配置交互');
+                  setStepWiredReason(label ? label.slice(0, 14) : tr('配置交互', 'Edit interaction'));
                   mutateSelectedNode(mut, label, undefined, false);
                 }}
                 onRenameEventAction={handleRenameEventAction}
@@ -10772,22 +11483,33 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             {simError}
           </span>
           <button type='button' className='mini-pill-btn' onClick={() => setSimError('')}>
-            关闭
+            {tr('关闭', 'Close')}
           </button>
         </div>
       )}
 
       {/* Bottom Telemetry & Kernel Status Bar */}
-      <footer className='studio-statusbar' data-testid='studio-statusbar'>
+      <footer
+        className='studio-statusbar'
+        data-testid='studio-statusbar'
+        data-kernel-state={kernelStatus}
+      >
         <div>
           {kernelStatus === 'ready' && (
-            <span className='metric-ok'>● gui-wasm Kernel Ready (LVGL 9.5 + FreeType)</span>
+            <span className='metric-ok'>
+              {tr('● LVGL 9.5 内核就绪 (FreeType)', '● LVGL 9.5 Kernel Ready (FreeType)')}
+            </span>
           )}
           {kernelStatus === 'booting' && (
-            <span className='metric-warn'>◌ Loading brookesia_gui_wasm.wasm...</span>
+            <span className='metric-warn'>
+              {tr('◌ 正在加载 LVGL WASM 内核…', '◌ Loading LVGL WASM kernel…')}
+            </span>
           )}
           {kernelStatus === 'error' && (
-            <span className='metric-err'>✕ Kernel Error: {kernelError}</span>
+            <span className='metric-err'>
+              {tr('✕ 内核错误: ', '✕ Kernel Error: ')}
+              {kernelError}
+            </span>
           )}
           {kernelError && kernelStatus === 'ready' && (
             <span className='metric-warn' style={{ marginLeft: 12 }}>
@@ -10812,16 +11534,30 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
-              title={`按 Ctrl+Z 将撤销：${history[historyIndex].label}`}
+              title={tr(
+                `按 Ctrl+Z 将撤销：${history[historyIndex].label}`,
+                `Press Ctrl+Z to undo: ${history[historyIndex].label}`,
+              )}
             >
-              可撤销: {history[historyIndex].label}
+              {tr('可撤销: ', 'Undo: ')}
+              {history[historyIndex].label}
             </span>
           )}
-          <span>zoom: {Math.round(viewport.zoom * 100)}%</span>
-          <span>init: {metrics.initMs}ms</span>
-          <span>load: {metrics.lastLoadMs}ms</span>
-          <span>update: {metrics.lastUpdateMs}ms</span>
-          <span>frames: {metrics.lastFrameQueryMs}ms</span>
+          <span>
+            {tr('缩放', 'Zoom')}: {Math.round(viewport.zoom * 100)}%
+          </span>
+          <span>
+            {tr('初始化', 'Init')}: {metrics.initMs}ms
+          </span>
+          <span>
+            {tr('加载', 'Load')}: {metrics.lastLoadMs}ms
+          </span>
+          <span>
+            {tr('更新', 'Update')}: {metrics.lastUpdateMs}ms
+          </span>
+          <span>
+            {tr('布局', 'Frames')}: {metrics.lastFrameQueryMs}ms
+          </span>
         </div>
       </footer>
 
@@ -10830,13 +11566,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         <div className='modal-backdrop' onClick={() => setImportModalOpen(false)}>
           <div className='modal-card' onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>打开已有工程</strong>
+              <strong>{tr('打开已有工程', 'Open Existing Project')}</strong>
               <span style={{ fontSize: 11, color: '#94a3b8' }}>
-                选择目录、ZIP 或 JSON，切换前会备份当前工程。
+                {tr(
+                  '选择目录、ZIP 或 JSON，切换前会备份当前工程。',
+                  'Pick a directory, ZIP, or JSON. Current project is backed up before switching.',
+                )}
               </span>
             </div>
 
-            <div role='tablist' aria-label='导入方式' className='project-location-actions'>
+            <div
+              role='tablist'
+              aria-label={tr('导入方式', 'Import method')}
+              className='project-location-actions'
+            >
               {(['directory', 'zip', 'json'] as const).map((mode) => (
                 <button
                   key={mode}
@@ -10851,13 +11594,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     setImportError('');
                   }}
                 >
-                  {mode === 'directory' ? '打开目录' : mode === 'zip' ? '导入 ZIP' : '粘贴 JSON'}
+                  {mode === 'directory'
+                    ? tr('打开目录', 'Open Directory')
+                    : mode === 'zip'
+                      ? tr('导入 ZIP', 'Import ZIP')
+                      : tr('粘贴 JSON', 'Paste JSON')}
                 </button>
               ))}
             </div>
             <div id='import-panel-directory' role='tabpanel' hidden={importMode !== 'directory'}>
               <p style={{ fontSize: 12 }}>
-                打开完整工程目录后，修改会自动保存到该目录。Runtime 资源会以只读方式打开。
+                {tr(
+                  '打开完整工程目录后，修改会自动保存到该目录。Runtime 资源会以只读方式打开。',
+                  'Opening a full project directory enables auto-save to disk. Runtime assets open read-only.',
+                )}
               </p>
               {localFsStatus.available && (
                 <div
@@ -10882,7 +11632,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       fontFamily: 'Consolas, monospace',
                       fontSize: 11,
                     }}
-                    placeholder='输入本地工程目录路径，或点右侧选择文件夹'
+                    placeholder={tr(
+                      '输入本地工程目录路径，或点右侧选择文件夹',
+                      'Enter a local project folder path, or pick one on the right',
+                    )}
                     value={openDirPathInput}
                     onChange={(e) => setOpenDirPathInput(e.target.value)}
                   />
@@ -10892,7 +11645,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     className='studio-btn'
                     onClick={() => void handleOpenLocalDirectory()}
                   >
-                    <FolderUp size={13} /> 选择目录并打开
+                    <FolderUp size={13} /> {tr('选择目录并打开', 'Pick Folder & Open')}
                   </button>
                   <button
                     type='button'
@@ -10901,7 +11654,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     disabled={!openDirPathInput.trim()}
                     onClick={() => void handleOpenLocalDirectory(openDirPathInput)}
                   >
-                    打开路径
+                    {tr('打开路径', 'Open Path')}
                   </button>
                 </div>
               )}
@@ -10912,13 +11665,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   className='studio-btn'
                   onClick={() => dirUploadRef.current?.click()}
                 >
-                  <FolderUp size={13} /> 导入本地目录副本
+                  <FolderUp size={13} /> {tr('导入本地目录副本', 'Import Local Directory Copy')}
                 </button>
               )}
             </div>
             <div id='import-panel-zip' role='tabpanel' hidden={importMode !== 'zip'}>
               <p style={{ fontSize: 12 }}>
-                ZIP 会导入为独立副本，不会自动写回之前的工程目录。导入后请选择保存位置。
+                {tr(
+                  'ZIP 会导入为独立副本，不会自动写回之前的工程目录。导入后请选择保存位置。',
+                  'ZIP imports as a detached copy and will not overwrite your previous directory. Pick a save location afterward.',
+                )}
               </p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
@@ -10927,15 +11683,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   className='studio-btn active'
                   onClick={() => zipUploadRef.current?.click()}
                 >
-                  <Package size={13} /> 导入 .zip 工程/资源包
+                  <Package size={13} /> {tr('导入 .zip 工程/资源包', 'Import .zip Project / Bundle')}
                 </button>
                 <button
                   type='button'
                   className='studio-btn'
                   onClick={() => handleExportZip('full-studio')}
-                  title='下载包含编辑元数据、画布分辨率和参考线的完整工程存档'
+                  title={tr(
+                    '下载包含编辑元数据、画布分辨率和参考线的完整工程存档',
+                    'Download a full project archive including editor metadata, resolution, and guides',
+                  )}
                 >
-                  <FolderDown size={13} /> 导入前备份当前工程 (.zip)
+                  <FolderDown size={13} />{' '}
+                  {tr('导入前备份当前工程 (.zip)', 'Backup Current Project (.zip)')}
                 </button>
                 <input
                   ref={zipUploadRef}
@@ -10965,11 +11725,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               </div>
             </div>
             <div id='import-panel-json' role='tabpanel' hidden={importMode !== 'json'}>
-              <p style={{ fontSize: 12 }}>粘贴 Figma、AI 或其他工具导出的 Brookesia JSON。</p>
+              <p style={{ fontSize: 12 }}>
+                {tr(
+                  '粘贴 Figma、AI 或其他工具导出的 Brookesia JSON。',
+                  'Paste Brookesia JSON exported from Figma, AI, or other tools.',
+                )}
+              </p>
               <textarea
                 className='json-textarea'
                 data-testid='input-import-json'
-                placeholder='在此粘贴要导入的 JSON'
+                placeholder={tr('在此粘贴要导入的 JSON', 'Paste JSON to import here')}
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
               />
@@ -10987,7 +11752,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   style={{ marginRight: 'auto' }}
                   onClick={() => void handleRestoreLastBackup()}
                 >
-                  ↩ 恢复上次备份 ({lastBackup.projectName})
+                  {tr(
+                    `↩ 恢复上次备份 (${lastBackup.projectName})`,
+                    `↩ Restore Last Backup (${lastBackup.projectName})`,
+                  )}
                 </button>
               )}
               <button
@@ -10995,7 +11763,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='studio-btn'
                 onClick={() => setImportModalOpen(false)}
               >
-                取消
+                {tr('取消', 'Cancel')}
               </button>
               {importMode === 'json' && (
                 <button
@@ -11004,7 +11772,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   disabled={!importText.trim()}
                   onClick={handleConfirmImport}
                 >
-                  解析文本并载入画布
+                  {tr('解析文本并载入画布', 'Parse & Load onto Canvas')}
                 </button>
               )}
             </div>
@@ -11026,7 +11794,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         notice={exportNotice}
         onSavePathChange={setSaveFullDirInput}
         onPickDirectory={(isCurrent) =>
-          handlePickLocalDirectory('选择工程保存目录', {
+          handlePickLocalDirectory(tr('选择工程保存目录', 'Choose Project Save Directory'), {
             canCommit: () =>
               isCurrent() &&
               renderedWorkspaceGeneration === workspaceGenRef.current &&
@@ -11045,16 +11813,29 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         <div className='modal-backdrop' onClick={() => setExportModalOpen(false)}>
           <div className='modal-card' onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>导出 JSON UI 0.1.1 资源包</strong>
+              <strong>{tr('导出 JSON UI 0.1.1 资源包', 'Export JSON UI 0.1.1 Bundle')}</strong>
               {(() => {
                 const blockerDiags = diagnostics.filter((d) => d.severity === 'error');
                 const compatWarnings = diagnostics.filter((d) => d.severity === 'warning');
                 const blockerCount = blockerDiags.length + (kernelError ? 1 : 0);
                 const totalIssues = blockerCount + compatWarnings.length + overflowFrames.length;
                 const parts: string[] = [];
-                if (blockerCount > 0) parts.push(`${blockerCount} 结构错误`);
-                if (compatWarnings.length > 0) parts.push(`${compatWarnings.length} 兼容性警告`);
-                if (overflowFrames.length > 0) parts.push(`${overflowFrames.length} 画布越界/裁切`);
+                if (blockerCount > 0)
+                  parts.push(tr(`${blockerCount} 结构错误`, `${blockerCount} structural error(s)`));
+                if (compatWarnings.length > 0)
+                  parts.push(
+                    tr(
+                      `${compatWarnings.length} 兼容性警告`,
+                      `${compatWarnings.length} compatibility warning(s)`,
+                    ),
+                  );
+                if (overflowFrames.length > 0)
+                  parts.push(
+                    tr(
+                      `${overflowFrames.length} 画布越界/裁切`,
+                      `${overflowFrames.length} overflow / clipping`,
+                    ),
+                  );
                 return (
                   <span
                     data-testid='export-diagnostics-summary'
@@ -11063,9 +11844,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       color: blockerCount > 0 ? '#f87171' : totalIssues > 0 ? '#fbbf24' : '#34d399',
                     }}
                   >
-                    交付检查：
+                    {tr('交付检查：', 'Delivery check: ')}
                     {totalIssues === 0
-                      ? '0 错误 · 0 警告（结构、兼容与画布边界均通过）'
+                      ? tr(
+                          '0 错误 · 0 警告（结构、兼容与画布边界均通过）',
+                          '0 errors · 0 warnings (structure, compatibility & bounds passed)',
+                        )
                       : parts.join(' · ')}
                   </span>
                 );
@@ -11091,13 +11875,25 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                       lineHeight: 1.45,
                     }}
                   >
-                    说明：<strong>[结构错误]</strong> 会阻止固件解析；<strong>[兼容性]</strong>{' '}
-                    指缺字、无效绑定字段或固件限制等配置风险；<strong>[越界/裁切]</strong>{' '}
-                    指控件超出父容器或屏幕边界。
+                    {tr('说明：', 'Legend: ')}
+                    <strong>{tr('[结构错误]', '[Structural Error]')}</strong>{' '}
+                    {tr('会阻止固件解析；', 'blocks firmware parsing; ')}
+                    <strong>{tr('[兼容性]', '[Compatibility]')}</strong>{' '}
+                    {tr(
+                      '指缺字、无效绑定字段或固件限制等配置风险；',
+                      'flags missing glyphs, invalid binding fields, or firmware limits; ',
+                    )}
+                    <strong>{tr('[越界/裁切]', '[Overflow]')}</strong>{' '}
+                    {tr(
+                      '指控件超出父容器或屏幕边界。',
+                      'flags widgets extending past parent or screen bounds.',
+                    )}
                   </div>
                   {kernelError && (
                     <div className='export-warning-item is-error'>
-                      <span className='export-warn-tag is-error'>结构错误</span>
+                      <span className='export-warn-tag is-error'>
+                        {tr('结构错误', 'Structural Error')}
+                      </span>
                       <span style={{ flex: 1 }}>{kernelError}</span>
                     </div>
                   )}
@@ -11124,7 +11920,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                             style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}
                           >
                             <span className={`export-warn-tag ${isErr ? 'is-error' : 'is-warn'}`}>
-                              {isErr ? '结构错误' : '兼容性'}
+                              {isErr
+                                ? tr('结构错误', 'Structural Error')
+                                : tr('兼容性', 'Compatibility')}
                             </span>
                             <code
                               style={{
@@ -11144,7 +11942,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                 className='mini-pill-btn active'
                                 onClick={() => handleRepairNodeFontToZh(d.nodePath!)}
                               >
-                                一键切 Noto
+                                {tr('一键切 Noto', 'Switch to Noto')}
                               </button>
                             )}
                             {d.fixKind === 'fix-binding-field' && d.nodePath && d.fixToken && (
@@ -11155,7 +11953,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                   handleRepairIncompatibleBindingField(d.nodePath!, d.fixToken!)
                                 }
                               >
-                                一键修绑定
+                                {tr('一键修绑定', 'Fix Binding')}
                               </button>
                             )}
                             {d.fixKind === 'split-aot-binding-key' && d.nodePath && d.fixToken && (
@@ -11167,7 +11965,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                   handleRepairAotBindingTypeConflict(d.nodePath!, d.fixToken!)
                                 }
                               >
-                                拆分为文字键 (AOT)
+                                {tr('拆分为文字键 (AOT)', 'Split Text Key (AOT)')}
                               </button>
                             )}
                             {d.nodePath && (
@@ -11187,7 +11985,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                                   }
                                 }}
                               >
-                                定位节点
+                                {tr('定位节点', 'Locate')}
                               </button>
                             )}
                           </div>
@@ -11201,10 +11999,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   {overflowFrames.map((ov, idx) => {
                     const ovScreen = ov.path.split('/').filter(Boolean)[0] ?? '';
                     const dirParts: string[] = [];
-                    if (ov.overflowRight > 0) dirParts.push(`右超 ${ov.overflowRight}px`);
-                    if (ov.overflowBottom > 0) dirParts.push(`下超 ${ov.overflowBottom}px`);
-                    if (ov.overflowLeft > 0) dirParts.push(`左超 ${ov.overflowLeft}px`);
-                    if (ov.overflowTop > 0) dirParts.push(`上超 ${ov.overflowTop}px`);
+                    if (ov.overflowRight > 0)
+                      dirParts.push(tr(`右超 ${ov.overflowRight}px`, `right +${ov.overflowRight}px`));
+                    if (ov.overflowBottom > 0)
+                      dirParts.push(
+                        tr(`下超 ${ov.overflowBottom}px`, `bottom +${ov.overflowBottom}px`),
+                      );
+                    if (ov.overflowLeft > 0)
+                      dirParts.push(tr(`左超 ${ov.overflowLeft}px`, `left +${ov.overflowLeft}px`));
+                    if (ov.overflowTop > 0)
+                      dirParts.push(tr(`上超 ${ov.overflowTop}px`, `top +${ov.overflowTop}px`));
                     return (
                       <div
                         key={`exp-ov-${idx}`}
@@ -11223,7 +12027,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                           <div
                             style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}
                           >
-                            <span className='export-warn-tag is-overflow'>越界/裁切</span>
+                            <span className='export-warn-tag is-overflow'>
+                              {tr('越界/裁切', 'Overflow')}
+                            </span>
                             <code style={{ fontSize: 10.5 }}>{ov.path}</code>
                           </div>
                           <button
@@ -11241,11 +12047,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                               }
                             }}
                           >
-                            定位节点
+                            {tr('定位节点', 'Locate')}
                           </button>
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>
-                          控件超出边界（{dirParts.join('，')}），设备端可能被裁切
+                          {tr(
+                            `控件超出边界（${dirParts.join('，')}），设备端可能被裁切`,
+                            `Widget overflows bounds (${dirParts.join(', ')}) and may be clipped on device`,
+                          )}
                         </div>
                       </div>
                     );
@@ -11265,10 +12074,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   lineHeight: 1.45,
                 }}
               >
-                提示：当前工程有 {Object.keys(sidecarMeta.bindingFormats).length}{' '}
-                处单位前后缀格式（如 % / °C），保存在完整工程 ZIP 的 <code>studio.meta.json</code>{' '}
-                中供本地预览；Runtime ZIP 仅导出标准 0.1.1
-                JSON（真机如需零代码带单位，请在绑定卡点「拆成 数值+单位 行」）。
+                {tr(
+                  `提示：当前工程有 ${Object.keys(sidecarMeta.bindingFormats).length} 处单位前后缀格式（如 % / °C），保存在完整工程 ZIP 的 `,
+                  `Note: This project has ${Object.keys(sidecarMeta.bindingFormats).length} prefix/suffix unit format(s) (e.g. % / °C) stored in `,
+                )}
+                <code>studio.meta.json</code>{' '}
+                {tr(
+                  '中供本地预览；Runtime ZIP 仅导出标准 0.1.1 JSON（真机如需零代码带单位，请在绑定卡点「拆成 数值+单位 行」）。',
+                  'for local preview; Runtime ZIP exports standard 0.1.1 JSON only (use "Split into Value + Unit Row" in the binding card for zero-code units on device).',
+                )}
               </div>
             )}
 
@@ -11287,7 +12101,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 }}
               >
                 <span style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                  本地工程目录：
+                  {tr('本地工程目录：', 'Local Project Folder:')}
                 </span>
                 <input
                   type='text'
@@ -11301,8 +12115,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   }}
                   placeholder={
                     localFsStatus.defaultRootDir
-                      ? `例如 ${localFsStatus.defaultRootDir}`
-                      : '输入或选择工程保存目录'
+                      ? tr(
+                          `例如 ${localFsStatus.defaultRootDir}`,
+                          `e.g. ${localFsStatus.defaultRootDir}`,
+                        )
+                      : tr('输入或选择工程保存目录', 'Enter or pick a project save folder')
                   }
                   value={saveFullDirInput}
                   onChange={(e) => setSaveFullDirInput(e.target.value)}
@@ -11312,9 +12129,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   data-testid='btn-pick-save-local-dir'
                   className='studio-btn'
                   onClick={() => {
-                    void handlePickLocalDirectory('选择完整工程本地保存目录', {
-                      defaultPath: saveFullDirInput || localFsStatus.defaultRootDir,
-                    }).then((picked) => {
+                    void handlePickLocalDirectory(
+                      tr('选择完整工程本地保存目录', 'Choose Full Project Save Directory'),
+                      {
+                        defaultPath: saveFullDirInput || localFsStatus.defaultRootDir,
+                      },
+                    ).then((picked) => {
                       if (picked) {
                         setSaveFullDirInput(picked);
                         void handleSaveToLocalDirectory('full-studio', picked);
@@ -11322,7 +12142,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     });
                   }}
                 >
-                  选择目录
+                  {tr('选择目录', 'Pick Folder')}
                 </button>
                 <button
                   type='button'
@@ -11331,7 +12151,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   disabled={!saveFullDirInput.trim()}
                   onClick={() => void handleSaveToLocalDirectory('full-studio', saveFullDirInput)}
                 >
-                  保存完整工程到此目录
+                  {tr('保存完整工程到此目录', 'Save Full Project Here')}
                 </button>
               </div>
             )}
@@ -11351,7 +12171,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 }}
               >
                 <span style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                  Runtime 衍生产物目录：
+                  {tr('Runtime 衍生产物目录：', 'Runtime Output Folder:')}
                 </span>
                 <input
                   type='text'
@@ -11363,7 +12183,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     fontFamily: 'Consolas, monospace',
                     fontSize: 11,
                   }}
-                  placeholder='输入独立的 Runtime 输出目录（不可与完整工程根目录相同）'
+                  placeholder={tr(
+                    '输入独立的 Runtime 输出目录（不可与完整工程根目录相同）',
+                    'Enter a separate Runtime output folder (must differ from project root)',
+                  )}
                   value={runtimeExportDirInput}
                   onChange={(e) => setRuntimeExportDirInput(e.target.value)}
                 />
@@ -11373,7 +12196,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   className='studio-btn'
                   onClick={() => {
                     void handlePickLocalDirectory(
-                      '另选一个独立的 Runtime 衍生产物输出目录（不可为当前完整工程根目录）',
+                      tr(
+                        '另选一个独立的 Runtime 衍生产物输出目录（不可为当前完整工程根目录）',
+                        'Choose a separate Runtime output directory (must not be the project root)',
+                      ),
                       { defaultPath: runtimeExportDirInput || localFsStatus.defaultRootDir },
                     ).then((picked) => {
                       if (picked) {
@@ -11383,7 +12209,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     });
                   }}
                 >
-                  选择目录
+                  {tr('选择目录', 'Pick Folder')}
                 </button>
                 <button
                   type='button'
@@ -11394,11 +12220,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     void handleSaveToLocalDirectory('runtime-only', runtimeExportDirInput)
                   }
                 >
-                  导出 Runtime 到此目录
+                  {tr('导出 Runtime 到此目录', 'Export Runtime Here')}
                 </button>
                 <span style={{ flexBasis: '100%', color: 'var(--text-secondary)' }}>
-                  目录管理清单 <code>.brookesia-studio-files.json</code>{' '}
-                  用于后续更新和过期资源清理，写入结果会单独列出该文件。
+                  {tr('目录管理清单 ', 'Directory manifest ')}
+                  <code>.brookesia-studio-files.json</code>{' '}
+                  {tr(
+                    '用于后续更新和过期资源清理，写入结果会单独列出该文件。',
+                    'tracks managed files for future updates and cleanup; it is listed separately in write results.',
+                  )}
                 </span>
               </div>
             )}
@@ -11411,12 +12241,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 onClick={() => handleExportZip('full-studio')}
               >
                 <strong>
-                  <Package size={13} style={{ verticalAlign: 'text-bottom' }} /> 完整工程
-                  ZIP（默认保存与交接物）
+                  <Package size={13} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                  {tr('完整工程 ZIP（默认保存与交接物）', 'Full Project ZIP (Default Backup & Handoff)')}
                 </strong>
                 <span>
-                  包含 runtime/ 与 studio.meta.json（画布分辨率、参考线、单位格式与编辑器状态），
-                  适合团队交接、归档与继续编辑。
+                  {tr(
+                    '包含 runtime/ 与 studio.meta.json（画布分辨率、参考线、单位格式与编辑器状态），适合团队交接、归档与继续编辑。',
+                    'Includes runtime/ and studio.meta.json (canvas resolution, guides, unit formats, and editor state) for archiving and collaboration.',
+                  )}
                 </span>
               </button>
 
@@ -11427,12 +12259,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 onClick={() => handleExportZip('runtime-only')}
               >
                 <strong>
-                  <Package size={13} style={{ verticalAlign: 'text-bottom' }} /> Runtime ZIP（固件 /
-                  代码生成器衍生产物）
+                  <Package size={13} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                  {tr(
+                    'Runtime ZIP（固件 / 代码生成器衍生产物）',
+                    'Runtime ZIP (Firmware / Codegen Deliverable)',
+                  )}
                 </strong>
                 <span>
-                  仅作交付给 esp-brookesia 固件或 <code>jsonui_codegen</code> 自动转 LVGL C & CMake
-                  的衍生产物（根目录平铺 root.json，不含编辑元数据）。
+                  {tr('仅作交付给 esp-brookesia 固件或 ', 'For esp-brookesia firmware or ')}
+                  <code>jsonui_codegen</code>
+                  {tr(
+                    ' 自动转 LVGL C & CMake 的衍生产物（根目录平铺 root.json，不含编辑元数据）。',
+                    ' to generate LVGL C & CMake (flat root.json at archive root, without editor metadata).',
+                  )}
                 </span>
               </button>
 
@@ -11450,12 +12289,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 }
               >
                 <strong>
-                  <FolderDown size={13} style={{ verticalAlign: 'text-bottom' }} /> 另选目录导出
-                  Runtime 衍生产物
+                  <FolderDown size={13} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                  {tr('另选目录导出 Runtime 衍生产物', 'Export Runtime to Separate Folder')}
                 </strong>
                 <span>
-                  另选一个独立目录输出 root.json 与各子目录（不含
-                  studio.meta.json，不会写入当前完整工程根目录）。
+                  {tr(
+                    '另选一个独立目录输出 root.json 与各子目录（不含 studio.meta.json，不会写入当前完整工程根目录）。',
+                    'Writes root.json and assets to a separate directory (omits studio.meta.json and never writes to the full project root).',
+                  )}
                 </span>
               </button>
 
@@ -11466,10 +12307,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 onClick={handleExportBundleJson}
               >
                 <strong>
-                  <Download size={13} style={{ verticalAlign: 'text-bottom' }} /> 单文件 JSON
-                  Bundle（.bundle.json）
+                  <Download size={13} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                  {tr('单文件 JSON Bundle（.bundle.json）', 'Single-File JSON Bundle (.bundle.json)')}
                 </strong>
-                <span>导出兼容单文件 JSON（内含 base64 二进制资源与 studioMeta）。</span>
+                <span>
+                  {tr(
+                    '导出兼容单文件 JSON（内含 base64 二进制资源与 studioMeta）。',
+                    'Exports a compatible single-file JSON containing base64 binary assets and studioMeta.',
+                  )}
+                </span>
               </button>
             </div>
 
@@ -11525,7 +12371,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     }}
                   >
                     <strong style={{ color: 'var(--text-primary)' }}>
-                      下一步：交给 esp-brookesia 转 C 并生成 CMake（MR !135）
+                      {tr(
+                        '下一步：交给 esp-brookesia 转 C 并生成 CMake',
+                        'Next: Generate LVGL C & CMake with esp-brookesia',
+                      )}
                     </strong>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <select
@@ -11568,10 +12417,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                         }}
                       >
                         {aotCopyStatus === 'copied'
-                          ? '✓ 已复制命令'
+                          ? tr('✓ 已复制命令', '✓ Command Copied')
                           : aotCopyStatus === 'failed'
-                            ? '复制失败，请手动复制'
-                            : '复制转 C 命令'}
+                            ? tr('复制失败，请手动复制', 'Copy failed, copy manually')
+                            : tr('复制转 C 命令', 'Copy Codegen Command')}
                       </button>
                     </div>
                   </div>
@@ -11593,12 +12442,23 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                     {aotCmd}
                   </pre>
                   <div style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                    下载上方 Runtime ZIP 并解压后，将 <code>./runtime/root.json</code>{' '}
-                    替换为实际解压路径，在 <code>esp-brookesia</code>{' '}
-                    仓库根目录执行该命令即可自动生成原生 LVGL C 代码、
-                    <code>file_list_gen.cmake</code> 与 ESP-IDF 工程；业务逻辑请写在生成的{' '}
-                    <code>user/app_hooks.cpp</code> 中，后续重导 UI（<code>--force</code>
-                    ）不会覆盖业务代码。
+                    {tr('下载上方 Runtime ZIP 并解压后，将 ', 'Download and extract Runtime ZIP above, replace ')}
+                    <code>./runtime/root.json</code>{' '}
+                    {tr('替换为实际解压路径，在 ', 'with the extracted path, and run this command at the root of ')}
+                    <code>esp-brookesia</code>{' '}
+                    {tr(
+                      '仓库根目录执行该命令即可自动生成原生 LVGL C 代码、',
+                      'to generate native LVGL C code, ',
+                    )}
+                    <code>file_list_gen.cmake</code>{' '}
+                    {tr(
+                      '与 ESP-IDF 工程；业务逻辑请写在生成的 ',
+                      'and an ESP-IDF project. Put custom business logic in ',
+                    )}
+                    <code>user/app_hooks.cpp</code>{' '}
+                    {tr('中，后续重导 UI（', '; subsequent UI re-exports (')}
+                    <code>--force</code>
+                    {tr('）不会覆盖业务代码。', ') will not overwrite it.')}
                   </div>
                 </div>
               );
@@ -11623,14 +12483,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             )}
 
             <div className='export-howto-box'>
-              <strong>导出后如何使用？</strong>
+              <strong>{tr('导出后如何使用？', 'How to use exported files')}</strong>
               <div>
-                1. 直接运行或生成 C 代码：选择「Runtime ZIP」或「写入本地目录」，以里面的{' '}
-                <code>root.json</code> 作为入口交给代码生成器或模拟器。
+                {tr(
+                  '1. 直接运行或生成 C 代码：选择「Runtime ZIP」或「写入本地目录」，以里面的 ',
+                  '1. Firmware / C codegen: pick "Runtime ZIP" or "Export Runtime to Separate Folder" and pass ',
+                )}
+                <code>root.json</code>{' '}
+                {tr('作为入口交给代码生成器或模拟器。', 'to jsonui_codegen or the simulator.')}
               </div>
               <div>
-                2. 团队协作与继续编辑：选择「完整工程 ZIP」，下次点顶部「导入 → 选择
-                .zip」即可还原画布、分辨率和参考线。
+                {tr(
+                  '2. 团队协作与继续编辑：选择「完整工程 ZIP」，下次点顶部「导入 → 选择 .zip」即可还原画布、分辨率和参考线。',
+                  '2. Collaboration & archiving: pick "Full Project ZIP" and reopen via top-bar Import → Import ZIP to restore canvas, resolution, and guides.',
+                )}
               </div>
             </div>
 
@@ -11640,7 +12506,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='studio-btn'
                 onClick={() => setExportModalOpen(false)}
               >
-                关闭
+                {tr('关闭', 'Close')}
               </button>
             </div>
           </div>
@@ -11651,12 +12517,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       {showCustomResolutionModal && (
         <div className='modal-backdrop' onClick={() => setShowCustomResolutionModal(false)}>
           <div className='modal-card' style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
-            <strong>自定义设备屏幕分辨率</strong>
+            <strong>{tr('自定义设备屏幕分辨率', 'Custom Device Screen Resolution')}</strong>
             <div style={{ fontSize: 11.5, color: '#94a3b8', lineHeight: 1.45 }}>
-              整个工程的所有页面共用同一个屏幕分辨率；切换尺寸后，固定宽高的控件不会自动缩放，越界控件会在画布和检查面板中提示。
+              {tr(
+                '整个工程的所有页面共用同一个屏幕分辨率；切换尺寸后，固定宽高的控件不会自动缩放，越界控件会在画布和检查面板中提示。',
+                'All screens in this project share one screen resolution. Fixed-size widgets do not auto-scale; overflowing widgets are highlighted on canvas and in diagnostics.',
+              )}
             </div>
             <div className='prop-grid'>
-              <span className='prop-label'>宽度 (px)</span>
+              <span className='prop-label'>{tr('宽度 (px)', 'Width (px)')}</span>
               <input
                 type='number'
                 min={120}
@@ -11665,7 +12534,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 value={customWidthDraft}
                 onChange={(e) => setCustomWidthDraft(e.target.value)}
               />
-              <span className='prop-label'>高度 (px)</span>
+              <span className='prop-label'>{tr('高度 (px)', 'Height (px)')}</span>
               <input
                 type='number'
                 min={120}
@@ -11681,7 +12550,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 className='studio-btn'
                 onClick={() => setShowCustomResolutionModal(false)}
               >
-                取消
+                {tr('取消', 'Cancel')}
               </button>
               <button
                 type='button'
@@ -11693,7 +12562,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   void handleChangeResolution(w, h, sidecarMeta.screenShape ?? 'rect');
                 }}
               >
-                应用分辨率
+                {tr('应用分辨率', 'Apply Resolution')}
               </button>
             </div>
           </div>

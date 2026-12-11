@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { GitBranch, Play, Plus, Trash2 } from 'lucide-react';
+import { useI18n } from '../i18n/index.ts';
 import type { ActionSourceMeta } from '../ir/bundle-ops.ts';
 import type {
   JsonUiScreenAsset,
@@ -37,6 +38,7 @@ export function ScreenFlowPanel({
   onRemoveTransition,
   onTestTriggerFlow,
 }: ScreenFlowPanelProps) {
+  const { tr } = useI18n();
   const formatScreenLabel = (sid: string) => {
     const alias = sidecarMeta?.nodes[`/${sid}`]?.displayName;
     return alias ? `${alias} (${sid})` : `/${sid}`;
@@ -52,11 +54,15 @@ export function ScreenFlowPanel({
     return (
       <div className='palette-scroll' data-testid='screenflow-panel'>
         <div className='panel-section-header' style={{ paddingLeft: 0, paddingRight: 0 }}>
-          <span>页面流转状态机 (screenFlow)</span>
+          <span>{tr('页面流转状态机 (screenFlow)', 'Screen Flow (screenFlow)')}</span>
         </div>
         <div style={{ padding: '14px 4px', fontSize: 12, color: '#94a3b8', lineHeight: 1.5 }}>
-          当前工程还没有定义 <code>screenFlow</code>
-          。创建一个主流程即可在「交互实测」模式中支持按钮真跳转。
+          {tr('当前工程还没有定义 ', 'This project has no ')}
+          <code>screenFlow</code>
+          {tr(
+            '。创建一个主流程即可在「交互实测」模式中支持按钮真跳转。',
+            ' yet. Create a main flow to enable real screen navigation in Interactive Preview.',
+          )}
         </div>
         <button
           type='button'
@@ -64,7 +70,7 @@ export function ScreenFlowPanel({
           className='studio-btn active'
           onClick={onEnsureMainFlow}
         >
-          <Plus size={13} /> 初始化 flows/main.json
+          <Plus size={13} /> {tr('初始化 flows/main.json', 'Initialize flows/main.json')}
         </button>
       </div>
     );
@@ -95,15 +101,21 @@ export function ScreenFlowPanel({
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
       >
         <span>
-          <GitBranch size={11} style={{ verticalAlign: 'text-bottom' }} /> 流程: {mainFlow.id}
+          <GitBranch size={11} style={{ verticalAlign: 'text-bottom' }} /> {tr('流程:', 'Flow:')}{' '}
+          {mainFlow.id}
         </span>
-        <span style={{ fontSize: 10, color: '#38bdf8' }}>{transitions.length} 跳转</span>
+        <span style={{ fontSize: 10, color: '#38bdf8' }}>
+          {tr(
+            `${transitions.length} 跳转`,
+            `${transitions.length} ${transitions.length === 1 ? 'transition' : 'transitions'}`,
+          )}
+        </span>
       </div>
 
       {/* Initial Screen Picker */}
       <div className='asset-card'>
         <div className='prop-grid'>
-          <span className='prop-label'>initial</span>
+          <span className='prop-label'>{tr('入口页', 'Initial')}</span>
           <select
             data-testid='screenflow-initial-select'
             className='prop-select'
@@ -136,9 +148,10 @@ export function ScreenFlowPanel({
           </defs>
 
           {/* Edges */}
-          {transitions.map((tr, tIdx) => {
-            const sources = tr.from && tr.from.length > 0 ? tr.from : [mainFlow.initial];
-            const dstPos = nodePositions.get(tr.to);
+          {transitions.map((transition, tIdx) => {
+            const sources =
+              transition.from && transition.from.length > 0 ? transition.from : [mainFlow.initial];
+            const dstPos = nodePositions.get(transition.to);
             if (!dstPos) return null;
             return sources.map((src, sIdx) => {
               const srcPos = nodePositions.get(src);
@@ -200,7 +213,11 @@ export function ScreenFlowPanel({
                   fill={isInit ? 'var(--accent-emerald)' : 'var(--text-muted)'}
                   fontSize={9}
                 >
-                  {isInit ? '● INITIAL' : isActive ? 'ACTIVE' : 'SCREEN'}
+                  {isInit
+                    ? tr('● 入口页', '● INITIAL')
+                    : isActive
+                      ? tr('当前页', 'ACTIVE')
+                      : tr('页面', 'SCREEN')}
                 </text>
               </g>
             );
@@ -209,14 +226,17 @@ export function ScreenFlowPanel({
       </div>
 
       {/* Transition List */}
-      <div className='widget-group-title'>路由跳转规则 (transitions)</div>
+      <div className='widget-group-title'>{tr('路由跳转规则', 'Transitions')}</div>
       {transitions.length === 0 ? (
         <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
-          暂无跳转规则，请在下方新增规则或在控件交互面板绑定页面跳转。
+          {tr(
+            '暂无跳转规则，请在下方新增规则或在控件交互面板绑定页面跳转。',
+            "No transitions yet. Add one below or bind navigation in a widget's Interaction panel.",
+          )}
         </div>
       ) : (
-        transitions.map((tr, idx) => {
-          const sources = actionSources?.get(tr.action) ?? [];
+        transitions.map((transition, idx) => {
+          const sources = actionSources?.get(transition.action) ?? [];
           return (
             <div key={`tr-${idx}`} className='asset-card' data-testid={`flow-transition-${idx}`}>
               <div
@@ -228,25 +248,25 @@ export function ScreenFlowPanel({
                 }}
               >
                 <span style={{ fontSize: 11, color: 'var(--text-primary)' }}>
-                  {tr.from && tr.from.length > 0
-                    ? tr.from.map(formatScreenLabel).join(', ')
-                    : '* (任意页)'}{' '}
-                  → <strong>{formatScreenLabel(tr.to)}</strong>
+                  {transition.from && transition.from.length > 0
+                    ? transition.from.map(formatScreenLabel).join(', ')
+                    : tr('* (任意页)', '* (Any screen)')}{' '}
+                  → <strong>{formatScreenLabel(transition.to)}</strong>
                 </span>
                 <div className='mini-pill-group'>
                   <button
                     type='button'
                     data-testid={`btn-test-flow-${idx}`}
                     className='mini-pill-btn active'
-                    title='在画布测试触发此流程跳转'
-                    onClick={() => onTestTriggerFlow(mainFlow.id, tr.action)}
+                    title={tr('在画布测试触发此流程跳转', 'Test this transition on the canvas')}
+                    onClick={() => onTestTriggerFlow(mainFlow.id, transition.action)}
                   >
-                    <Play size={9} /> 触发
+                    <Play size={9} /> {tr('触发', 'Trigger')}
                   </button>
                   <button
                     type='button'
                     className='layer-icon-btn'
-                    title='删除规则'
+                    title={tr('删除规则', 'Delete transition')}
                     onClick={() => onRemoveTransition(mainFlow.id, idx)}
                   >
                     <Trash2 size={10} />
@@ -260,7 +280,7 @@ export function ScreenFlowPanel({
                   fontFamily: 'Consolas, monospace',
                 }}
               >
-                action: {tr.action}
+                action: {transition.action}
               </div>
               {sources.length > 0 ? (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 3 }}>
@@ -270,17 +290,23 @@ export function ScreenFlowPanel({
                       type='button'
                       className='mini-pill-btn'
                       style={{ fontSize: 10 }}
-                      title={`点击跳转到 /${src.screenId} 并选中 ${src.nodePath}`}
+                      title={tr(
+                        `点击跳转到 /${src.screenId} 并选中 ${src.nodePath}`,
+                        `Jump to /${src.screenId} and select ${src.nodePath}`,
+                      )}
                       onClick={() => onNavigateToSourceNode?.(src.screenId, src.nodePath)}
                     >
-                      触发源: /{src.screenId} ·{' '}
+                      {tr('触发源:', 'Source:')} /{src.screenId} ·{' '}
                       {src.labelText ? `${src.labelText} (${src.nodeId})` : src.nodeId}
                     </button>
                   ))}
                 </div>
               ) : (
                 <div style={{ fontSize: 10, color: '#fbbf24', marginTop: 2 }}>
-                  未检测到绑定此 action 的控件（请在控件「交互」面板绑定）
+                  {tr(
+                    '未检测到绑定此 action 的控件（请在控件「交互」面板绑定）',
+                    "No widget bound to this action yet (bind it in a widget's Interaction panel)",
+                  )}
                 </div>
               )}
             </div>
@@ -289,17 +315,17 @@ export function ScreenFlowPanel({
       )}
 
       {/* Add Transition Form */}
-      <div className='widget-group-title'>+ 新增跳转连线</div>
+      <div className='widget-group-title'>{tr('+ 新增跳转连线', '+ Add Transition')}</div>
       <div className='asset-card'>
         <div className='prop-grid'>
-          <span className='prop-label'>from</span>
+          <span className='prop-label'>{tr('来源页', 'From')}</span>
           <select
             data-testid='flow-new-from'
             className='prop-select'
             value={fromScreen}
             onChange={(e) => setFromScreen(e.target.value)}
           >
-            <option value='*'>* (任意当前屏)</option>
+            <option value='*'>{tr('* (任意当前屏)', '* (Any screen)')}</option>
             {screenIds.map((sid) => (
               <option key={sid} value={sid}>
                 /{sid}
@@ -307,7 +333,7 @@ export function ScreenFlowPanel({
             ))}
           </select>
 
-          <span className='prop-label'>action</span>
+          <span className='prop-label'>{tr('动作名', 'Action')}</span>
           <input
             data-testid='flow-new-action'
             className='prop-input'
@@ -315,7 +341,7 @@ export function ScreenFlowPanel({
             onChange={(e) => setActionName(e.target.value)}
           />
 
-          <span className='prop-label'>to</span>
+          <span className='prop-label'>{tr('目标页', 'To')}</span>
           <select
             data-testid='flow-new-to'
             className='prop-select'
@@ -344,7 +370,7 @@ export function ScreenFlowPanel({
             });
           }}
         >
-          <Plus size={12} /> 添加跳转规则
+          <Plus size={12} /> {tr('添加跳转规则', 'Add Transition')}
         </button>
       </div>
     </div>

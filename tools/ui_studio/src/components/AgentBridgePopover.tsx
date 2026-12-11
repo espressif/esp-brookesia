@@ -1,6 +1,7 @@
 import { Bot, Check, Copy, Link2, RefreshCw, RotateCcw, Sparkles, Terminal, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from '../browser-clipboard.ts';
+import { useI18n } from '../i18n/index.ts';
 import type {
   AgentActivityLogItem,
   AgentBridgeConnectionStatus,
@@ -47,6 +48,7 @@ export function AgentBridgePopover({
   onUndo,
   onClose,
 }: AgentBridgePopoverProps) {
+  const { locale, tr } = useI18n();
   const [connectTab, setConnectTab] = useState<'url' | 'plugin'>('url');
   const [copiedKey, setCopiedKey] = useState<string>('');
   const [copyFallback, setCopyFallback] = useState<{ label: string; text: string } | null>(null);
@@ -113,26 +115,38 @@ export function AgentBridgePopover({
 
   const statusBadge = (() => {
     if (agentBusyLabel) {
-      return { color: '#38bdf8', text: `执行中：${agentBusyLabel}` };
+      return {
+        color: '#38bdf8',
+        text: tr(`执行中：${agentBusyLabel}`, `Running: ${agentBusyLabel}`),
+      };
     }
     switch (connectionStatus) {
       case 'ready':
         return {
           color: '#34d399',
           text: requirePairingCode
-            ? '在线实时桥已连接（凭配对码独占当前画布）'
-            : '本地实时桥已连接（MCP 可直接读写此画布）',
+            ? tr(
+                '在线实时桥已连接（凭配对码独占当前画布）',
+                'Online live bridge connected (canvas locked by pairing code)',
+              )
+            : tr(
+                '本地实时桥已连接（MCP 可直接读写此画布）',
+                'Local live bridge connected (MCP can read & write this canvas)',
+              ),
         };
       case 'connecting':
       case 'probing':
-        return { color: '#fbbf24', text: '正在探测实时桥…' };
+        return { color: '#fbbf24', text: tr('正在探测实时桥…', 'Probing live bridge...') };
       case 'disconnected':
-        return { color: '#f87171', text: '连接已断开，正在重连…' };
+        return { color: '#f87171', text: tr('连接已断开，正在重连…', 'Disconnected, reconnecting...') };
       case 'unavailable':
       default:
         return {
           color: '#94a3b8',
-          text: '当前为纯静态页面（使用便携包或本地 Node 启动器即可开启实时桥）',
+          text: tr(
+            '当前为纯静态页面（使用便携包或本地 Node 启动器即可开启实时桥）',
+            'Static page mode (use the portable bundle or local Node runner to enable live bridge)',
+          ),
         };
     }
   })();
@@ -166,13 +180,13 @@ export function AgentBridgePopover({
           style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: 13 }}
         >
           <Bot size={15} color='#38bdf8' />
-          <span>Agent 实时协作 (MCP)</span>
+          <span>{tr('Agent 实时协作 (MCP)', 'Agent Live Collaboration (MCP)')}</span>
         </div>
         <button
           type='button'
           className='studio-btn ghost icon-only'
           onClick={onClose}
-          title='关闭面板'
+          title={tr('关闭面板', 'Close panel')}
         >
           <X size={13} />
         </button>
@@ -224,7 +238,7 @@ export function AgentBridgePopover({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: '#94a3b8', fontSize: 11.5 }}>画布配对码</span>
+            <span style={{ color: '#94a3b8', fontSize: 11.5 }}>{tr('画布配对码', 'Canvas Pairing Code')}</span>
             <code
               data-testid='agent-pairing-code-value'
               style={{
@@ -246,10 +260,10 @@ export function AgentBridgePopover({
               className='studio-btn ghost'
               style={{ fontSize: 11, padding: '2px 7px', height: 22 }}
               onClick={() => void copyText('code', pairingCode)}
-              title='复制 6 位配对码'
+              title={tr('复制 6 位配对码', 'Copy 6-digit pairing code')}
             >
               {copiedKey === 'code' ? <Check size={11} color='#34d399' /> : <Copy size={11} />}
-              {copiedKey === 'code' ? '已复制' : '复制'}
+              {copiedKey === 'code' ? tr('已复制', 'Copied') : tr('复制', 'Copy')}
             </button>
             <button
               type='button'
@@ -259,7 +273,10 @@ export function AgentBridgePopover({
                 invalidateCopies();
                 onRotatePairingCode();
               }}
-              title='刷新配对码（旧链接立即失效）'
+              title={tr(
+                '刷新配对码（旧链接立即失效）',
+                'Rotate pairing code (invalidates previous links immediately)',
+              )}
             >
               <RefreshCw size={11} />
             </button>
@@ -280,10 +297,11 @@ export function AgentBridgePopover({
       >
         <div style={{ color: '#7dd3fc', fontWeight: 600, marginBottom: 3 }}>
           <Sparkles size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-          当前共享给 Agent 的焦点
+          {tr('当前共享给 Agent 的焦点', 'Current Focus Shared with Agent')}
         </div>
         <div style={{ color: '#cbd5e1', wordBreak: 'break-all', fontSize: 11.5 }}>
-          页面：<code>{activeScreenId}</code> · 选中：
+          {tr('页面：', 'Screen: ')}
+          <code>{activeScreenId}</code> · {tr('选中：', 'Selection: ')}
           <code>{selectedPaths.length > 0 ? selectedPaths.join(', ') : `/${activeScreenId}`}</code>
         </div>
       </div>
@@ -301,7 +319,12 @@ export function AgentBridgePopover({
             marginBottom: 6,
           }}
         >
-          <span>最近 AI 协作记录 ({activityLog.length})</span>
+          <span>
+            {tr(
+              `最近 AI 协作记录 (${activityLog.length})`,
+              `Recent AI Activity (${activityLog.length})`,
+            )}
+          </span>
           {activityLog.length > 0 && canUndo && (
             <button
               type='button'
@@ -309,7 +332,7 @@ export function AgentBridgePopover({
               style={{ fontSize: 11, padding: '2px 7px', height: 22 }}
               onClick={onUndo}
             >
-              <RotateCcw size={11} /> 撤回上一步
+              <RotateCcw size={11} /> {tr('撤回上一步', 'Undo Last')}
             </button>
           )}
         </div>
@@ -325,7 +348,10 @@ export function AgentBridgePopover({
               textAlign: 'center',
             }}
           >
-            暂无 AI 修改记录。用下方 URL 或一键命令接入后即可对话画图。
+            {tr(
+              '暂无 AI 修改记录。用下方 URL 或一键命令接入后即可对话画图。',
+              'No AI edits yet. Connect using the URL or one-line command below to design via chat.',
+            )}
           </div>
         ) : (
           <div
@@ -357,12 +383,12 @@ export function AgentBridgePopover({
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                   <span style={{ fontWeight: 600, color: '#e2e8f0' }}>{item.summary}</span>
                   <span style={{ color: '#64748b', fontSize: 10.5, flexShrink: 0 }}>
-                    {new Date(item.timestamp).toLocaleTimeString()}
+                    {new Date(item.timestamp).toLocaleTimeString(locale)}
                   </span>
                 </div>
                 {item.error ? (
                   <div style={{ color: '#fca5a5', fontSize: 11, marginTop: 2 }}>
-                    自动回滚：{item.error}
+                    {tr(`自动回滚：${item.error}`, `Auto-rolled back: ${item.error}`)}
                   </div>
                 ) : (
                   item.notes.length > 0 && (
@@ -393,7 +419,7 @@ export function AgentBridgePopover({
             style={{ flex: 1, fontSize: 11.5, height: 26 }}
             onClick={() => setConnectTab('url')}
           >
-            <Link2 size={11} /> 网址直连 (推荐 · 零安装)
+            <Link2 size={11} /> {tr('网址直连 (推荐 · 零安装)', 'Direct URL (Zero Install)')}
           </button>
           <button
             type='button'
@@ -402,7 +428,7 @@ export function AgentBridgePopover({
             style={{ flex: 1, fontSize: 11.5, height: 26 }}
             onClick={() => setConnectTab('plugin')}
           >
-            <Terminal size={11} /> 一键插件 (npx)
+            <Terminal size={11} /> {tr('一键插件 (npx)', 'One-Click Plugin (npx)')}
           </button>
         </div>
 
@@ -410,7 +436,10 @@ export function AgentBridgePopover({
           <div>
             {requirePairingCode && (
               <p style={{ margin: '0 0 5px', fontSize: 11, color: '#94a3b8' }}>
-                仅支持单行 URL 的客户端可使用下方兼容链接。链接查询串含配对码，请勿写入公开日志。
+                {tr(
+                  '仅支持单行 URL 的客户端可使用下方兼容链接。链接查询串含配对码，请勿写入公开日志。',
+                  'Clients that only accept a single URL can use the compatibility link below. It includes your pairing code—do not paste it into public logs.',
+                )}
               </p>
             )}
             <div
@@ -447,7 +476,11 @@ export function AgentBridgePopover({
                 onClick={() => void copyText('url', displayUrl)}
               >
                 {copiedKey === 'url' ? <Check size={11} color='#34d399' /> : <Copy size={11} />}
-                {copiedKey === 'url' ? '已复制' : requirePairingCode ? '复制兼容链接' : '复制 URL'}
+                {copiedKey === 'url'
+                  ? tr('已复制', 'Copied')
+                  : requirePairingCode
+                    ? tr('复制兼容链接', 'Copy Compat URL')
+                    : tr('复制 URL', 'Copy URL')}
               </button>
             </div>
             <div
@@ -462,8 +495,14 @@ export function AgentBridgePopover({
             >
               <span>
                 {requirePairingCode
-                  ? '推荐复制 JSON，通过 HTTP 请求头配对'
-                  : '填入上方 URL，或复制下方 JSON 配置'}
+                  ? tr(
+                      '推荐复制 JSON，通过 HTTP 请求头配对',
+                      'Recommended: copy JSON to pair via HTTP header',
+                    )
+                  : tr(
+                      '填入上方 URL，或复制下方 JSON 配置',
+                      'Paste the URL above or copy the JSON config below',
+                    )}
               </span>
               <button
                 type='button'
@@ -473,7 +512,7 @@ export function AgentBridgePopover({
                 onClick={() => void copyText('json', urlMcpSnippet)}
               >
                 {copiedKey === 'json' ? <Check size={10} color='#34d399' /> : <Copy size={10} />}
-                {copiedKey === 'json' ? '已复制' : 'JSON'}
+                {copiedKey === 'json' ? tr('已复制', 'Copied') : 'JSON'}
               </button>
             </div>
             <pre
@@ -502,8 +541,12 @@ export function AgentBridgePopover({
                 lineHeight: 1.5,
               }}
             >
-              使用 <code>@brookesia/app-dev-plugin</code> 一条命令自动写入 Cursor / Claude Code /
-              Codex / Windsurf 的 MCP 配置（内置 UI Studio 画布协作 + 构建仿真全套工具）：
+              {tr('使用 ', 'Use ')}
+              <code>@brookesia/app-dev-plugin</code>
+              {tr(
+                ' 一条命令自动写入 Cursor / Claude Code / Codex / Windsurf 的 MCP 配置（内置 UI Studio 画布协作 + 构建仿真全套工具）：',
+                ' to auto-configure MCP for Cursor / Claude Code / Codex / Windsurf in one command (includes UI Studio live canvas + build & simulation tools):',
+              )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <code
@@ -527,7 +570,7 @@ export function AgentBridgePopover({
                 onClick={() => void copyText('npx', NPX_PLUGIN_CMD)}
               >
                 {copiedKey === 'npx' ? <Check size={11} color='#34d399' /> : <Copy size={11} />}
-                {copiedKey === 'npx' ? '已复制' : '复制命令'}
+                {copiedKey === 'npx' ? tr('已复制', 'Copied') : tr('复制命令', 'Copy Command')}
               </button>
             </div>
           </div>
@@ -554,14 +597,19 @@ export function AgentBridgePopover({
                 marginBottom: 6,
               }}
             >
-              <span>浏览器暂时无法自动复制，请选中下方内容手动复制。</span>
+              <span>
+                {tr(
+                  '浏览器暂时无法自动复制，请选中下方内容手动复制。',
+                  'Automatic copy is unavailable in this browser. Select the text below to copy manually.',
+                )}
+              </span>
               <button
                 type='button'
                 className='studio-btn ghost'
                 style={{ fontSize: 10.5, padding: '1px 6px', height: 20 }}
                 onClick={() => setCopyFallback(null)}
               >
-                关闭
+                {tr('关闭', 'Close')}
               </button>
             </div>
             <textarea
@@ -596,8 +644,14 @@ export function AgentBridgePopover({
           }}
         >
           {autoExitIdleMs > 0
-            ? `退出说明：当前已启用空闲自动退出——当最后一个浏览器标签页断开且无活跃 MCP Agent 超过 ${Math.max(1, Math.round(autoExitIdleMs / 1000))} 秒后自动停止；也可直接关闭启动终端/窗口退出。`
-            : '退出说明：关闭浏览器标签页不会停止本地服务（重开页面即可续连）；关闭启动终端或轻量包窗口才算退出。'}
+            ? tr(
+                `退出说明：当前已启用空闲自动退出——当最后一个浏览器标签页断开且无活跃 MCP Agent 超过 ${Math.max(1, Math.round(autoExitIdleMs / 1000))} 秒后自动停止；也可直接关闭启动终端/窗口退出。`,
+                `Exit behavior: Idle auto-exit is enabled — the server stops ${Math.max(1, Math.round(autoExitIdleMs / 1000))}s after the last browser tab disconnects with no active MCP agent, or when you close the launch terminal/window.`,
+              )
+            : tr(
+                '退出说明：关闭浏览器标签页不会停止本地服务（重开页面即可续连）；关闭启动终端或轻量包窗口才算退出。',
+                'Exit behavior: Closing the browser tab does not stop the local server (reopen the page to reconnect); close the launch terminal or portable app window to exit.',
+              )}
         </div>
       </div>
     </div>

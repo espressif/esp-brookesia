@@ -13,6 +13,7 @@
  *   - Deterministic LVGL geometry diagnostics (canvas overflow, parent clipping, circular bezel clipping)
  */
 
+import { tr as localize } from '../i18n/index.ts';
 import {
   analyzeTemplateUsagesInBundle,
   applyStaggerEntranceToScreen,
@@ -1575,7 +1576,10 @@ function stripTemplateMasterActions(events: JsonUiEventBinding[], id: string, no
   for (const event of events) {
     if (!event.action) continue;
     notes.push(
-      `已从组件母版节点 '${id}' 移除静态事件 action '${event.action}'（避免多实例全局 action 冲突；请在实例化 overrides 中按需传入）`,
+      localize(
+        `已从组件母版节点 '${id}' 移除静态事件 action '${event.action}'（避免多实例全局 action 冲突；请在实例化 overrides 中按需传入）`,
+        `Removed static event action '${event.action}' from template master node '${id}' (avoids global action conflicts across instances; pass it in instance overrides instead)`,
+      ),
     );
     delete event.action;
   }
@@ -1906,7 +1910,10 @@ export function normalizeShorthandNode(
             'Instance override was updated while the template master still keeps width:"match". Update the template master via patch_template_master if all instances live in horizontal Flex rows.',
         });
         ctx.notes.push(
-          `横向 Flex 容器内检测到模板实例 '${id}' 继承了 width:'match'，已自动设为 width:'120dp' + flexGrow:1 以避免同位置重叠（母版仍保持 width:'match'）`,
+          localize(
+            `横向 Flex 容器内检测到模板实例 '${id}' 继承了 width:'match'，已自动设为 width:'120dp' + flexGrow:1 以避免同位置重叠（母版仍保持 width:'match'）`,
+            `Template instance '${id}' inside a horizontal Flex container inherited width:'match'; automatically set width:'120dp' + flexGrow:1 to prevent overlap (master keeps width:'match')`,
+          ),
         );
       }
     }
@@ -3681,7 +3688,7 @@ export function applyStudioOpsBatch(
             : workingMeta.canvasResolution.density;
         const nextShape = step.screenShape ?? 'rect';
         const initId = sanitizeIdentifier(step.initialScreenId, 'home');
-        const nextName = step.projectName?.trim() || '新建工程';
+        const nextName = step.projectName?.trim() || localize('新建工程', 'New Project');
         const initBg = step.bgColor?.trim() || '#090E17';
 
         if (
@@ -3751,7 +3758,10 @@ export function applyStudioOpsBatch(
         selectedPaths = [`/${initId}`];
         resetPlaceholderScreenId = step.initialScreenId ? null : initId;
         appliedNotes.push(
-          `已重置为空白工程 '${nextName}'（${cleanW}×${cleanH}${nextShape === 'circle' ? ' 圆屏' : ' 方屏'}，已清空旧页面/模板/样式/Token/元数据）`,
+          localize(
+            `已重置为空白工程 '${nextName}'（${cleanW}×${cleanH}${nextShape === 'circle' ? ' 圆屏' : ' 方屏'}，已清空旧页面/模板/样式/Token/元数据）`,
+            `Reset to blank project '${nextName}' (${cleanW}×${cleanH} ${nextShape === 'circle' ? 'round' : 'rect'}; cleared previous screens, templates, styles, tokens, and metadata)`,
+          ),
         );
         break;
       }
@@ -3800,7 +3810,10 @@ export function applyStudioOpsBatch(
           }
         }
         appliedNotes.push(
-          `画布规格设为 ${cleanW}×${cleanH}${nextShape === 'circle' ? ' 圆屏' : ' 方屏'}`,
+          localize(
+            `画布规格设为 ${cleanW}×${cleanH}${nextShape === 'circle' ? ' 圆屏' : ' 方屏'}`,
+            `Set canvas spec to ${cleanW}×${cleanH} (${nextShape === 'circle' ? 'round' : 'rect'})`,
+          ),
         );
         break;
       }
@@ -3829,7 +3842,9 @@ export function applyStudioOpsBatch(
           workingBundle.files[constFile] = constDoc;
           registerAssetOrderedInRoot(workingBundle.files, constFile);
           needsFullReload = true;
-          appliedNotes.push(`已更新常量 Token (${constFile})`);
+          appliedNotes.push(
+            localize(`已更新常量 Token (${constFile})`, `Updated constant tokens (${constFile})`),
+          );
         }
 
         if (step.styles && Object.keys(step.styles).length > 0) {
@@ -3909,7 +3924,9 @@ export function applyStudioOpsBatch(
           workingBundle.files[styleFile] = styleDoc;
           registerAssetOrderedInRoot(workingBundle.files, styleFile);
           needsFullReload = true;
-          appliedNotes.push(`已更新样式表 (${styleFile})`);
+          appliedNotes.push(
+            localize(`已更新样式表 (${styleFile})`, `Updated stylesheet (${styleFile})`),
+          );
         }
         break;
       }
@@ -4009,7 +4026,12 @@ export function applyStudioOpsBatch(
           registerAssetOrderedInRoot(workingBundle.files, filePath);
         }
         needsFullReload = true;
-        appliedNotes.push(`已定义可复用组件母版 '${templateId}'`);
+        appliedNotes.push(
+          localize(
+            `已定义可复用组件母版 '${templateId}'`,
+            `Defined reusable component template '${templateId}'`,
+          ),
+        );
         break;
       }
 
@@ -4026,7 +4048,12 @@ export function applyStudioOpsBatch(
         if (deleted.error) throw new Error(deleted.error);
         workingBundle = deleted.bundle;
         needsFullReload = true;
-        appliedNotes.push(`已删除未使用模板 '${rawTemplateId}'`);
+        appliedNotes.push(
+          localize(
+            `已删除未使用模板 '${rawTemplateId}'`,
+            `Deleted unused template '${rawTemplateId}'`,
+          ),
+        );
         break;
       }
 
@@ -4040,7 +4067,12 @@ export function applyStudioOpsBatch(
           const { counts, hasUnresolvedTemplateRef } = analyzeTemplateUsagesInBundle(workingBundle);
           let removedTemplates = 0;
           if (hasUnresolvedTemplateRef) {
-            appliedNotes.push('有组件引用无法静态解析，已保留所有模板');
+            appliedNotes.push(
+              localize(
+                '有组件引用无法静态解析，已保留所有模板',
+                'Kept all templates because some template references could not be statically resolved',
+              ),
+            );
           } else {
             const scopes = listManifestScopes(workingBundle);
             for (const tpl of listTemplatesInBundle(workingBundle)) {
@@ -4054,7 +4086,12 @@ export function applyStudioOpsBatch(
           }
           if (removedTemplates > 0) {
             needsFullReload = true;
-            summaryParts.push(`${removedTemplates} 个未用模板`);
+            summaryParts.push(
+              localize(
+                `${removedTemplates} 个未用模板`,
+                `${removedTemplates} unused template(s)`,
+              ),
+            );
           }
         }
 
@@ -4062,7 +4099,12 @@ export function applyStudioOpsBatch(
           const { used: usedRefs, hasUnresolvedDynamicRef } =
             collectUsedStyleRefsInBundle(workingBundle);
           if (hasUnresolvedDynamicRef) {
-            appliedNotes.push('检测到无法静态展开的样式或节点引用，已保守保留所有命名样式避免误删');
+            appliedNotes.push(
+              localize(
+                '检测到无法静态展开的样式或节点引用，已保守保留所有命名样式避免误删',
+                'Kept all named styles conservatively because some style or node references could not be statically expanded',
+              ),
+            );
           } else {
             let removedStyles = 0;
             const pruneStyleSet = (raw: unknown): unknown => {
@@ -4108,7 +4150,9 @@ export function applyStudioOpsBatch(
             }
             if (removedStyles > 0) {
               needsFullReload = true;
-              summaryParts.push(`${removedStyles} 条未用样式`);
+              summaryParts.push(
+                localize(`${removedStyles} 条未用样式`, `${removedStyles} unused style(s)`),
+              );
             }
           }
         }
@@ -4132,7 +4176,12 @@ export function applyStudioOpsBatch(
           }
           if (removedConsts > 0) {
             needsFullReload = true;
-            summaryParts.push(`${removedConsts} 个未用常量 Token`);
+            summaryParts.push(
+              localize(
+                `${removedConsts} 个未用常量 Token`,
+                `${removedConsts} unused constant token(s)`,
+              ),
+            );
           }
         }
 
@@ -4140,14 +4189,22 @@ export function applyStudioOpsBatch(
           const prunedMeta = pruneStaleSidecarMetadata(workingBundle, workingMeta);
           workingMeta = prunedMeta.meta;
           if (prunedMeta.prunedCount > 0) {
-            summaryParts.push(`${prunedMeta.prunedCount} 条过期元数据`);
+            summaryParts.push(
+              localize(
+                `${prunedMeta.prunedCount} 条过期元数据`,
+                `${prunedMeta.prunedCount} stale metadata entry(s)`,
+              ),
+            );
           }
         }
 
         appliedNotes.push(
           summaryParts.length > 0
-            ? `已清理未使用资产：${summaryParts.join('、')}`
-            : '未发现需要清理的未使用资产',
+            ? localize(
+                `已清理未使用资产：${summaryParts.join('、')}`,
+                `Pruned unused assets: ${summaryParts.join(', ')}`,
+              )
+            : localize('未发现需要清理的未使用资产', 'No unused assets found to prune'),
         );
         break;
       }
@@ -4186,7 +4243,10 @@ export function applyStudioOpsBatch(
         workingBundle = res.bundle;
         needsFullReload = true;
         appliedNotes.push(
-          `已修改组件母版 '${step.templateId}'（同步 ${res.instanceCount} 个实例）`,
+          localize(
+            `已修改组件母版 '${step.templateId}'（同步 ${res.instanceCount} 个实例）`,
+            `Updated component template '${step.templateId}' (synced ${res.instanceCount} instance(s))`,
+          ),
         );
         break;
       }
@@ -4211,7 +4271,12 @@ export function applyStudioOpsBatch(
         }
         workingBundle = extracted.bundle;
         needsFullReload = true;
-        appliedNotes.push(`已将 '${sourcePath}' 抽取为组件母版 '${extracted.templateId}'`);
+        appliedNotes.push(
+          localize(
+            `已将 '${sourcePath}' 抽取为组件母版 '${extracted.templateId}'`,
+            `Extracted '${sourcePath}' into component template '${extracted.templateId}'`,
+          ),
+        );
         break;
       }
 
@@ -4324,7 +4389,10 @@ export function applyStudioOpsBatch(
                 'Instance override was updated while the template master still keeps width:"match". Update the template master via patch_template_master if all instances live in horizontal Flex rows.',
             });
             appliedNotes.push(
-              `横向 Flex 容器内实例化 '${created.newPath}' 继承了 width:'match'，已自动设为 width:'120dp' + flexGrow:1 以避免重叠（母版仍保持 width:'match'）`,
+              localize(
+                `横向 Flex 容器内实例化 '${created.newPath}' 继承了 width:'match'，已自动设为 width:'120dp' + flexGrow:1 以避免重叠（母版仍保持 width:'match'）`,
+                `Instantiated '${created.newPath}' inside a horizontal Flex container inherited width:'match'; automatically set width:'120dp' + flexGrow:1 to prevent overlap (master keeps width:'match')`,
+              ),
             );
           }
         }
@@ -4332,7 +4400,12 @@ export function applyStudioOpsBatch(
         if (step.selectInserted !== false) {
           selectAndSyncScreen([created.newPath]);
         }
-        appliedNotes.push(`已实例化组件 '${step.templateId}' -> ${created.newPath}`);
+        appliedNotes.push(
+          localize(
+            `已实例化组件 '${step.templateId}' -> ${created.newPath}`,
+            `Instantiated template '${step.templateId}' -> ${created.newPath}`,
+          ),
+        );
         break;
       }
 
@@ -4562,7 +4635,12 @@ export function applyStudioOpsBatch(
         workingMeta = pruneStaleSidecarMetadata(workingBundle, workingMeta).meta;
         mergeCollectedBindingFormats(collectedFormats);
         needsFullReload = true;
-        appliedNotes.push(`已构建页面 '${screenId}'（${children.length} 个顶层节点）`);
+        appliedNotes.push(
+          localize(
+            `已构建页面 '${screenId}'（${children.length} 个顶层节点）`,
+            `Built screen '${screenId}' (${children.length} top-level node(s))`,
+          ),
+        );
         break;
       }
 
@@ -4585,7 +4663,9 @@ export function applyStudioOpsBatch(
           selectedPaths = [`/${activeScreenId}`];
         }
         needsFullReload = true;
-        appliedNotes.push(`已删除页面 '${step.screenId}'`);
+        appliedNotes.push(
+          localize(`已删除页面 '${step.screenId}'`, `Deleted screen '${step.screenId}'`),
+        );
         break;
       }
 
@@ -4676,7 +4756,12 @@ export function applyStudioOpsBatch(
         if (step.selectInserted !== false && insertedPaths.length > 0) {
           selectAndSyncScreen(insertedPaths);
         }
-        appliedNotes.push(`已在 '${parentPath}' 插入 ${insertedPaths.length} 个节点`);
+        appliedNotes.push(
+          localize(
+            `已在 '${parentPath}' 插入 ${insertedPaths.length} 个节点`,
+            `Inserted ${insertedPaths.length} node(s) into '${parentPath}'`,
+          ),
+        );
         break;
       }
 
@@ -4781,7 +4866,12 @@ export function applyStudioOpsBatch(
         if (step.selectReplaced !== false) {
           selectAndSyncScreen([newPath]);
         }
-        appliedNotes.push(`已重构节点 '${targetPath}' -> '${newPath}'`);
+        appliedNotes.push(
+          localize(
+            `已重构节点 '${targetPath}' -> '${newPath}'`,
+            `Replaced node '${targetPath}' -> '${newPath}'`,
+          ),
+        );
         break;
       }
 
@@ -5372,7 +5462,12 @@ export function applyStudioOpsBatch(
           actionRenames,
           workingMeta.canvasResolution,
         ).bundle;
-        appliedNotes.push(`已更新 ${targets.length} 个节点的属性`);
+        appliedNotes.push(
+          localize(
+            `已更新 ${targets.length} 个节点的属性`,
+            `Updated properties on ${targets.length} node(s)`,
+          ),
+        );
         break;
       }
 
@@ -5449,7 +5544,12 @@ export function applyStudioOpsBatch(
           }));
         }
         workingBundle = draft.commit(screenBundle);
-        appliedNotes.push(`已转换容器 '${targetPath}' 布局为 ${step.mode}`);
+        appliedNotes.push(
+          localize(
+            `已转换容器 '${targetPath}' 布局为 ${step.mode}`,
+            `Converted container '${targetPath}' layout to ${step.mode}`,
+          ),
+        );
         break;
       }
 
@@ -5501,7 +5601,12 @@ export function applyStudioOpsBatch(
           moved.newPath,
         );
         selectAndSyncScreen([moved.newPath]);
-        appliedNotes.push(`已移动节点 '${step.path}' -> '${moved.newPath}'`);
+        appliedNotes.push(
+          localize(
+            `已移动节点 '${step.path}' -> '${moved.newPath}'`,
+            `Moved node '${step.path}' -> '${moved.newPath}'`,
+          ),
+        );
         break;
       }
 
@@ -5544,7 +5649,9 @@ export function applyStudioOpsBatch(
         ).bundle;
         workingMeta = pruneStaleSidecarMetadata(workingBundle, workingMeta).meta;
         selectedPaths = [screenRoot];
-        appliedNotes.push(`已删除 ${deletable.length} 个节点`);
+        appliedNotes.push(
+          localize(`已删除 ${deletable.length} 个节点`, `Deleted ${deletable.length} node(s)`),
+        );
         break;
       }
 
@@ -5653,7 +5760,10 @@ export function applyStudioOpsBatch(
         }
         needsFullReload = true;
         appliedNotes.push(
-          `批量替换颜色 ${step.fromColor} -> ${step.toColor}（更新 ${updatedCount} 处）`,
+          localize(
+            `批量替换颜色 ${step.fromColor} -> ${step.toColor}（更新 ${updatedCount} 处）`,
+            `Batch replaced color ${step.fromColor} -> ${step.toColor} (${updatedCount} updated)`,
+          ),
         );
         break;
       }
@@ -5679,8 +5789,14 @@ export function applyStudioOpsBatch(
         needsFullReload = true;
         appliedNotes.push(
           requestedAction && requestedAction !== wired.action
-            ? `已绑定交互跳转 '${sourcePath}' --(${wired.action}，原动作 '${requestedAction}' 已自动消歧避免全局冲突)--> '${step.targetScreenId}'`
-            : `已绑定交互跳转 '${sourcePath}' --(${wired.action})--> '${step.targetScreenId}'`,
+            ? localize(
+                `已绑定交互跳转 '${sourcePath}' --(${wired.action}，原动作 '${requestedAction}' 已自动消歧避免全局冲突)--> '${step.targetScreenId}'`,
+                `Wired flow transition '${sourcePath}' --(${wired.action}, disambiguated from '${requestedAction}' to avoid global conflicts)--> '${step.targetScreenId}'`,
+              )
+            : localize(
+                `已绑定交互跳转 '${sourcePath}' --(${wired.action})--> '${step.targetScreenId}'`,
+                `Wired flow transition '${sourcePath}' --(${wired.action})--> '${step.targetScreenId}'`,
+              ),
         );
         break;
       }
@@ -5699,7 +5815,12 @@ export function applyStudioOpsBatch(
           step.stepDelayMs ?? 70,
         );
         workingBundle = draft.commit(res.bundle);
-        appliedNotes.push(`已为页面 '${scrId}' 添加交错入场动效（${res.animatedCount} 个卡片）`);
+        appliedNotes.push(
+          localize(
+            `已为页面 '${scrId}' 添加交错入场动效（${res.animatedCount} 个卡片）`,
+            `Added staggered entrance animations to screen '${scrId}' (${res.animatedCount} card(s))`,
+          ),
+        );
         break;
       }
 
@@ -5762,7 +5883,12 @@ export function applyStudioOpsBatch(
             needsFullReload = true;
           }
         }
-        appliedNotes.push(`自动修复完成（共处理 ${fixedCount} 项规范诊断）`);
+        appliedNotes.push(
+          localize(
+            `自动修复完成（共处理 ${fixedCount} 项规范诊断）`,
+            `Auto-repair completed (${fixedCount} diagnostic item(s) fixed)`,
+          ),
+        );
         break;
       }
 
@@ -5788,7 +5914,7 @@ export function applyStudioOpsBatch(
     ? rawSummary.startsWith('🤖')
       ? rawSummary
       : `🤖 AI: ${rawSummary}`
-    : `🤖 AI: ${appliedNotes[0] ?? '设计调整'}`;
+    : `🤖 AI: ${appliedNotes[0] ?? localize('设计调整', 'Design Update')}`;
 
   return {
     bundle: workingBundle,

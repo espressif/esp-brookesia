@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import { base64ToUint8Array, uint8ArrayToBase64 } from './bundle-ops.ts';
 import {
   archiveEntriesToBundle,
@@ -247,7 +248,11 @@ export async function openLocalProjectViaServer(
     entries?: Array<{ path: string; base64: string }>;
   };
   if (!res.ok || !data.ok || !Array.isArray(data.entries) || !data.revision) {
-    throw Object.assign(new Error(data.error || `无法打开本地目录 (${res.status})`), {
+    throw Object.assign(
+      new Error(
+        data.error || tr(`无法打开本地目录 (${res.status})`, `Failed to open local directory (${res.status})`),
+      ),
+      {
       dirPath: data.dirPath,
       code: data.code,
       status: res.status,
@@ -295,7 +300,10 @@ export async function getLocalProjectInfoViaServer(dirPath: string): Promise<Loc
   });
   const result = await response.json();
   if (!response.ok || !result.ok) {
-    throw new Error(result.error || `无法读取工程文件 (${response.status})`);
+    throw new Error(
+      result.error ||
+        tr(`无法读取工程文件 (${response.status})`, `Failed to read project files (${response.status})`),
+    );
   }
   return result as LocalProjectInfo;
 }
@@ -308,7 +316,10 @@ export async function revealLocalProjectViaServer(dirPath: string): Promise<void
   });
   const result = await response.json();
   if (!response.ok || !result.ok) {
-    throw new Error(result.error || `无法打开文件夹 (${response.status})`);
+    throw new Error(
+      result.error ||
+        tr(`无法打开文件夹 (${response.status})`, `Failed to reveal folder (${response.status})`),
+    );
   }
 }
 
@@ -381,7 +392,11 @@ export async function saveLocalProjectViaServer(opts: {
     savedAt?: number;
   };
   if (!res.ok || !data.ok || (layout === 'full-studio' && !data.revision)) {
-    throw Object.assign(new Error(data.error || `写入本地目录失败 (${res.status})`), {
+    throw Object.assign(
+      new Error(
+        data.error || tr(`写入本地目录失败 (${res.status})`, `Failed to write to local directory (${res.status})`),
+      ),
+      {
       statusCode: res.status,
       code: data.code,
       latestMtimeMs: data.latestMtimeMs,

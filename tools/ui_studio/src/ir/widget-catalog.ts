@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import type { JsonUiNode, JsonUiNodeType } from './types.ts';
 
 export type WidgetPaletteCategory = 'layout' | 'basic' | 'input' | 'data';
@@ -69,13 +70,17 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'container',
     nodeType: 'container',
-    label: '容器 Frame',
+    get label() {
+      return tr('容器', 'Container');
+    },
     category: 'layout',
     shortcut: 'F',
     defaultWidth: 180,
     defaultHeight: 120,
     supportsChildren: true,
-    description: '自由定位或可嵌套的圆角卡片容器',
+    get description() {
+      return tr('自由定位或可嵌套的圆角卡片容器', 'Rounded card container supporting freeform or nested layout');
+    },
     buildNode: (id, opts) => ({
       type: 'container',
       id,
@@ -94,12 +99,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'flex_row',
     nodeType: 'container',
-    label: '横向 Flex',
+    get label() {
+      return tr('横向布局', 'Horizontal Flex');
+    },
     category: 'layout',
     defaultWidth: 220,
     defaultHeight: 72,
     supportsChildren: true,
-    description: '横向自动布局容器（支持拖拽重排）',
+    get description() {
+      return tr('横向自动布局容器（支持拖拽重排）', 'Horizontal auto-layout container with drag reordering');
+    },
     buildNode: (id, opts) => ({
       type: 'container',
       id,
@@ -124,12 +133,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'flex_column',
     nodeType: 'container',
-    label: '纵向 Flex',
+    get label() {
+      return tr('纵向布局', 'Vertical Flex');
+    },
     category: 'layout',
     defaultWidth: 180,
     defaultHeight: 140,
     supportsChildren: true,
-    description: '纵向自动布局容器（支持拖拽重排）',
+    get description() {
+      return tr('纵向自动布局容器（支持拖拽重排）', 'Vertical auto-layout container with drag reordering');
+    },
     buildNode: (id, opts) => ({
       type: 'container',
       id,
@@ -154,13 +167,17 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'label',
     nodeType: 'label',
-    label: '文本 Label',
+    get label() {
+      return tr('文本', 'Label');
+    },
     category: 'basic',
     shortcut: 'T',
     defaultWidth: 120,
     defaultHeight: 28,
     supportsChildren: false,
-    description: '支持中英混排与字体资源引用的文本标签',
+    get description() {
+      return tr('支持中英混排与字体资源引用的文本标签', 'Text label supporting multilingual glyphs and font references');
+    },
     buildNode: (id, opts) => ({
       type: 'label',
       id,
@@ -176,13 +193,17 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'button',
     nodeType: 'button',
-    label: '按钮 Button',
+    get label() {
+      return tr('按钮', 'Button');
+    },
     category: 'basic',
     shortcut: 'B',
     defaultWidth: 132,
     defaultHeight: 42,
     supportsChildren: true,
-    description: '标准按钮容器（自动内置子 label 节点）',
+    get description() {
+      return tr('标准按钮容器（自动内置子文本节点）', 'Standard button container with a built-in child label');
+    },
     buildNode: (id, opts) => ({
       type: 'button',
       id,
@@ -225,13 +246,17 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'image',
     nodeType: 'image',
-    label: '图片 Image',
+    get label() {
+      return tr('图片', 'Image');
+    },
     category: 'basic',
     shortcut: 'I',
     defaultWidth: 64,
     defaultHeight: 64,
     supportsChildren: false,
-    description: '位图图像控件（支持本地 PNG/JPG 上传与着色）',
+    get description() {
+      return tr('位图图像控件（支持本地 PNG/JPG 上传与着色）', 'Bitmap image widget supporting local PNG/JPG uploads and tinting');
+    },
     buildNode: (id, opts) => ({
       type: 'image',
       id,
@@ -245,13 +270,17 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'line',
     nodeType: 'line',
-    label: '折线 Line',
+    get label() {
+      return tr('折线', 'Line');
+    },
     category: 'basic',
     shortcut: 'L',
     defaultWidth: 140,
     defaultHeight: 40,
     supportsChildren: false,
-    description: '矢量折线/分隔线控件',
+    get description() {
+      return tr('矢量折线/分隔线控件', 'Vector polyline or divider widget');
+    },
     buildNode: (id, opts) => {
       const w = Math.round(opts?.width ?? 140);
       const h = Math.round(opts?.height ?? 40);
@@ -276,12 +305,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'switch',
     nodeType: 'switch',
-    label: '开关 Switch',
+    get label() {
+      return tr('开关', 'Switch');
+    },
     category: 'input',
     defaultWidth: 52,
     defaultHeight: 28,
     supportsChildren: false,
-    description: '圆角滑动开关（默认自带状态切换与事件上报）',
+    get description() {
+      return tr('圆角滑动开关（默认自带状态切换与事件上报）', 'Rounded toggle switch with built-in state and event reporting');
+    },
     buildNode: (id, opts) => ({
       type: 'switch',
       id,
@@ -314,12 +347,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'checkbox',
     nodeType: 'checkbox',
-    label: '复选框 Checkbox',
+    get label() {
+      return tr('复选框', 'Checkbox');
+    },
     category: 'input',
     defaultWidth: 132,
     defaultHeight: 28,
     supportsChildren: false,
-    description: '带文本标签的勾选控件',
+    get description() {
+      return tr('带文本标签的勾选控件', 'Checkbox control with an inline text label');
+    },
     buildNode: (id, opts) => ({
       type: 'checkbox',
       id,
@@ -337,12 +374,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'slider',
     nodeType: 'slider',
-    label: '滑条 Slider',
+    get label() {
+      return tr('滑条', 'Slider');
+    },
     category: 'input',
     defaultWidth: 180,
     defaultHeight: 16,
     supportsChildren: false,
-    description: '带渐进轨道与手柄的滑块',
+    get description() {
+      return tr('带渐进轨道与手柄的滑块', 'Range slider with gradient track and draggable knob');
+    },
     buildNode: (id, opts) => ({
       type: 'slider',
       id,
@@ -374,12 +415,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'textInput',
     nodeType: 'textInput',
-    label: '输入框 Input',
+    get label() {
+      return tr('输入框', 'Text Input');
+    },
     category: 'input',
     defaultWidth: 180,
     defaultHeight: 38,
     supportsChildren: false,
-    description: '单行或多行文本输入框',
+    get description() {
+      return tr('单行或多行文本输入框', 'Single-line or multi-line text input field');
+    },
     buildNode: (id, opts) => ({
       type: 'textInput',
       id,
@@ -405,12 +450,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'dropdown',
     nodeType: 'dropdown',
-    label: '下拉框 Dropdown',
+    get label() {
+      return tr('下拉框', 'Dropdown');
+    },
     category: 'input',
     defaultWidth: 150,
     defaultHeight: 36,
     supportsChildren: false,
-    description: '下拉菜单选择器',
+    get description() {
+      return tr('下拉菜单选择器', 'Dropdown option selector');
+    },
     buildNode: (id, opts) => ({
       type: 'dropdown',
       id,
@@ -433,12 +482,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'arc',
     nodeType: 'arc',
-    label: '圆弧仪表 Arc',
+    get label() {
+      return tr('圆弧仪表', 'Arc Gauge');
+    },
     category: 'data',
     defaultWidth: 120,
     defaultHeight: 120,
     supportsChildren: false,
-    description: '支持两色分段渐变与圆角端点的弧形控件',
+    get description() {
+      return tr('支持两色分段渐变与圆角端点的弧形控件', 'Arc gauge supporting two-color segmented gradients and rounded caps');
+    },
     buildNode: (id, opts) => ({
       type: 'arc',
       id,
@@ -471,12 +524,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'progressBar',
     nodeType: 'progressBar',
-    label: '进度条 Bar',
+    get label() {
+      return tr('进度条', 'Progress Bar');
+    },
     category: 'data',
     defaultWidth: 180,
     defaultHeight: 12,
     supportsChildren: false,
-    description: '水平进度指示条',
+    get description() {
+      return tr('水平进度指示条', 'Horizontal progress indicator bar');
+    },
     buildNode: (id, opts) => ({
       type: 'progressBar',
       id,
@@ -501,12 +558,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'spinner',
     nodeType: 'spinner',
-    label: '加载 Spinner',
+    get label() {
+      return tr('加载环', 'Spinner');
+    },
     category: 'data',
     defaultWidth: 44,
     defaultHeight: 44,
     supportsChildren: false,
-    description: '环形旋转等待指示器',
+    get description() {
+      return tr('环形旋转等待指示器', 'Circular rotating loading indicator');
+    },
     buildNode: (id, opts) => ({
       type: 'spinner',
       id,
@@ -528,12 +589,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'table',
     nodeType: 'table',
-    label: '表格 Table',
+    get label() {
+      return tr('表格', 'Table');
+    },
     category: 'data',
     defaultWidth: 220,
     defaultHeight: 108,
     supportsChildren: false,
-    description: '二维结构化数据表格',
+    get description() {
+      return tr('二维结构化数据表格', 'Two-dimensional structured data table');
+    },
     buildNode: (id, opts) => ({
       type: 'table',
       id,
@@ -561,12 +626,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'keyboard',
     nodeType: 'keyboard',
-    label: '键盘 Keyboard',
+    get label() {
+      return tr('键盘', 'Keyboard');
+    },
     category: 'input',
     defaultWidth: 320,
     defaultHeight: 148,
     supportsChildren: false,
-    description: '屏幕软键盘控件',
+    get description() {
+      return tr('屏幕软键盘控件', 'On-screen soft keyboard widget');
+    },
     buildNode: (id, opts) => ({
       type: 'keyboard',
       id,
@@ -580,12 +649,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'canvas',
     nodeType: 'canvas',
-    label: '画布 Canvas',
+    get label() {
+      return tr('画布', 'Canvas');
+    },
     category: 'data',
     defaultWidth: 96,
     defaultHeight: 64,
     supportsChildren: false,
-    description: '声明式像素命令画布',
+    get description() {
+      return tr('声明式像素命令画布', 'Declarative pixel command canvas');
+    },
     buildNode: (id, opts) => ({
       type: 'canvas',
       id,
@@ -601,12 +674,16 @@ export const WIDGET_PALETTE: WidgetPresetSpec[] = [
   {
     presetId: 'frameView',
     nodeType: 'frameView',
-    label: '帧视图 FrameView',
+    get label() {
+      return tr('帧视图', 'Frame View');
+    },
     category: 'data',
     defaultWidth: 160,
     defaultHeight: 120,
     supportsChildren: false,
-    description: '外部视频/离屏帧缓冲区绑定视图',
+    get description() {
+      return tr('外部视频/离屏帧缓冲区绑定视图', 'External video or off-screen framebuffer view');
+    },
     buildNode: (id, opts) => ({
       type: 'frameView',
       id,

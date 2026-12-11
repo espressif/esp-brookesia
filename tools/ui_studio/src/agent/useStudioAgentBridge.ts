@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   analyzeDeliveryVisualPreflight,
@@ -684,7 +685,7 @@ export function useStudioAgentBridge(
           };
         }
 
-        setAgentBusyLabel(batchReq.summary || 'AI 正在修改界面…');
+        setAgentBusyLabel(batchReq.summary || tr('AI 正在修改界面…', 'AI is updating the UI...'));
         let staged: StagedWasmCanvas | undefined;
         try {
           if (isCancelled()) {
@@ -704,7 +705,7 @@ export function useStudioAgentBridge(
             const errMsg =
               'LVGL WASM kernel is not ready yet; refusing to commit unvalidated canvas edits. Wait for UI Studio to finish booting and retry.';
             pushActivity({
-              summary: batchReq.summary || 'WASM 内核未就绪',
+              summary: batchReq.summary || tr('WASM 内核未就绪', 'WASM kernel not ready'),
               notes: [],
               status: 'rolled_back',
               error: errMsg,
@@ -735,7 +736,7 @@ export function useStudioAgentBridge(
           } catch (transformErr) {
             const msg = transformErr instanceof Error ? transformErr.message : String(transformErr);
             pushActivity({
-              summary: batchReq.summary || 'AI 操作校验未通过',
+              summary: batchReq.summary || tr('AI 操作校验未通过', 'AI operation validation failed'),
               notes: [],
               status: 'rolled_back',
               error: msg,
@@ -898,7 +899,12 @@ export function useStudioAgentBridge(
                 summary: transformed.commitLabel,
                 notes: transformed.appliedNotes,
                 status: 'rolled_back',
-                error: rb.rollbackError ? `${errMsg} (回滚恢复失败: ${rb.rollbackError})` : errMsg,
+                error: rb.rollbackError
+                  ? tr(
+                      `${errMsg} (回滚恢复失败: ${rb.rollbackError})`,
+                      `${errMsg} (rollback recovery failed: ${rb.rollbackError})`,
+                    )
+                  : errMsg,
               });
               return {
                 ok: false,
@@ -983,7 +989,12 @@ export function useStudioAgentBridge(
                 summary: transformed.commitLabel,
                 notes: transformed.appliedNotes,
                 status: 'rolled_back',
-                error: rb.rollbackError ? `${error} (回滚恢复失败: ${rb.rollbackError})` : error,
+                error: rb.rollbackError
+                  ? tr(
+                      `${error} (回滚恢复失败: ${rb.rollbackError})`,
+                      `${error} (rollback recovery failed: ${rb.rollbackError})`,
+                    )
+                  : error,
               });
               return {
                 ok: false,

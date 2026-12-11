@@ -67,7 +67,7 @@ function findChromeExecutable() {
 async function verifyAgentRegressions(browser) {
   const hub = createStudioAgentHub({ requirePairingCode: false, wsHeartbeatIntervalMs: 0 });
   const { server, url } = await startStaticServer(distDir, hub);
-  const page = await browser.newPage({ viewport: { width: 1520, height: 920 } });
+  const page = await browser.newPage({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
   const flowMessages = [];
   page.on('console', (msg) => {
     if (/\[studio_wasm\]|Screen flow transition:/.test(msg.text())) flowMessages.push(msg.text());
@@ -113,7 +113,7 @@ async function verifyAgentRegressions(browser) {
     await page.goto(url, { waitUntil: 'networkidle' });
     await page
       .getByTestId('studio-statusbar')
-      .filter({ hasText: 'Kernel Ready' })
+      .filter({ hasText: /Kernel Ready|内核就绪/ })
       .waitFor({ timeout: 15000 });
     await page
       .locator('[data-testid="btn-agent-popover"][title*="Agent 实时桥已连接"]')
@@ -334,7 +334,7 @@ async function run() {
 
   try {
     await verifyAgentRegressions(browser);
-    const page = await browser.newPage({ viewport: { width: 1520, height: 920 } });
+    const page = await browser.newPage({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
     await page.goto(url, { waitUntil: 'networkidle' });
@@ -342,15 +342,19 @@ async function run() {
     // Wait for gui-wasm kernel readiness
     await page.waitForFunction(
       () => {
-        const txt = document.querySelector('[data-testid="studio-statusbar"]')?.textContent || '';
-        return txt.includes('Kernel Ready') || txt.includes('Kernel Error');
+        const el = document.querySelector('[data-testid="studio-statusbar"]');
+        const state = el?.getAttribute('data-kernel-state');
+        return state === 'ready' || state === 'error';
       },
       null,
       { timeout: 15000 },
     );
 
+    const bootState = await page
+      .locator('[data-testid="studio-statusbar"]')
+      .getAttribute('data-kernel-state');
     const bootStatus = await page.locator('[data-testid="studio-statusbar"]').innerText();
-    if (!bootStatus.includes('Kernel Ready')) {
+    if (bootState !== 'ready') {
       throw new Error(`WASM kernel failed to boot: ${bootStatus}`);
     }
 
@@ -362,7 +366,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready') &&
+          ?.getAttribute('data-kernel-state') === 'ready' &&
         Boolean(document.querySelector('[data-testid="circle-bezel-outline"]')),
       null,
       { timeout: 15000 },
@@ -383,7 +387,7 @@ async function run() {
         () =>
           document
             .querySelector('[data-testid="studio-statusbar"]')
-            ?.textContent?.includes('Kernel Ready'),
+            ?.getAttribute('data-kernel-state') === 'ready',
         null,
         { timeout: 15000 },
       );
@@ -545,7 +549,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready'),
+          ?.getAttribute('data-kernel-state') === 'ready',
       null,
       { timeout: 15000 },
     );
@@ -575,7 +579,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready') &&
+          ?.getAttribute('data-kernel-state') === 'ready' &&
         Boolean(document.querySelector('[data-testid="circle-bezel-outline"]')),
       null,
       { timeout: 15000 },
@@ -630,7 +634,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready'),
+          ?.getAttribute('data-kernel-state') === 'ready',
       null,
       { timeout: 15000 },
     );
@@ -749,7 +753,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready'),
+          ?.getAttribute('data-kernel-state') === 'ready',
       null,
       { timeout: 15000 },
     );
@@ -878,7 +882,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready'),
+          ?.getAttribute('data-kernel-state') === 'ready',
       null,
       { timeout: 15000 },
     );
@@ -1035,7 +1039,7 @@ async function run() {
       () =>
         document
           .querySelector('[data-testid="studio-statusbar"]')
-          ?.textContent?.includes('Kernel Ready'),
+          ?.getAttribute('data-kernel-state') === 'ready',
       null,
       { timeout: 15000 },
     );

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n/index.ts';
 
 interface CanvasRulersProps {
   artboardWidth: number;
@@ -28,6 +29,7 @@ export function CanvasRulers({
   onStartDragGuide,
   onClearGuides,
 }: CanvasRulersProps) {
+  const { tr } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 800, height: 600 });
 
@@ -193,7 +195,17 @@ export function CanvasRulers({
         type='button'
         data-testid='ruler-corner-clear'
         className='canvas-ruler-corner'
-        title={guideCount > 0 ? `清空 ${guideCount} 条参考线` : '从顶/左标尺向画布拖拽可拉出参考线'}
+        title={
+          guideCount > 0
+            ? tr(
+                `清空 ${guideCount} 条参考线`,
+                `Clear ${guideCount} ${guideCount === 1 ? 'guide' : 'guides'}`,
+              )
+            : tr(
+                '从顶/左标尺向画布拖拽可拉出参考线',
+                'Drag from the top or left ruler onto the canvas to create a guide',
+              )
+        }
         onClick={(e) => {
           e.stopPropagation();
           if (guideCount > 0) onClearGuides();

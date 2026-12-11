@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import type { JsonUiPackageBundle, StudioSidecarMeta } from './types.ts';
 import {
   base64ToUint8Array,
@@ -166,7 +167,12 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
 
 async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('当前运行环境不支持 DEFLATE 解压');
+    throw new Error(
+      tr(
+        '当前运行环境不支持 DEFLATE 解压',
+        'DEFLATE decompression is not supported in this runtime environment.',
+      ),
+    );
   }
   const copy = new Uint8Array(compressed.byteLength);
   copy.set(compressed);
@@ -183,7 +189,7 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
 export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntry[]> {
   const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
   if (zipBytes.length < 22) {
-    throw new Error('ZIP 文件过小或损坏');
+    throw new Error(tr('ZIP 文件过小或损坏', 'ZIP archive is too small or corrupted.'));
   }
 
   // Locate EOCD signature 0x06054b50 from the end (max 64KB comment)
@@ -196,7 +202,12 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     }
   }
   if (eocdOffset < 0) {
-    throw new Error('未找到有效的 ZIP End-of-Central-Directory 记录');
+    throw new Error(
+      tr(
+        '未找到有效的 ZIP End-of-Central-Directory 记录',
+        'Valid ZIP End-of-Central-Directory record not found.',
+      ),
+    );
   }
 
   const entryCount = view.getUint16(eocdOffset + 10, true);
@@ -206,7 +217,12 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
 
   for (let i = 0; i < entryCount; i++) {
     if (cursor + 46 > zipBytes.length || view.getUint32(cursor, true) !== 0x02014b50) {
-      throw new Error(`ZIP Central Directory 第 ${i} 项解析失败`);
+      throw new Error(
+        tr(
+          `ZIP Central Directory 第 ${i} 项解析失败`,
+          `Failed to parse ZIP Central Directory entry #${i}.`,
+        ),
+      );
     }
     const method = view.getUint16(cursor + 10, true);
     const compressedSize = view.getUint32(cursor + 20, true);
@@ -226,7 +242,9 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
       localHeaderOffset + 30 > zipBytes.length ||
       view.getUint32(localHeaderOffset, true) !== 0x04034b50
     ) {
-      throw new Error(`ZIP Local File Header 无效: ${fileName}`);
+      throw new Error(
+        tr(`ZIP Local File Header 无效: ${fileName}`, `Invalid ZIP Local File Header: ${fileName}`),
+      );
     }
     const lNameLen = view.getUint16(localHeaderOffset + 26, true);
     const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
@@ -239,7 +257,12 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     } else if (method === 8) {
       data = await inflateRawBytes(rawSlice);
     } else {
-      throw new Error(`不支持的 ZIP 压缩算法 (${method}): ${fileName}`);
+      throw new Error(
+        tr(
+          `不支持的 ZIP 压缩算法 (${method}): ${fileName}`,
+          `Unsupported ZIP compression method (${method}): ${fileName}`,
+        ),
+      );
     }
 
     entries.push({ path: fileName.replace(/\\/g, '/'), data });
@@ -335,7 +358,12 @@ export function decodeStudioSidecar(value: unknown): StudioSidecarMeta {
       (dimension) => Number.isFinite(dimension) && dimension > 0,
     )
   ) {
-    throw new Error('无效的 studio.meta.json，缺少有效画布分辨率。');
+    throw new Error(
+      tr(
+        '无效的 studio.meta.json，缺少有效画布分辨率。',
+        'Invalid studio.meta.json: missing a valid canvas resolution.',
+      ),
+    );
   }
   return {
     ...meta,
@@ -369,7 +397,12 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
     normalized.find((e) => e.path.endsWith('/root.json'));
 
   if (!rootJsonEntry) {
-    throw new Error('目录或 ZIP 包内未找到 root.json（或 runtime/root.json）');
+    throw new Error(
+      tr(
+        '目录或 ZIP 包内未找到 root.json（或 runtime/root.json）',
+        'root.json (or runtime/root.json) was not found in the directory or ZIP archive.',
+      ),
+    );
   }
 
   const runtimePrefix = rootJsonEntry.path.slice(0, rootJsonEntry.path.length - 'root.json'.length);

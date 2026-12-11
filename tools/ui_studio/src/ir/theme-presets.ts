@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.ts';
 import type {
   JsonUiNode,
   JsonUiPackageBundle,
@@ -26,7 +27,9 @@ export interface SemanticThemePreset {
 export const SEMANTIC_THEME_PRESETS: SemanticThemePreset[] = [
   {
     id: 'dark_cyan',
-    name: '海湾深蓝',
+    get name() {
+      return tr('海湾深蓝', 'Deep Bay Blue');
+    },
     mode: 'dark',
     colors: {
       bgCanvas: '#090E17',
@@ -43,7 +46,9 @@ export const SEMANTIC_THEME_PRESETS: SemanticThemePreset[] = [
   },
   {
     id: 'light_clean',
-    name: '极简浅灰',
+    get name() {
+      return tr('极简浅灰', 'Minimal Light Gray');
+    },
     mode: 'light',
     colors: {
       bgCanvas: '#F1F5F9',
@@ -60,7 +65,9 @@ export const SEMANTIC_THEME_PRESETS: SemanticThemePreset[] = [
   },
   {
     id: 'emerald_dark',
-    name: '工业墨绿',
+    get name() {
+      return tr('工业墨绿', 'Industrial Emerald');
+    },
     mode: 'dark',
     colors: {
       bgCanvas: '#07110E',
@@ -77,7 +84,9 @@ export const SEMANTIC_THEME_PRESETS: SemanticThemePreset[] = [
   },
   {
     id: 'amber_night',
-    name: '暖琥珀夜',
+    get name() {
+      return tr('暖琥珀夜', 'Warm Amber Night');
+    },
     mode: 'dark',
     colors: {
       bgCanvas: '#130E09',
@@ -94,7 +103,9 @@ export const SEMANTIC_THEME_PRESETS: SemanticThemePreset[] = [
   },
   {
     id: 'violet_dusk',
-    name: '极光紫韵',
+    get name() {
+      return tr('极光紫韵', 'Aurora Violet');
+    },
     mode: 'dark',
     colors: {
       bgCanvas: '#0F0B1A',
@@ -111,7 +122,9 @@ export const SEMANTIC_THEME_PRESETS: SemanticThemePreset[] = [
   },
   {
     id: 'high_contrast',
-    name: '高对比护眼',
+    get name() {
+      return tr('高对比护眼', 'High Contrast');
+    },
     mode: 'dark',
     colors: {
       bgCanvas: '#000000',
@@ -158,14 +171,14 @@ export interface SemanticThemeImpact {
   templateCount: number;
 }
 
-const TOKEN_LABELS: Array<{ key: keyof SemanticThemePreset['colors']; label: string }> = [
-  { key: 'bgCanvas', label: '画布背景' },
-  { key: 'surfaceCard', label: '卡片表面' },
-  { key: 'surfaceElevated', label: '浮层表面' },
-  { key: 'borderSubtle', label: '边框线' },
-  { key: 'accentCyan', label: '主强调色' },
-  { key: 'textPrimary', label: '主文字' },
-  { key: 'textSecondary', label: '次文字' },
+const TOKEN_LABELS: Array<{ key: keyof SemanticThemePreset['colors']; zh: string; en: string }> = [
+  { key: 'bgCanvas', zh: '画布背景', en: 'Canvas Background' },
+  { key: 'surfaceCard', zh: '卡片表面', en: 'Card Surface' },
+  { key: 'surfaceElevated', zh: '浮层表面', en: 'Elevated Surface' },
+  { key: 'borderSubtle', zh: '边框线', en: 'Subtle Border' },
+  { key: 'accentCyan', zh: '主强调色', en: 'Primary Accent' },
+  { key: 'textPrimary', zh: '主文字', en: 'Primary Text' },
+  { key: 'textSecondary', zh: '次文字', en: 'Secondary Text' },
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -291,13 +304,13 @@ export function previewSemanticThemeImpact(
     }) ?? {};
   const existingColors = existingConst.data?.colors ?? {};
 
-  const tokenDiffs: SemanticThemeTokenDiff[] = TOKEN_LABELS.map(({ key, label }) => {
+  const tokenDiffs: SemanticThemeTokenDiff[] = TOKEN_LABELS.map(({ key, zh, en }) => {
     const rawBefore = existingColors[key];
     const before = typeof rawBefore === 'string' ? rawBefore : null;
     const after = preset.colors[key];
     return {
       key,
-      label,
+      label: tr(zh, en),
       before,
       after,
       changed: !before || before.toUpperCase() !== after.toUpperCase(),

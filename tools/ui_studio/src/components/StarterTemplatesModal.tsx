@@ -9,6 +9,7 @@ import {
   Sparkles,
   Watch,
 } from 'lucide-react';
+import { useI18n } from '../i18n/index.ts';
 import { sanitizeArchiveSlug } from '../ir/package-archive.ts';
 import { STARTER_TEMPLATES, type StarterTemplatePreset } from '../ir/starter-templates.ts';
 
@@ -58,6 +59,7 @@ export function StarterTemplatesModal({
   onOpenExistingDirectory,
   onOpenExistingZip,
 }: StarterTemplatesModalProps) {
+  const { tr } = useI18n();
   const [customW, setCustomW] = useState('480');
   const [customH, setCustomH] = useState('480');
   const [customShape, setCustomShape] = useState<'rect' | 'circle'>('rect');
@@ -84,16 +86,34 @@ export function StarterTemplatesModal({
     if (!localFsAvailable) return undefined;
     const cleanParent = parentDir.trim();
     if (!cleanParent) {
-      setDirError('请先选择新建工程的本地保存父目录（将自动在该目录下创建独立工程子目录）。');
+      setDirError(
+        tr(
+          '请先选择新建工程的本地保存父目录（将自动在该目录下创建独立工程子目录）。',
+          'Please choose a parent directory for the new project (a dedicated project subfolder will be created inside it).',
+        ),
+      );
       return undefined;
     }
     if (!/^(?:[A-Za-z]:[\\/]|[\\/]{2}|\/)/.test(cleanParent)) {
-      setDirError('请选择父目录或输入完整的绝对路径。');
+      setDirError(
+        tr(
+          '请选择父目录或输入完整的绝对路径。',
+          'Please choose a parent folder or enter a full absolute path.',
+        ),
+      );
       return undefined;
     }
     setDirError('');
     const displayTitle = title || fallbackName;
-    if (!window.confirm(`在此位置创建完整工程？\n${targetFor(displayTitle)}`)) return undefined;
+    if (
+      !window.confirm(
+        tr(
+          `在此位置创建完整工程？\n${targetFor(displayTitle)}`,
+          `Create full project at this location?\n${targetFor(displayTitle)}`,
+        ),
+      )
+    )
+      return undefined;
     return {
       parentDir: cleanParent,
       folderName: folderFor(displayTitle),
@@ -110,10 +130,14 @@ export function StarterTemplatesModal({
       <div className='modal-card starter-modal-card' onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <strong style={{ fontSize: 15 }}>新建工程或打开已有项目</strong>
+            <strong style={{ fontSize: 15 }}>
+              {tr('新建工程或打开已有项目', 'New Project or Open Existing')}
+            </strong>
             <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
-              从空白画布新建，或直接打开本地完整工程 / Figma · AI 导出的 Brookesia
-              JSON。正式工程以本地目录为准，浏览器缓存仅作崩溃恢复备份。
+              {tr(
+                '从空白画布新建，或直接打开本地完整工程 / Figma · AI 导出的 Brookesia JSON。正式工程以本地目录为准，浏览器缓存仅作崩溃恢复备份。',
+                'Start from a blank canvas or open an existing local project / Brookesia JSON exported from Figma or AI. Local folders are the source of truth; browser storage is only a crash-recovery backup.',
+              )}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -127,11 +151,12 @@ export function StarterTemplatesModal({
                   onClose();
                 }}
               >
-                ↩ 恢复备份{backupProjectName ? ` (${backupProjectName})` : ''}
+                {tr('↩ 恢复备份', '↩ Restore Backup')}
+                {backupProjectName ? ` (${backupProjectName})` : ''}
               </button>
             )}
             <button type='button' className='studio-btn' onClick={onClose}>
-              关闭
+              {tr('关闭', 'Close')}
             </button>
           </div>
         </div>
@@ -153,12 +178,23 @@ export function StarterTemplatesModal({
           >
             <div style={{ minWidth: 220, flex: 1 }}>
               <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
-                打开已有工程 / Figma · AI 生成的 Brookesia JSON
+                {tr(
+                  '打开已有工程 / Figma · AI 生成的 Brookesia JSON',
+                  'Open Existing Project / Figma & AI Brookesia JSON',
+                )}
               </strong>
               <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                完整工程目录（<code>runtime/</code> + <code>studio.meta.json</code>
-                ）打开后直接绑定本地工作区；纯 <code>root.json</code> Runtime
-                目录仅只读导入，不会自动覆盖源目录。
+                {tr('完整工程目录（', 'Full project folders (')}
+                <code>runtime/</code> + <code>studio.meta.json</code>
+                {tr(
+                  '）打开后直接绑定本地工作区；纯 ',
+                  ') bind directly to the local workspace; plain ',
+                )}
+                <code>root.json</code>
+                {tr(
+                  ' Runtime 目录仅只读导入，不会自动覆盖源目录。',
+                  ' Runtime folders open read-only and will not overwrite source files.',
+                )}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -172,7 +208,7 @@ export function StarterTemplatesModal({
                     onOpenExistingDirectory();
                   }}
                 >
-                  <FolderOpen size={12} /> 打开本地目录
+                  <FolderOpen size={12} /> {tr('打开本地目录', 'Open Local Folder')}
                 </button>
               )}
               {onOpenExistingZip && (
@@ -185,7 +221,7 @@ export function StarterTemplatesModal({
                     onOpenExistingZip();
                   }}
                 >
-                  <Package size={12} /> 导入 .zip 工程包
+                  <Package size={12} /> {tr('导入 .zip 工程包', 'Import .zip Archive')}
                 </button>
               )}
             </div>
@@ -210,7 +246,10 @@ export function StarterTemplatesModal({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>
-                新建工程本地保存位置（必填，自动创建工程子目录）
+                {tr(
+                  '新建工程本地保存位置（必填，自动创建工程子目录）',
+                  'Local Save Location for New Project (required; creates a project subfolder)',
+                )}
               </strong>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -219,7 +258,7 @@ export function StarterTemplatesModal({
                 data-testid='input-new-project-name'
                 className='prop-input'
                 style={{ width: 170, fontSize: 11.5 }}
-                placeholder='工程名称（留空用模板名）'
+                placeholder={tr('工程名称（留空用模板名）', 'Project name (defaults to template)')}
                 value={newProjectTitle}
                 onChange={(e) => setNewProjectTitle(e.target.value)}
               />
@@ -228,7 +267,11 @@ export function StarterTemplatesModal({
                 data-testid='input-new-project-dir'
                 className='prop-input'
                 style={{ flex: 1, minWidth: 200, fontFamily: 'Consolas, monospace', fontSize: 11 }}
-                placeholder={defaultRootDir ? `例如 ${defaultRootDir}` : '输入或选择工程保存父目录'}
+                placeholder={
+                  defaultRootDir
+                    ? tr(`例如 ${defaultRootDir}`, `e.g. ${defaultRootDir}`)
+                    : tr('输入或选择工程保存父目录', 'Enter or pick parent directory')
+                }
                 value={parentDir}
                 onChange={(e) => {
                   setParentDir(e.target.value);
@@ -241,7 +284,9 @@ export function StarterTemplatesModal({
                   data-testid='btn-pick-new-project-dir'
                   className='studio-btn'
                   onClick={() => {
-                    void onPickDirectory('选择新建工程的保存父目录').then((picked) => {
+                    void onPickDirectory(
+                      tr('选择新建工程的保存父目录', 'Select Parent Directory for New Project'),
+                    ).then((picked) => {
                       if (picked) {
                         setParentDir(picked);
                         setDirError('');
@@ -249,7 +294,7 @@ export function StarterTemplatesModal({
                     });
                   }}
                 >
-                  <FolderOpen size={12} /> 选择父目录
+                  <FolderOpen size={12} /> {tr('选择父目录', 'Choose Folder')}
                 </button>
               )}
             </div>
@@ -261,7 +306,10 @@ export function StarterTemplatesModal({
                   fontFamily: 'Consolas, monospace',
                 }}
               >
-                将新建完整工程目录：{previewPath}（含 runtime/ 与 studio.meta.json）
+                {tr(
+                  `将新建完整工程目录：${previewPath}（含 runtime/ 与 studio.meta.json）`,
+                  `Will create full project folder: ${previewPath} (with runtime/ and studio.meta.json)`,
+                )}
               </div>
             )}
             {(initialIntent === 'guided' || initialIntent === 'blank') && (
@@ -282,8 +330,11 @@ export function StarterTemplatesModal({
                 >
                   <Plus size={12} />{' '}
                   {initialIntent === 'guided'
-                    ? '确认保存位置并开始：跟着做第一个界面'
-                    : '确认保存位置并创建空白工程'}
+                    ? tr(
+                        '确认保存位置并开始：跟着做第一个界面',
+                        'Confirm Location & Start Guided First UI',
+                      )
+                    : tr('确认保存位置并创建空白工程', 'Confirm Location & Create Blank Project')}
                 </button>
               </div>
             )}
@@ -351,7 +402,9 @@ export function StarterTemplatesModal({
 
         <div className='starter-custom-box'>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 12 }}>或新建指定分辨率的空白工程：</strong>
+            <strong style={{ fontSize: 12 }}>
+              {tr('或新建指定分辨率的空白工程：', 'Or create a blank project with custom resolution:')}
+            </strong>
             <input
               type='number'
               min={120}
@@ -360,7 +413,7 @@ export function StarterTemplatesModal({
               style={{ width: 76 }}
               value={customW}
               onChange={(e) => setCustomW(e.target.value)}
-              aria-label='自定义工程宽度'
+              aria-label={tr('自定义工程宽度', 'Custom project width')}
             />
             <span style={{ fontSize: 12, color: '#94a3b8' }}>×</span>
             <input
@@ -371,17 +424,17 @@ export function StarterTemplatesModal({
               style={{ width: 76 }}
               value={customH}
               onChange={(e) => setCustomH(e.target.value)}
-              aria-label='自定义工程高度'
+              aria-label={tr('自定义工程高度', 'Custom project height')}
             />
             <select
               className='prop-select'
               style={{ width: 92 }}
               value={customShape}
               onChange={(e) => setCustomShape(e.target.value as 'rect' | 'circle')}
-              aria-label='自定义屏幕形状'
+              aria-label={tr('自定义屏幕形状', 'Custom screen shape')}
             >
-              <option value='rect'>方屏</option>
-              <option value='circle'>圆屏</option>
+              <option value='rect'>{tr('方屏', 'Rect')}</option>
+              <option value='circle'>{tr('圆屏', 'Circle')}</option>
             </select>
             <button
               type='button'
@@ -396,7 +449,7 @@ export function StarterTemplatesModal({
                 onClose();
               }}
             >
-              <Plus size={12} /> 立即创建空白工程
+              <Plus size={12} /> {tr('立即创建空白工程', 'Create Blank Project')}
             </button>
           </div>
         </div>

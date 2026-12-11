@@ -28,6 +28,7 @@ import {
   type TemplateMasterPatch,
 } from '../ir/bundle-ops.ts';
 import type { JsonUiImageEntry, JsonUiScreenAsset, StudioSidecarMeta } from '../ir/types.ts';
+import { useI18n } from '../i18n/index.ts';
 import {
   WIDGET_PALETTE,
   type WidgetPaletteCategory,
@@ -36,11 +37,11 @@ import {
 
 export type LeftSidebarTab = 'layers' | 'widgets' | 'assets' | 'flows';
 
-const CATEGORY_LABELS: Array<{ id: WidgetPaletteCategory; title: string }> = [
-  { id: 'layout', title: '布局与容器 (Layout)' },
-  { id: 'basic', title: '基础图文 (Primitives)' },
-  { id: 'input', title: '交互输入 (Controls)' },
-  { id: 'data', title: '仪表与数据 (Data / Canvas)' },
+const CATEGORY_LABELS: Array<{ id: WidgetPaletteCategory; zh: string; en: string }> = [
+  { id: 'layout', zh: '布局与容器', en: 'Layout & Containers' },
+  { id: 'basic', zh: '基础图文', en: 'Basic Primitives' },
+  { id: 'input', zh: '交互输入', en: 'Interactive Controls' },
+  { id: 'data', zh: '仪表与数据', en: 'Data & Canvas' },
 ];
 
 interface CreationSidebarProps {
@@ -211,6 +212,7 @@ export function CreationSidebar({
   styleRefs,
   flowsPanel,
 }: CreationSidebarProps) {
+  const { tr } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceImageInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingImageId, setReplacingImageId] = useState<string | null>(null);
@@ -230,11 +232,11 @@ export function CreationSidebar({
       const layoutTag =
         item.node.layout?.type === 'flex'
           ? item.node.layout.flexFlow === 'row'
-            ? '横向排队'
-            : '纵向排队'
+            ? tr('横向排队', 'Row Flex')
+            : tr('纵向排队', 'Column Flex')
           : item.node.layout?.type === 'grid'
-            ? '网格'
-            : '自由';
+            ? tr('网格', 'Grid')
+            : tr('自由', 'Free');
       const indent = depth === 0 ? '' : `${'·'.repeat(depth)} `;
       containerOptions.push({
         path: item.path,
@@ -257,7 +259,7 @@ export function CreationSidebar({
   );
   const resolvedWidgetTargetName = resolvedWidgetTargetOption
     ? resolvedWidgetTargetOption.label.replace(/^·+\s*/, '')
-    : resolvedWidgetTargetPath.split('/').filter(Boolean).pop() || '当前页';
+    : resolvedWidgetTargetPath.split('/').filter(Boolean).pop() || tr('当前页', 'Current Screen');
   const colorTokens = tokens.filter((t) => t.isColor);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const skipScreenRenameBlurRef = useRef(false);
@@ -397,7 +399,7 @@ export function CreationSidebar({
               e.stopPropagation();
               onToggleCollapse(item.path);
             }}
-            aria-label={isCollapsed ? 'Expand layer' : 'Collapse layer'}
+            aria-label={isCollapsed ? tr('展开图层', 'Expand layer') : tr('折叠图层', 'Collapse layer')}
           >
             {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
           </button>
@@ -437,10 +439,10 @@ export function CreationSidebar({
           {dropState && (
             <span className={`layer-drop-badge is-${dropState}`} data-testid='layer-drop-badge'>
               {dropState === 'inside'
-                ? `↳ 放入「${item.id}」内部（子级）`
+                ? tr(`↳ 放入「${item.id}」内部（子级）`, `↳ Inside "${item.id}" (child)`)
                 : dropState === 'before'
-                  ? `↑ 插到「${item.id}」上方（同级）`
-                  : `↓ 插到「${item.id}」下方（同级）`}
+                  ? tr(`↑ 插到「${item.id}」上方（同级）`, `↑ Before "${item.id}" (sibling)`)
+                  : tr(`↓ 插到「${item.id}」下方（同级）`, `↓ After "${item.id}" (sibling)`)}
             </span>
           )}
 
@@ -450,7 +452,7 @@ export function CreationSidebar({
                 type='button'
                 data-testid={`layer-lock-${item.path}`}
                 className={`layer-icon-btn ${isLocked ? 'is-active' : ''}`}
-                title={isLocked ? '解锁图层' : '锁定图层'}
+                title={isLocked ? tr('解锁图层', 'Unlock layer') : tr('锁定图层', 'Lock layer')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleLock(item.path);
@@ -462,7 +464,7 @@ export function CreationSidebar({
                 type='button'
                 data-testid={`layer-hide-${item.path}`}
                 className={`layer-icon-btn ${isHidden ? 'is-active' : ''}`}
-                title={isHidden ? '显示节点' : '隐藏节点'}
+                title={isHidden ? tr('显示节点', 'Show node') : tr('隐藏节点', 'Hide node')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleHidden(item.path);
@@ -487,7 +489,7 @@ export function CreationSidebar({
           className={`left-mode-tab ${activeTab === 'layers' ? 'active' : ''}`}
           onClick={() => onChangeTab('layers')}
         >
-          <Layers size={12} /> 图层
+          <Layers size={12} /> {tr('图层', 'Layers')}
         </button>
         <button
           type='button'
@@ -495,7 +497,7 @@ export function CreationSidebar({
           className={`left-mode-tab ${activeTab === 'widgets' ? 'active' : ''}`}
           onClick={() => onChangeTab('widgets')}
         >
-          <LayoutGrid size={12} /> 控件
+          <LayoutGrid size={12} /> {tr('控件', 'Widgets')}
         </button>
         <button
           type='button'
@@ -503,7 +505,7 @@ export function CreationSidebar({
           className={`left-mode-tab ${activeTab === 'assets' ? 'active' : ''}`}
           onClick={() => onChangeTab('assets')}
         >
-          <ComponentIcon size={12} /> 组件
+          <ComponentIcon size={12} /> {tr('组件', 'Assets')}
         </button>
         <button
           type='button'
@@ -511,7 +513,7 @@ export function CreationSidebar({
           className={`left-mode-tab ${activeTab === 'flows' ? 'active' : ''}`}
           onClick={() => onChangeTab('flows')}
         >
-          <GitBranch size={12} /> 页面流
+          <GitBranch size={12} /> {tr('页面流', 'Flows')}
         </button>
       </div>
 
@@ -520,28 +522,31 @@ export function CreationSidebar({
       {activeTab === 'layers' && (
         <>
           <div className='panel-section-header'>
-            <span>页面 ({screens.length})</span>
+            <span>{tr(`页面 (${screens.length})`, `Screens (${screens.length})`)}</span>
             <div className='mini-pill-group'>
               <select
-                aria-label='New screen layout'
+                aria-label={tr('新建页面布局', 'New screen layout')}
                 className='mini-pill-btn'
                 value={newScreenLayout}
                 onChange={(e) => setNewScreenLayout(e.target.value as ScreenSkeletonPreset)}
-                title='选择新建页面的空白布局或带返回导航的标准页面骨架'
+                title={tr(
+                  '选择新建页面的空白布局或带返回导航的标准页面骨架',
+                  'Choose a blank layout or starter preset for the new screen',
+                )}
               >
-                <option value='none'>自由布局</option>
-                <option value='flex'>自动排队</option>
-                <option value='detail'>详情页骨架</option>
-                <option value='cards'>双列控制卡</option>
+                <option value='none'>{tr('自由布局', 'Free Layout')}</option>
+                <option value='flex'>{tr('自动排队', 'Auto Flex')}</option>
+                <option value='detail'>{tr('详情页骨架', 'Detail Screen')}</option>
+                <option value='cards'>{tr('双列控制卡', '2-Col Cards')}</option>
               </select>
               <button
                 type='button'
                 data-testid='btn-create-screen'
                 className='mini-pill-btn'
                 onClick={() => onCreateScreen(newScreenLayout)}
-                title='新建一个页面'
+                title={tr('新建一个页面', 'Create a new screen')}
               >
-                + 新建
+                {tr('+ 新建', '+ New')}
               </button>
             </div>
           </div>
@@ -608,7 +613,14 @@ export function CreationSidebar({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') onSelectScreen(screen.id);
                   }}
-                  title={`页面 ID: ${screen.id}${screenDisplay ? ` · 显示名: ${screenDisplay}` : ''}`}
+                  title={
+                    screenDisplay
+                      ? tr(
+                          `页面 ID: ${screen.id} · 显示名: ${screenDisplay}`,
+                          `Screen ID: ${screen.id} · Display Name: ${screenDisplay}`,
+                        )
+                      : tr(`页面 ID: ${screen.id}`, `Screen ID: ${screen.id}`)
+                  }
                 >
                   <span
                     style={{
@@ -645,21 +657,26 @@ export function CreationSidebar({
                           padding: '0 4px',
                         }}
                       >
-                        运行中
+                        {tr('运行中', 'Live')}
                       </span>
                     )}
                     <span style={{ fontSize: 10, opacity: 0.7 }}>
                       {screen.layout?.type === 'none'
-                        ? '自由'
+                        ? tr('自由', 'Free')
                         : screen.layout?.type === 'flex'
-                          ? '自动排队'
-                          : (screen.layout?.type ?? '自由')}
+                          ? tr('自动排队', 'Auto Flex')
+                          : screen.layout?.type === 'grid'
+                            ? tr('网格', 'Grid')
+                            : (screen.layout?.type ?? tr('自由', 'Free'))}
                     </span>
                     <button
                       type='button'
                       data-testid={`btn-duplicate-screen-${screen.id}`}
                       className='layer-icon-btn'
-                      title='复制整个页面（自动生成唯一动作 ID 并保留跳转规则）'
+                      title={tr(
+                        '复制整个页面（自动生成唯一动作 ID 并保留跳转规则）',
+                        'Duplicate screen (auto-deduplicates action IDs and keeps navigation rules)',
+                      )}
                       onClick={(e) => {
                         e.stopPropagation();
                         setScreenActionError('');
@@ -672,7 +689,7 @@ export function CreationSidebar({
                       type='button'
                       data-testid={`btn-rename-screen-${screen.id}`}
                       className='layer-icon-btn'
-                      title='重命名页面 ID'
+                      title={tr('重命名页面 ID', 'Rename screen ID')}
                       onClick={(e) => {
                         e.stopPropagation();
                         skipScreenRenameBlurRef.current = false;
@@ -688,7 +705,7 @@ export function CreationSidebar({
                         type='button'
                         data-testid={`btn-delete-screen-${screen.id}`}
                         className='layer-icon-btn'
-                        title='删除页面'
+                        title={tr('删除页面', 'Delete screen')}
                         onClick={(e) => {
                           e.stopPropagation();
                           setScreenActionError('');
@@ -705,8 +722,8 @@ export function CreationSidebar({
           </div>
 
           <div className='panel-section-header'>
-            <span>图层树 (可拖拽调整层级)</span>
-            <span>{totalFrameCount} 个</span>
+            <span>{tr('图层树 (可拖拽调整层级)', 'Layer Tree (drag to reorder)')}</span>
+            <span>{tr(`${totalFrameCount} 个`, `${totalFrameCount}`)}</span>
           </div>
           {renameError && (
             <div className='layer-rename-error' role='alert'>
@@ -720,14 +737,14 @@ export function CreationSidebar({
       {activeTab === 'widgets' && (
         <>
           <div className='panel-section-header'>
-            <span>JSON UI 控件库 (17 Types)</span>
+            <span>{tr('JSON UI 控件库 (17 类)', 'JSON UI Widgets (17 Types)')}</span>
             {activeDrawPreset && (
               <button
                 type='button'
                 className='mini-pill-btn'
                 onClick={() => onActivateDrawTool(null)}
               >
-                取消绘制
+                {tr('取消绘制', 'Cancel Draw')}
               </button>
             )}
           </div>
@@ -749,7 +766,10 @@ export function CreationSidebar({
               }}
             >
               <div style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
-                将插入到：{resolvedWidgetTargetName}
+                {tr(
+                  `将插入到：${resolvedWidgetTargetName}`,
+                  `Insert into: ${resolvedWidgetTargetName}`,
+                )}
               </div>
               {containerOptions.length > 1 && (
                 <select
@@ -762,16 +782,24 @@ export function CreationSidebar({
                     onHoverInsertTarget?.(next || defaultInsertContainerPath || null);
                   }}
                 >
-                  <option value=''>自动跟随选中（当前：{resolvedWidgetTargetName}）</option>
+                  <option value=''>
+                    {tr(
+                      `自动跟随选中（当前：${resolvedWidgetTargetName}）`,
+                      `Follow selection (current: ${resolvedWidgetTargetName})`,
+                    )}
+                  </option>
                   {containerOptions.map((opt) => (
                     <option key={opt.path} value={opt.path}>
-                      放入：{opt.label}
+                      {tr(`放入：${opt.label}`, `Into: ${opt.label}`)}
                     </option>
                   ))}
                 </select>
               )}
               <div style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                页面包含容器，容器里放控件；点「+ 插入」直接放入上方目标，悬停按钮可在画布高亮落点。
+                {tr(
+                  '页面包含容器，容器里放控件；点「+ 插入」直接放入上方目标，悬停按钮可在画布高亮落点。',
+                  'Screens hold containers, and containers hold widgets. Click "+ Insert" to place into the target above; hover to highlight the drop target on canvas.',
+                )}
               </div>
             </div>
 
@@ -779,7 +807,7 @@ export function CreationSidebar({
               const presets = WIDGET_PALETTE.filter((p) => p.category === cat.id);
               return (
                 <div key={cat.id}>
-                  <div className='widget-group-title'>{cat.title}</div>
+                  <div className='widget-group-title'>{tr(cat.zh, cat.en)}</div>
                   <div className='widget-grid'>
                     {presets.map((preset) => {
                       const isDrawing = activeDrawPreset === preset.presetId;
@@ -821,7 +849,7 @@ export function CreationSidebar({
                                 );
                               }}
                             >
-                              + 插入
+                              {tr('+ 插入', '+ Insert')}
                             </button>
                             <button
                               type='button'
@@ -831,7 +859,7 @@ export function CreationSidebar({
                                 onActivateDrawTool(isDrawing ? null : preset.presetId);
                               }}
                             >
-                              {isDrawing ? '绘制中' : '画框'}
+                              {isDrawing ? tr('绘制中', 'Drawing') : tr('画框', 'Draw')}
                             </button>
                           </div>
                         </div>
@@ -848,8 +876,8 @@ export function CreationSidebar({
       {activeTab === 'assets' && (
         <>
           <div className='panel-section-header'>
-            <span>组件、图片与 Token</span>
-            <span>{templates.length} tpl</span>
+            <span>{tr('组件、图片与 Token', 'Components, Images & Tokens')}</span>
+            <span>{tr(`${templates.length} 个组件`, `${templates.length} tpl`)}</span>
           </div>
           <div className='palette-scroll'>
             {assetActionError && (
@@ -861,7 +889,9 @@ export function CreationSidebar({
                 {assetActionError}
               </div>
             )}
-            <div className='widget-group-title'>可复用组件 (viewTemplate)</div>
+            <div className='widget-group-title'>
+              {tr('可复用组件 (viewTemplate)', 'Reusable Components (viewTemplate)')}
+            </div>
             {templates.length > 0 && containerOptions.length > 0 && (
               <div
                 data-testid='template-insert-target-bar'
@@ -878,7 +908,10 @@ export function CreationSidebar({
                 }}
               >
                 <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                  实例化落点（插入前可指定容器与位置）
+                  {tr(
+                    '实例化落点（插入前可指定容器与位置）',
+                    'Instance Target (choose container & position)',
+                  )}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 4 }}>
                   <select
@@ -886,9 +919,14 @@ export function CreationSidebar({
                     className='prop-select'
                     value={effectiveTplContainer}
                     onChange={(e) => setTplInsertContainer(e.target.value)}
-                    title='选择新实例要插入到哪个容器中'
+                    title={tr(
+                      '选择新实例要插入到哪个容器中',
+                      'Choose which container receives the new instance',
+                    )}
                   >
-                    <option value=''>自动：跟随当前选中容器</option>
+                    <option value=''>
+                      {tr('自动：跟随当前选中容器', 'Auto: follow selected container')}
+                    </option>
                     {containerOptions.map((opt) => (
                       <option key={opt.path} value={opt.path}>
                         {opt.label}
@@ -902,18 +940,24 @@ export function CreationSidebar({
                     onChange={(e) =>
                       setTplInsertPosition(e.target.value as 'after-selected' | 'end' | 'start')
                     }
-                    title='选择在目标容器内的插入顺序'
+                    title={tr(
+                      '选择在目标容器内的插入顺序',
+                      'Choose insertion position inside the target container',
+                    )}
                   >
-                    <option value='after-selected'>紧跟选中</option>
-                    <option value='end'>容器末尾</option>
-                    <option value='start'>容器开头</option>
+                    <option value='after-selected'>{tr('紧跟选中', 'After selected')}</option>
+                    <option value='end'>{tr('容器末尾', 'At end')}</option>
+                    <option value='start'>{tr('容器开头', 'At start')}</option>
                   </select>
                 </div>
               </div>
             )}
             {templates.length === 0 ? (
               <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
-                暂无组件。选中任意容器并在右侧点击「抽离为组件」即可创建。
+                {tr(
+                  '暂无组件。选中任意容器并在右侧点击「抽离为组件」即可创建。',
+                  'No components yet. Select any container and click "Extract Component" in the right panel.',
+                )}
               </div>
             ) : (
               templates.map((tpl) => {
@@ -943,10 +987,13 @@ export function CreationSidebar({
                             type='button'
                             data-testid={`btn-edit-template-master-${tpl.id}`}
                             className={`mini-pill-btn ${isEditingMaster ? 'active' : ''}`}
-                            title={`直接修改组件母版尺寸、布局与外观，同步更新全部 ${usageCount} 个实例`}
+                            title={tr(
+                              `直接修改组件母版尺寸、布局与外观，同步更新全部 ${usageCount} 个实例`,
+                              `Edit component master size, layout & style across all ${usageCount} ${usageCount === 1 ? 'instance' : 'instances'}`,
+                            )}
                             onClick={() => setEditingMasterTplId(isEditingMaster ? null : tpl.id)}
                           >
-                            改母版
+                            {tr('改母版', 'Edit Master')}
                           </button>
                         )}
                         <button
@@ -962,13 +1009,13 @@ export function CreationSidebar({
                             );
                           }}
                         >
-                          <Plus size={12} /> 实例化
+                          <Plus size={12} /> {tr('实例化', 'Insert')}
                         </button>
                         <button
                           type='button'
                           data-testid={`btn-delete-template-${tpl.id}`}
                           className='layer-icon-btn'
-                          title='删除未被引用的组件模板'
+                          title={tr('删除未被引用的组件模板', 'Delete unused component template')}
                           onClick={() => {
                             const res = onDeleteTemplate(tpl.id);
                             setAssetActionError(res.error ?? '');
@@ -979,7 +1026,10 @@ export function CreationSidebar({
                       </div>
                     </div>
                     <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                      被引用 {usageCount} 处 · {tpl.descendants.length} 个可覆写槽点
+                      {tr(
+                        `被引用 ${usageCount} 处 · ${tpl.descendants.length} 个可覆写槽点`,
+                        `${usageCount} ${usageCount === 1 ? 'instance' : 'instances'} · ${tpl.descendants.length} overridable ${tpl.descendants.length === 1 ? 'slot' : 'slots'}`,
+                      )}
                     </div>
                     {isEditingMaster && onUpdateTemplateMaster && (
                       <div
@@ -997,7 +1047,10 @@ export function CreationSidebar({
                         }}
                       >
                         <div style={{ color: 'var(--text-purple)', fontWeight: 600 }}>
-                          编辑组件母版（同步全部 {usageCount} 个实例，保留各自文案与绑定）
+                          {tr(
+                            `编辑组件母版（同步全部 ${usageCount} 个实例，保留各自文案与绑定）`,
+                            `Edit Master (syncs all ${usageCount} ${usageCount === 1 ? 'instance' : 'instances'}, preserving overrides & bindings)`,
+                          )}
                         </div>
                         <div
                           style={{
@@ -1007,13 +1060,15 @@ export function CreationSidebar({
                             alignItems: 'center',
                           }}
                         >
-                          <span style={{ color: 'var(--text-muted)' }}>宽 / 行高</span>
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {tr('宽 / 行高', 'W / H')}
+                          </span>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
                             <BufferedMasterInput
                               testId={`master-width-${tpl.id}`}
                               kind='scalar'
                               value={String(rootPlacement.width ?? '')}
-                              placeholder='宽 match'
+                              placeholder={tr('宽 match', 'W match')}
                               onCommit={(val) =>
                                 onUpdateTemplateMaster(tpl.id, '.', {
                                   placement: { width: val },
@@ -1024,7 +1079,7 @@ export function CreationSidebar({
                               testId={`master-height-${tpl.id}`}
                               kind='scalar'
                               value={String(rootPlacement.height ?? '')}
-                              placeholder='行高 56dp'
+                              placeholder={tr('行高 56dp', 'H 56dp')}
                               onCommit={(val) =>
                                 onUpdateTemplateMaster(tpl.id, '.', {
                                   placement: { height: val },
@@ -1032,13 +1087,15 @@ export function CreationSidebar({
                               }
                             />
                           </div>
-                          <span style={{ color: 'var(--text-muted)' }}>边距 / 间距</span>
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {tr('边距 / 间距', 'Pad / Gap')}
+                          </span>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
                             <BufferedMasterInput
                               testId={`master-padding-${tpl.id}`}
                               kind='scalar'
                               value={String(rootStyle.padding ?? '')}
-                              placeholder='内边距 12dp'
+                              placeholder={tr('内边距 12dp', 'Pad 12dp')}
                               onCommit={(val) =>
                                 onUpdateTemplateMaster(tpl.id, '.', {
                                   style: { padding: val },
@@ -1049,7 +1106,7 @@ export function CreationSidebar({
                               testId={`master-gap-${tpl.id}`}
                               kind='scalar'
                               value={String(rootLayout.gap ?? '')}
-                              placeholder='子间距 8dp'
+                              placeholder={tr('子间距 8dp', 'Gap 8dp')}
                               onCommit={(val) =>
                                 onUpdateTemplateMaster(tpl.id, '.', {
                                   layout: { gap: val },
@@ -1057,14 +1114,16 @@ export function CreationSidebar({
                               }
                             />
                           </div>
-                          <span style={{ color: 'var(--text-muted)' }}>背景色</span>
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {tr('背景色', 'Bg Color')}
+                          </span>
                           <div style={{ display: 'flex', gap: 3 }}>
                             <BufferedMasterInput
                               testId={`master-bg-${tpl.id}`}
                               kind='color'
                               style={{ flex: 1 }}
                               value={rootStyle.bgColor ?? ''}
-                              placeholder='#1E293B 或 Token'
+                              placeholder={tr('#1E293B 或 Token', '#1E293B or Token')}
                               onCommit={(val) =>
                                 onUpdateTemplateMaster(tpl.id, '.', {
                                   style: { bgColor: val },
@@ -1083,9 +1142,9 @@ export function CreationSidebar({
                                     });
                                   }
                                 }}
-                                title='从颜色常量选择'
+                                title={tr('从颜色常量选择', 'Pick from color tokens')}
                               >
-                                <option value=''>色板</option>
+                                <option value=''>{tr('色板', 'Tokens')}</option>
                                 {colorTokens.map((ct) => (
                                   <option key={ct.keyPath} value={ct.ref}>
                                     {ct.keyPath.replace(/^colors\./, '')}
@@ -1094,13 +1153,15 @@ export function CreationSidebar({
                               </select>
                             )}
                           </div>
-                          <span style={{ color: 'var(--text-muted)' }}>边框 / 圆角</span>
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {tr('边框 / 圆角', 'Border / R')}
+                          </span>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 60px', gap: 3 }}>
                             <BufferedMasterInput
                               testId={`master-border-${tpl.id}`}
                               kind='color'
                               value={rootStyle.borderColor ?? ''}
-                              placeholder='#38BDF8 或 Token'
+                              placeholder={tr('#38BDF8 或 Token', '#38BDF8 or Token')}
                               onCommit={(val) =>
                                 onUpdateTemplateMaster(tpl.id, '.', {
                                   style: { borderColor: val },
@@ -1121,7 +1182,9 @@ export function CreationSidebar({
                           </div>
                           {firstLabelDesc && (
                             <>
-                              <span style={{ color: 'var(--text-muted)' }}>字色 / 字号</span>
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                {tr('字色 / 字号', 'Text / Size')}
+                              </span>
                               <div
                                 style={{ display: 'grid', gridTemplateColumns: '1fr 54px', gap: 3 }}
                               >
@@ -1129,7 +1192,7 @@ export function CreationSidebar({
                                   testId={`master-text-color-${tpl.id}`}
                                   kind='color'
                                   value={lblStyle.textColor ?? ''}
-                                  placeholder='#F8FAFC 或 Token'
+                                  placeholder={tr('#F8FAFC 或 Token', '#F8FAFC or Token')}
                                   onCommit={(val) =>
                                     onUpdateTemplateMaster(tpl.id, firstLabelDesc.relativePath, {
                                       style: { textColor: val },
@@ -1166,13 +1229,13 @@ export function CreationSidebar({
               className='widget-group-title'
               style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
             >
-              <span>图片资源 (imageSet)</span>
+              <span>{tr('图片资源 (imageSet)', 'Image Assets (imageSet)')}</span>
               <button
                 type='button'
                 className='mini-pill-btn'
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload size={10} /> 上传图片 (转PNG)
+                <Upload size={10} /> {tr('上传图片 (转PNG)', 'Upload (to PNG)')}
               </button>
             </div>
             <input
@@ -1202,7 +1265,10 @@ export function CreationSidebar({
             />
             {images.length === 0 ? (
               <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
-                暂无图片资源，拖入 Image 控件或点击右上角上传（自动规范为非交错 8-bit PNG）。
+                {tr(
+                  '暂无图片资源，拖入图片控件或点击右上角上传（自动规范为非交错 8-bit PNG）。',
+                  'No image assets yet. Drop an Image widget or click Upload above (auto-normalized to non-interlaced 8-bit PNG).',
+                )}
               </div>
             ) : (
               images.map((img) => {
@@ -1226,34 +1292,41 @@ export function CreationSidebar({
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                         }}
-                        title={`${img.id} (${img.src}) · 引用 ${usageCount} 处`}
+                        title={tr(
+                          `${img.id} (${img.src}) · 引用 ${usageCount} 处`,
+                          `${img.id} (${img.src}) · ${usageCount} ${usageCount === 1 ? 'use' : 'uses'}`,
+                        )}
                       >
                         {img.id}
                       </span>
                     </span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <span style={{ fontSize: 10, color: '#94a3b8' }}>
-                        {img.width ?? '?'}×{img.height ?? '?'} · {usageCount}用
+                        {img.width ?? '?'}×{img.height ?? '?'} ·{' '}
+                        {tr(`${usageCount}用`, `${usageCount}x`)}
                       </span>
                       <button
                         type='button'
                         data-testid={`btn-replace-image-${img.id}`}
                         className='mini-pill-btn'
                         style={{ height: 18, padding: '0 5px', fontSize: 9.5 }}
-                        title='原地替换图片文件（保留所有控件中的引用关系）'
+                        title={tr(
+                          '原地替换图片文件（保留所有控件中的引用关系）',
+                          'Replace image in place (preserves all widget references)',
+                        )}
                         onClick={() => {
                           setAssetActionError('');
                           setReplacingImageId(img.id);
                           replaceImageInputRef.current?.click();
                         }}
                       >
-                        替换
+                        {tr('替换', 'Replace')}
                       </button>
                       <button
                         type='button'
                         data-testid={`btn-delete-image-${img.id}`}
                         className='layer-icon-btn'
-                        title='删除未被引用的图片资源'
+                        title={tr('删除未被引用的图片资源', 'Delete unused image asset')}
                         onClick={() => {
                           const res = onDeleteImageAsset(img.id);
                           setAssetActionError(res.error ?? '');
@@ -1267,7 +1340,9 @@ export function CreationSidebar({
               })
             )}
 
-            <div className='widget-group-title'>命名样式 (styleRefs)</div>
+            <div className='widget-group-title'>
+              {tr('命名样式 (styleRefs)', 'Named Styles (styleRefs)')}
+            </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
               {styleRefs.map((sr) => (
                 <span key={sr} className='layer-type-tag'>
@@ -1276,7 +1351,9 @@ export function CreationSidebar({
               ))}
             </div>
 
-            <div className='widget-group-title'>颜色 Tokens (${'{constant.*}'})</div>
+            <div className='widget-group-title'>
+              {tr('颜色 Token (${constant.*})', 'Color Tokens (${constant.*})')}
+            </div>
             {tokens
               .filter((t) => t.isColor)
               .map((t) => {
@@ -1317,10 +1394,13 @@ export function CreationSidebar({
                           data-testid={`btn-token-usages-${t.keyPath}`}
                           className={`mini-pill-btn ${isExpanded ? 'active' : ''}`}
                           style={{ height: 18, padding: '0 5px', fontSize: 9.5 }}
-                          title='查看正在引用此颜色 Token 的全部控件'
+                          title={tr(
+                            '查看正在引用此颜色 Token 的全部控件',
+                            'View all widgets referencing this color token',
+                          )}
                           onClick={() => setExpandedTokenRef(isExpanded ? null : t.ref)}
                         >
-                          {usages.length}用
+                          {tr(`${usages.length}用`, `${usages.length}x`)}
                         </button>
                         {hasSelectedWidgets && (
                           <button
@@ -1328,10 +1408,13 @@ export function CreationSidebar({
                             data-testid={`btn-apply-token-bg-${t.keyPath}`}
                             className='mini-pill-btn'
                             style={{ height: 18, padding: '0 5px', fontSize: 9.5 }}
-                            title={`将该颜色应用为当前已选 ${selectedPaths.length} 个控件的背景填充`}
+                            title={tr(
+                              `将该颜色应用为当前已选 ${selectedPaths.length} 个控件的背景填充`,
+                              `Apply this color as background fill for ${selectedPaths.length} selected ${selectedPaths.length === 1 ? 'widget' : 'widgets'}`,
+                            )}
                             onClick={() => onBatchApplyColorToken('bgColor', t.ref)}
                           >
-                            套背景
+                            {tr('套背景', 'Set Bg')}
                           </button>
                         )}
                       </span>
@@ -1344,7 +1427,10 @@ export function CreationSidebar({
                       >
                         {usages.length === 0 ? (
                           <div style={{ fontSize: 10, color: 'var(--text-muted)', padding: 2 }}>
-                            暂未被页面控件引用（值：{String(t.value)}）
+                            {tr(
+                              `暂未被页面控件引用（值：${String(t.value)}）`,
+                              `Not referenced by any widget yet (value: ${String(t.value)})`,
+                            )}
                           </div>
                         ) : (
                           usages.map((u, ui) => (
@@ -1371,7 +1457,7 @@ export function CreationSidebar({
                                   style={{ height: 17, padding: '0 5px', fontSize: 9.5 }}
                                   onClick={() => onLocateNode(u.screenId!, u.nodePath!)}
                                 >
-                                  定位
+                                  {tr('定位', 'Locate')}
                                 </button>
                               )}
                             </div>

@@ -362,7 +362,7 @@ async function withBrowserStudio(
   try {
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: 1520, height: 920 } });
+      const page = await browser.newPage({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
       page.setDefaultTimeout(10_000);
       await page.route('**/__studio_fs/workspace-selection', (route) =>
         route.fulfill({ json: { ok: true } }),
@@ -630,7 +630,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           .getByTestId('starter-templates-modal')
           .getByRole('button', { name: '关闭' })
           .click();
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         expect(await name.inputValue()).toBe('智能温控中控');
         expect(await name.getAttribute('readonly')).toBeNull();
         expect(await page.getByTestId('screen-tab-app_a_home').count()).toBe(0);
@@ -833,7 +833,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           };
         }, browserScreen('older_backup'));
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.evaluate(() => sessionStorage.setItem('workspace-restore-quota', '1'));
         const name = page.getByTestId('project-name-input');
         await name.fill('Current unsaved workspace');
@@ -877,7 +877,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         };
       });
       await page.goto(url);
-      await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+      await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
       await page.evaluate(() => sessionStorage.setItem('workspace-create-quota', '1'));
       const name = page.getByTestId('project-name-input');
       await name.fill('Unsaved before creation');
@@ -1145,7 +1145,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       const zip = zipBrowserProject(imported.dirPath);
       await withBrowserStudio(async (page, url) => {
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         let finishOpen!: () => void;
         const allowOpen = new Promise<void>((resolve) => {
           finishOpen = resolve;
@@ -1187,7 +1187,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     await withBrowserStudio(async (page, url) => {
       page.once('dialog', (dialog) => void dialog.accept());
       await page.goto(url);
-      await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+      await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
       let finishSave!: () => void;
       const allowSave = new Promise<void>((resolve) => {
         finishSave = resolve;
@@ -1226,7 +1226,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         const parent = makeTempDir('studio-browser-projects-');
         page.on('dialog', (dialog) => void dialog.accept());
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         for (const [name, action] of [
           ['template-demo', 'starter-card-blank_starter'],
           ['custom-demo', 'btn-create-custom-blank'],
@@ -1315,7 +1315,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
             saves.push(request.postDataJSON());
         });
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.getByTestId('project-save-status').click();
         await page.getByTestId('input-project-save-directory').fill(target);
         await page.getByTestId('btn-save-project-directory').click();
@@ -1359,7 +1359,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       };
       await withBrowserStudio(async (page, url) => {
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.getByTestId('btn-open-import').click();
         expect(await page.getByTestId('import-tab-directory').getAttribute('aria-selected')).toBe(
           'true',
@@ -1457,7 +1457,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       const manifestName = '.brookesia-studio-files.json';
       await withBrowserStudio(async (page, url) => {
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.getByTestId('btn-open-import').click();
         await page.getByTestId('input-open-local-dir').fill(project.dirPath);
         await page.getByTestId('btn-confirm-open-local-dir').click();
@@ -1525,7 +1525,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           .context()
           .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
         await page.goto(url);
-        await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.getByTestId('btn-open-import').click();
         await page.getByTestId('input-open-local-dir').fill(project.dirPath);
         await page.getByTestId('btn-confirm-open-local-dir').click();
@@ -1648,7 +1648,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           .context()
           .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
         await page.goto(url);
-        await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.getByTestId('btn-open-import').click();
         await page.getByTestId('input-open-local-dir').fill(project.dirPath);
         await page.getByTestId('btn-confirm-open-local-dir').click();
@@ -1713,7 +1713,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         });
         try {
           await page.goto(url);
-          await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+          await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
           await page.getByTestId('project-save-status').click();
           const location = page.getByTestId('project-location-dialog');
           await location.getByRole('button', { name: '选择目录', exact: true }).click();
@@ -1778,7 +1778,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         });
         try {
           await page.goto(url);
-          await page.getByTestId('studio-statusbar').filter({ hasText: 'Kernel Ready' }).waitFor();
+          await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
           await page.getByTestId('project-save-status').click();
           const location = page.getByTestId('project-location-dialog');
           const pick = location.getByRole('button', { name: '选择目录', exact: true });
@@ -1921,7 +1921,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       });
       await withBrowserStudio(async (page, url) => {
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         const open = async (dir: string) => {
           await page.getByTestId('btn-open-import').click();
           await page.getByTestId('input-open-local-dir').fill(dir);
@@ -1988,7 +1988,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       });
       await withBrowserStudio(async (page, url) => {
         await page.goto(url);
-        await page.getByText(/gui-wasm Kernel Ready/).waitFor();
+        await page.getByTestId('studio-statusbar').filter({ hasText: /Kernel Ready|内核就绪/ }).waitFor();
         await page.getByTestId('btn-open-export').click();
         await page.getByTestId('input-export-runtime-dir').fill(dirPath);
         page.once('dialog', async (dialog) => {

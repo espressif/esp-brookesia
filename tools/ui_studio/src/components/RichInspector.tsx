@@ -13,6 +13,7 @@ import {
   Upload,
   Zap,
 } from 'lucide-react';
+import { useI18n } from '../i18n/index.ts';
 import {
   type AlignmentKind,
   assertObjectPatchPreservesReferences,
@@ -46,26 +47,26 @@ type StyleTargetScope =
   | 'part:indicator'
   | 'part:knob';
 
-const STYLE_SCOPES: Array<{ id: StyleTargetScope; label: string }> = [
-  { id: 'normal', label: '默认' },
-  { id: 'state:pressed', label: '按下' },
-  { id: 'state:checked', label: '选中' },
-  { id: 'state:disabled', label: '禁用' },
-  { id: 'state:focused', label: '聚焦' },
-  { id: 'part:indicator', label: '指示条' },
-  { id: 'part:knob', label: '滑块钮' },
+const STYLE_SCOPES: Array<{ id: StyleTargetScope; zh: string; en: string }> = [
+  { id: 'normal', zh: '默认', en: 'Default' },
+  { id: 'state:pressed', zh: '按下', en: 'Pressed' },
+  { id: 'state:checked', zh: '选中', en: 'Checked' },
+  { id: 'state:disabled', zh: '禁用', en: 'Disabled' },
+  { id: 'state:focused', zh: '聚焦', en: 'Focused' },
+  { id: 'part:indicator', zh: '指示条', en: 'Indicator' },
+  { id: 'part:knob', zh: '滑块钮', en: 'Knob' },
 ];
 
-const PLACEMENT_ALIGNS = [
-  'topLeft',
-  'topMid',
-  'topRight',
-  'leftMid',
-  'center',
-  'rightMid',
-  'bottomLeft',
-  'bottomMid',
-  'bottomRight',
+const PLACEMENT_ALIGNS: Array<{ value: string; zh: string; en: string }> = [
+  { value: 'topLeft', zh: '左上', en: 'Top Left' },
+  { value: 'topMid', zh: '顶部居中', en: 'Top Center' },
+  { value: 'topRight', zh: '右上', en: 'Top Right' },
+  { value: 'leftMid', zh: '左侧居中', en: 'Center Left' },
+  { value: 'center', zh: '正中', en: 'Center' },
+  { value: 'rightMid', zh: '右侧居中', en: 'Center Right' },
+  { value: 'bottomLeft', zh: '左下', en: 'Bottom Left' },
+  { value: 'bottomMid', zh: '底部居中', en: 'Bottom Center' },
+  { value: 'bottomRight', zh: '右下', en: 'Bottom Right' },
 ];
 
 function isValidScalarInput(raw: string, allowEmpty = false): boolean {
@@ -225,6 +226,7 @@ function ColorTokenInput({
   defaultThemeToken?: string;
   onChange: (next: string, coalesceSuffix?: string) => void;
 }) {
+  const { tr } = useI18n();
   const trimmed = value.trim();
   const isThemeRef = trimmed.startsWith('${constant.colors.') || trimmed.startsWith('${color.');
   const isManualHex = /^#[0-9a-fA-F]{6}$/.test(trimmed);
@@ -249,14 +251,14 @@ function ColorTokenInput({
       <div className='color-field-row'>
         <input
           type='color'
-          aria-label={testId ? `${testId}-picker` : 'color-picker'}
+          aria-label={testId ? `${testId}-picker` : tr('颜色选择器', 'Color picker')}
           className='color-picker-chip'
           value={resolvedHex}
           onChange={(e) => onChange(e.target.value.toUpperCase(), 'picker')}
         />
         <BufferedInput
           testId={testId}
-          placeholder={placeholder ?? '#RRGGBB 或 ${constant.*}'}
+          placeholder={placeholder ?? tr('#RRGGBB 或 ${constant.*}', '#RRGGBB or ${constant.*}')}
           value={value}
           validate={isValidColorInput}
           onCommit={(next, sessionId) =>
@@ -265,14 +267,14 @@ function ColorTokenInput({
         />
         {colorTokens.length > 0 && (
           <select
-            aria-label='Color token preset'
+            aria-label={tr('颜色变量预设', 'Color token preset')}
             className='mini-pill-btn'
             style={{ width: 22, padding: 0, textAlign: 'center' }}
             value=''
             onChange={(e) => {
               if (e.target.value) onChange(e.target.value);
             }}
-            title='选择工程颜色 Token'
+            title={tr('选择工程颜色变量', 'Select project color token')}
           >
             <option value=''>T</option>
             {colorTokens.map((t) => (
@@ -287,20 +289,26 @@ function ColorTokenInput({
         <div className='color-source-row' data-testid={testId ? `${testId}-source` : undefined}>
           {isThemeRef ? (
             <span className='color-source-badge is-theme'>
-              跟随主题{themeTokenShortName ? ` · ${themeTokenShortName}` : ''}
+              {tr('跟随主题', 'Follows theme')}
+              {themeTokenShortName ? ` · ${themeTokenShortName}` : ''}
             </span>
           ) : (
             <>
-              <span className='color-source-badge is-manual'>手动覆盖</span>
+              <span className='color-source-badge is-manual'>
+                {tr('手动覆盖', 'Manual override')}
+              </span>
               {matchingResetToken && (
                 <button
                   type='button'
                   data-testid={testId ? `${testId}-follow-theme` : undefined}
                   className='color-reset-theme-btn'
-                  title={`恢复为语义主题引用 ${matchingResetToken}`}
+                  title={tr(
+                    `恢复为语义主题引用 ${matchingResetToken}`,
+                    `Reset to semantic theme token ${matchingResetToken}`,
+                  )}
                   onClick={() => onChange(matchingResetToken)}
                 >
-                  恢复跟随主题
+                  {tr('恢复跟随主题', 'Follow theme')}
                 </button>
               )}
             </>
@@ -433,6 +441,7 @@ export function RichInspector({
   onChangeRightTab,
   interactionPanel,
 }: RichInspectorProps) {
+  const { tr } = useI18n();
   const [inspectorMode, setInspectorMode] = useState<'basic' | 'pro'>('basic');
   const [styleScope, setStyleScope] = useState<StyleTargetScope>('normal');
   const [showSpacingDetails, setShowSpacingDetails] = useState(false);
@@ -536,38 +545,39 @@ export function RichInspector({
   const describeStylePatchLabel = (nodeId: string, patch: Partial<JsonUiStyle>): string => {
     const keys = Object.keys(patch).filter((k) => patch[k as keyof JsonUiStyle] !== undefined);
     const map: Record<string, string> = {
-      bgColor: '背景色',
-      bgGradientColor: '渐变色',
-      bgGradientDirection: '渐变方向',
-      borderColor: '边框色',
-      borderWidth: '边框宽',
-      radius: '圆角',
-      opacity: '透明度',
-      padding: '内边距',
-      paddingTop: '上边距',
-      paddingRight: '右边距',
-      paddingBottom: '下边距',
-      paddingLeft: '左边距',
-      font: '字体',
-      fontSize: '字号',
-      textColor: '文字颜色',
-      textAlign: '文字对齐',
-      arcColor: '圆弧颜色',
-      arcGradientColor: '圆弧渐变色',
-      arcWidth: '圆弧线宽',
-      lineColor: '折线颜色',
-      lineWidth: '折线线宽',
-      shadowColor: '阴影颜色',
-      shadowWidth: '阴影宽度',
-      clipCorner: '圆角裁切',
+      bgColor: tr('背景色', 'background color'),
+      bgGradientColor: tr('渐变色', 'gradient color'),
+      bgGradientDirection: tr('渐变方向', 'gradient direction'),
+      borderColor: tr('边框色', 'border color'),
+      borderWidth: tr('边框宽', 'border width'),
+      radius: tr('圆角', 'corner radius'),
+      opacity: tr('透明度', 'opacity'),
+      padding: tr('内边距', 'padding'),
+      paddingTop: tr('上边距', 'top padding'),
+      paddingRight: tr('右边距', 'right padding'),
+      paddingBottom: tr('下边距', 'bottom padding'),
+      paddingLeft: tr('左边距', 'left padding'),
+      font: tr('字体', 'font'),
+      fontSize: tr('字号', 'font size'),
+      textColor: tr('文字颜色', 'text color'),
+      textAlign: tr('文字对齐', 'text alignment'),
+      arcColor: tr('圆弧颜色', 'arc color'),
+      arcGradientColor: tr('圆弧渐变色', 'arc gradient color'),
+      arcWidth: tr('圆弧线宽', 'arc width'),
+      lineColor: tr('折线颜色', 'line color'),
+      lineWidth: tr('折线线宽', 'line width'),
+      shadowColor: tr('阴影颜色', 'shadow color'),
+      shadowWidth: tr('阴影宽度', 'shadow width'),
+      clipCorner: tr('圆角裁切', 'corner clipping'),
     };
     if (keys.length === 1) {
-      return `修改 ${nodeId} ${map[keys[0]] ?? keys[0]}`;
+      const propLabel = map[keys[0]] ?? keys[0];
+      return tr(`修改 ${nodeId} ${propLabel}`, `Update ${nodeId} ${propLabel}`);
     }
     if (keys.length > 0 && keys[0] in map) {
-      return `修改 ${nodeId} ${map[keys[0]]}`;
+      return tr(`修改 ${nodeId} ${map[keys[0]]}`, `Update ${nodeId} ${map[keys[0]]}`);
     }
-    return `修改 ${nodeId} 外观样式`;
+    return tr(`修改 ${nodeId} 外观样式`, `Update ${nodeId} appearance`);
   };
 
   const patchActiveStyle = (patch: Partial<JsonUiStyle>, coalesceSuffix?: string) => {
@@ -674,7 +684,10 @@ export function RichInspector({
     coalesceSuffix?: string,
   ) => {
     if (!selectedNode) return;
-    const label = `调整 ${selectedNode.id || selectedNode.type} 位置尺寸`;
+    const label = tr(
+      `调整 ${selectedNode.id || selectedNode.type} 位置尺寸`,
+      `Adjust ${selectedNode.id || selectedNode.type} position & size`,
+    );
     const coalesceKey = coalesceSuffix
       ? `placement:${primarySelectedPath}:${Object.keys(patch).join(',')}:${coalesceSuffix}`
       : undefined;
@@ -709,7 +722,7 @@ export function RichInspector({
           className={`left-mode-tab ${rightTab === 'design' ? 'active' : ''}`}
           onClick={() => onChangeRightTab('design')}
         >
-          <Palette size={12} /> 设计样式
+          <Palette size={12} /> {tr('设计样式', 'Design')}
         </button>
         <button
           type='button'
@@ -717,12 +730,16 @@ export function RichInspector({
           className={`left-mode-tab ${rightTab === 'interaction' ? 'active' : ''}`}
           onClick={() => onChangeRightTab('interaction')}
         >
-          <Zap size={12} /> 交互·动画·绑定
+          <Zap size={12} /> {tr('交互·动画·绑定', 'Interact · Anim · Bind')}
         </button>
       </div>
 
       <div className='panel-section-header'>
-        <span>{rightTab === 'design' ? '属性与样式' : '交互 · 动画 · 绑定'}</span>
+        <span>
+          {rightTab === 'design'
+            ? tr('属性与样式', 'Properties & Style')
+            : tr('交互 · 动画 · 绑定', 'Interaction · Animation · Binding')}
+        </span>
         {rightTab === 'design' ? (
           <div className='segmented-pill-track'>
             <button
@@ -730,18 +747,24 @@ export function RichInspector({
               data-testid='inspector-mode-basic'
               className={`segmented-pill-item ${!isPro ? 'active' : ''}`}
               onClick={() => setInspectorMode('basic')}
-              title='基础属性：围绕任务与常用外观，清爽少干扰'
+              title={tr(
+                '基础属性：围绕任务与常用外观，清爽少干扰',
+                'Basic mode: task-focused controls and common styles with minimal clutter',
+              )}
             >
-              基础
+              {tr('基础', 'Basic')}
             </button>
             <button
               type='button'
               data-testid='inspector-mode-pro'
               className={`segmented-pill-item ${isPro ? 'active' : ''}`}
               onClick={() => setInspectorMode('pro')}
-              title='专业模式：直接展开全部 LVGL 状态样式、布局与路径详情'
+              title={tr(
+                '专业模式：直接展开全部 LVGL 状态样式、布局与路径详情',
+                'Pro mode: expand all LVGL state styles, layout controls, and node path details',
+              )}
             >
-              专业
+              {tr('专业', 'Pro')}
             </button>
           </div>
         ) : (
@@ -774,7 +797,12 @@ export function RichInspector({
               return (
                 <div className='inspector-group' data-testid='batch-color-panel'>
                   <div className='inspector-group-title'>
-                    <span>多选操作（已选 {memberMeta.length} 个控件）</span>
+                    <span>
+                      {tr(
+                        `多选操作（已选 ${memberMeta.length} 个控件）`,
+                        `Multi-select (${memberMeta.length} widgets)`,
+                      )}
+                    </span>
                     {onGroupSelected && (
                       <button
                         type='button'
@@ -784,11 +812,17 @@ export function RichInspector({
                         onClick={onGroupSelected}
                         title={
                           canGroupCleanly
-                            ? '将下方高亮的同级成员编组到一个新容器中 (Ctrl+G)'
-                            : '仅同一父容器下的同级控件可直接编组'
+                            ? tr(
+                                '将下方高亮的同级成员编组到一个新容器中 (Ctrl+G)',
+                                'Group the highlighted sibling widgets into a new container (Ctrl+G)',
+                              )
+                            : tr(
+                                '仅同一父容器下的同级控件可直接编组',
+                                'Only sibling widgets sharing the same parent container can be grouped',
+                              )
                         }
                       >
-                        编组 (Ctrl+G)
+                        {tr('编组 (Ctrl+G)', 'Group (Ctrl+G)')}
                       </button>
                     )}
                   </div>
@@ -819,8 +853,10 @@ export function RichInspector({
                     ))}
                     {uniqueParents.size > 1 && (
                       <div style={{ width: '100%', color: 'var(--accent-amber)', marginTop: 2 }}>
-                        ⚠ 当前选区跨越了 {uniqueParents.size}{' '}
-                        个不同父容器，仅同级控件可直接编组；图层树中 Shift+点击可连续全选区间成员。
+                        {tr(
+                          `⚠ 当前选区跨越了 ${uniqueParents.size} 个不同父容器，仅同级控件可直接编组；图层树中 Shift+点击可连续全选区间成员。`,
+                          `⚠ Selection spans ${uniqueParents.size} different parent containers. Only siblings can be grouped directly; Shift+click in the layer tree to select a contiguous range.`,
+                        )}
                       </div>
                     )}
                   </div>
@@ -838,7 +874,7 @@ export function RichInspector({
                         className='mini-pill-btn active'
                         onClick={() => onBatchApplyColor('bgColor', batchColorDraft)}
                       >
-                        统一背景色
+                        {tr('统一背景色', 'Apply Background')}
                       </button>
                       <button
                         type='button'
@@ -846,7 +882,7 @@ export function RichInspector({
                         className='mini-pill-btn'
                         onClick={() => onBatchApplyColor('textColor', batchColorDraft)}
                       >
-                        统一文字色
+                        {tr('统一文字色', 'Apply Text Color')}
                       </button>
                       <button
                         type='button'
@@ -854,7 +890,7 @@ export function RichInspector({
                         className='mini-pill-btn'
                         onClick={() => onBatchApplyColor('borderColor', batchColorDraft)}
                       >
-                        统一边框色
+                        {tr('统一边框色', 'Apply Border Color')}
                       </button>
                     </div>
                   </div>
@@ -868,7 +904,7 @@ export function RichInspector({
               {!isPro && (
                 <div className='inspector-group' data-testid='basic-task-actions'>
                   <div className='inspector-group-title'>
-                    <span>常用排版任务</span>
+                    <span>{tr('常用排版任务', 'Quick Layout Tasks')}</span>
                     <div className='mini-pill-group'>
                       {!isRoot && !isTemplateRef && (
                         <button
@@ -876,9 +912,12 @@ export function RichInspector({
                           data-testid='btn-basic-extract-template'
                           className='mini-pill-btn purple'
                           onClick={() => onExtractTemplate(primarySelectedPath)}
-                          title='抽离为可复用组件模板，多页共享统一样式'
+                          title={tr(
+                            '抽离为可复用组件模板，多页共享统一样式',
+                            'Extract as a reusable component template shared across screens',
+                          )}
                         >
-                          <ComponentIcon size={10} /> 存为复用组件
+                          <ComponentIcon size={10} /> {tr('存为复用组件', 'Save as Component')}
                         </button>
                       )}
                     </div>
@@ -892,10 +931,19 @@ export function RichInspector({
                     }}
                   >
                     {isRoot
-                      ? `当前作用对象：整页容器 /${selectedNode.id}（调整页内直接子控件排布）`
+                      ? tr(
+                          `当前作用对象：整页容器 /${selectedNode.id}（调整页内直接子控件排布）`,
+                          `Target: Screen root /${selectedNode.id} (arranges direct child widgets on this screen)`,
+                        )
                       : effectiveType === 'container'
-                        ? `当前作用对象：容器 ${selectedNode.id}（上方改自身大小位置，下方改内部子控件）`
-                        : `当前作用对象：子控件 ${selectedNode.id}（父容器：${selectedParentFrame?.layoutType === 'flex' ? '自动排队' : selectedParentFrame?.layoutType === 'grid' ? '网格' : '自由布局'}）`}
+                        ? tr(
+                            `当前作用对象：容器 ${selectedNode.id}（上方改自身大小位置，下方改内部子控件）`,
+                            `Target: Container ${selectedNode.id} (top adjusts this box, bottom arranges children)`,
+                          )
+                        : tr(
+                            `当前作用对象：子控件 ${selectedNode.id}（父容器：${selectedParentFrame?.layoutType === 'flex' ? '自动排队' : selectedParentFrame?.layoutType === 'grid' ? '网格' : '自由布局'}）`,
+                            `Target: Widget ${selectedNode.id} (Parent: ${selectedParentFrame?.layoutType === 'flex' ? 'Auto Layout' : selectedParentFrame?.layoutType === 'grid' ? 'Grid' : 'Freeform'})`,
+                          )}
                   </div>
                   <div className='task-chip-grid'>
                     {!isRoot && (
@@ -904,7 +952,10 @@ export function RichInspector({
                           type='button'
                           data-testid='task-fill-row'
                           className='mini-pill-btn'
-                          title='让当前控件横向铺满父容器整行 (width: match)'
+                          title={tr(
+                            '让当前控件横向铺满父容器整行 (width: match)',
+                            'Expand this widget horizontally to fill the parent row (width: match)',
+                          )}
                           onClick={() => {
                             const inFree = selectedParentFrame?.layoutType === 'none';
                             const inFlexRow =
@@ -917,49 +968,68 @@ export function RichInspector({
                               ...(inFlexRow ? { flexGrow: 1 } : {}),
                             });
                             onApplyPresetFeedback(
-                              `已将 ${selectedNode.id} 铺满这一行 (width: match)`,
+                              tr(
+                                `已将 ${selectedNode.id} 铺满这一行 (width: match)`,
+                                `Expanded ${selectedNode.id} to fill row (width: match)`,
+                              ),
                             );
                           }}
                         >
-                          铺满这一行
+                          {tr('铺满这一行', 'Fill Row')}
                         </button>
                         <button
                           type='button'
                           data-testid='task-center-x'
                           className='mini-pill-btn'
-                          title='在父容器中水平居中'
+                          title={tr('在父容器中水平居中', 'Center horizontally inside parent container')}
                           onClick={() => {
                             if (selectedParentFrame?.layoutType === 'none') {
                               onAlignSelected('centerX');
                             } else {
                               patchPlacement({ alignSelf: 'center' });
                             }
-                            onApplyPresetFeedback(`已将 ${selectedNode.id} 水平居中`);
+                            onApplyPresetFeedback(
+                              tr(
+                                `已将 ${selectedNode.id} 水平居中`,
+                                `Centered ${selectedNode.id} horizontally`,
+                              ),
+                            );
                           }}
                         >
-                          水平居中
+                          {tr('水平居中', 'Center X')}
                         </button>
                         <button
                           type='button'
                           data-testid='task-center-both'
                           className='mini-pill-btn'
                           disabled={!canAlign}
-                          title='同时水平和垂直居中贴合父容器'
+                          title={tr(
+                            '同时水平和垂直居中贴合父容器',
+                            'Center both horizontally and vertically inside parent container',
+                          )}
                           onClick={() => onAlignGrid('centerX', 'centerY')}
                         >
-                          居中摆放
+                          {tr('居中摆放', 'Center Both')}
                         </button>
                         <button
                           type='button'
                           data-testid='task-wrap-content'
                           className='mini-pill-btn'
-                          title='宽高随文字/子元素内容自动收缩 (wrap)'
+                          title={tr(
+                            '宽高随文字/子元素内容自动收缩 (wrap)',
+                            'Resize width and height automatically to fit content (wrap)',
+                          )}
                           onClick={() => {
                             patchPlacement({ width: 'wrap', height: 'wrap' });
-                            onApplyPresetFeedback(`已将 ${selectedNode.id} 设为自适应内容尺寸`);
+                            onApplyPresetFeedback(
+                              tr(
+                                `已将 ${selectedNode.id} 设为自适应内容尺寸`,
+                                `Set ${selectedNode.id} to hug content`,
+                              ),
+                            );
                           }}
                         >
-                          自适应内容
+                          {tr('自适应内容', 'Hug Content')}
                         </button>
                       </>
                     )}
@@ -971,7 +1041,7 @@ export function RichInspector({
                         const childPreview = directChildren
                           .slice(0, 5)
                           .map((c) => c.id || c.type)
-                          .join('、');
+                          .join(tr('、', ', '));
                         const moreCount = Math.max(0, directChildren.length - 5);
                         return (
                           <div
@@ -984,11 +1054,12 @@ export function RichInspector({
                               lineHeight: 1.4,
                             }}
                           >
-                            调整容器排版将作用于内部 <strong>{directChildren.length}</strong>{' '}
-                            个直接子控件
-                            {directChildren.length > 0
-                              ? `（${childPreview}${moreCount > 0 ? ` 等共 ${directChildren.length} 项` : ''}）`
-                              : '（当前为空容器）'}
+                            {tr('调整容器排版将作用于内部 ', 'Layout changes affect ')}
+                            <strong>{directChildren.length}</strong>
+                            {tr(
+                              ` 个直接子控件${directChildren.length > 0 ? `（${childPreview}${moreCount > 0 ? ` 等共 ${directChildren.length} 项` : ''}）` : '（当前为空容器）'}`,
+                              ` direct ${directChildren.length === 1 ? 'child' : 'children'}${directChildren.length > 0 ? ` (${childPreview}${moreCount > 0 ? `, ${directChildren.length} total` : ''})` : ' (empty container)'}`,
+                            )}
                           </div>
                         );
                       })()}
@@ -1000,7 +1071,10 @@ export function RichInspector({
                             type='button'
                             data-testid='task-flex-row'
                             className='mini-pill-btn'
-                            title='让容器内子控件横向等距排开 (flex row + spaceBetween)'
+                            title={tr(
+                              '让容器内子控件横向等距排开 (flex row + spaceBetween)',
+                              'Arrange children in a horizontal row spaced apart (flex row + spaceBetween)',
+                            )}
                             onClick={() => {
                               onConvertLayoutMode(
                                 primarySelectedPath,
@@ -1019,18 +1093,29 @@ export function RichInspector({
                                     'layout',
                                   ),
                                 }),
-                                `设置 ${selectedNode.id} 横向等距排开`,
+                                tr(
+                                  `设置 ${selectedNode.id} 横向等距排开`,
+                                  `Set ${selectedNode.id} to spaced horizontal row`,
+                                ),
                               );
-                              onApplyPresetFeedback(`已将 ${selectedNode.id} 设为「横向等距排开」`);
+                              onApplyPresetFeedback(
+                                tr(
+                                  `已将 ${selectedNode.id} 设为「横向等距排开」`,
+                                  `Set ${selectedNode.id} to Spaced Row`,
+                                ),
+                              );
                             }}
                           >
-                            横向等距排开
+                            {tr('横向等距排开', 'Spaced Row')}
                           </button>
                           <button
                             type='button'
                             data-testid='task-flex-col'
                             className='mini-pill-btn'
-                            title='让容器内子控件竖向依次排开 (flex column)'
+                            title={tr(
+                              '让容器内子控件竖向依次排开 (flex column)',
+                              'Stack children vertically in a column (flex column)',
+                            )}
                             onClick={() => {
                               onConvertLayoutMode(
                                 primarySelectedPath,
@@ -1049,18 +1134,29 @@ export function RichInspector({
                                     'layout',
                                   ),
                                 }),
-                                `设置 ${selectedNode.id} 纵向依次排开`,
+                                tr(
+                                  `设置 ${selectedNode.id} 纵向依次排开`,
+                                  `Set ${selectedNode.id} to vertical stack`,
+                                ),
                               );
-                              onApplyPresetFeedback(`已将 ${selectedNode.id} 设为「纵向依次排开」`);
+                              onApplyPresetFeedback(
+                                tr(
+                                  `已将 ${selectedNode.id} 设为「纵向依次排开」`,
+                                  `Set ${selectedNode.id} to Vertical Stack`,
+                                ),
+                              );
                             }}
                           >
-                            纵向依次排开
+                            {tr('纵向依次排开', 'Vertical Stack')}
                           </button>
                           <button
                             type='button'
                             data-testid='task-children-center'
                             className='mini-pill-btn'
-                            title='让容器内所有子控件居中排布'
+                            title={tr(
+                              '让容器内所有子控件居中排布',
+                              'Center all child widgets inside the container',
+                            )}
                             onClick={() => {
                               onMutateSelectedNode(
                                 (n) => ({
@@ -1077,27 +1173,41 @@ export function RichInspector({
                                     'layout',
                                   ),
                                 }),
-                                `设置 ${selectedNode.id} 子控件居中`,
+                                tr(
+                                  `设置 ${selectedNode.id} 子控件居中`,
+                                  `Center children of ${selectedNode.id}`,
+                                ),
                               );
-                              onApplyPresetFeedback(`已将 ${selectedNode.id} 子控件设为居中`);
+                              onApplyPresetFeedback(
+                                tr(
+                                  `已将 ${selectedNode.id} 子控件设为居中`,
+                                  `Centered children of ${selectedNode.id}`,
+                                ),
+                              );
                             }}
                           >
-                            子控件居中
+                            {tr('子控件居中', 'Center Children')}
                           </button>
                           <button
                             type='button'
                             data-testid='task-free-layout'
                             className='mini-pill-btn'
-                            title='切换为自由画布，可在任意位置拖拽摆放子控件'
+                            title={tr(
+                              '切换为自由画布，可在任意位置拖拽摆放子控件',
+                              'Switch to freeform layout to drag and position children anywhere',
+                            )}
                             onClick={() => onConvertLayoutMode(primarySelectedPath, 'none')}
                           >
-                            自由拖拽摆放
+                            {tr('自由拖拽摆放', 'Freeform Drag')}
                           </button>
                           <button
                             type='button'
                             data-testid='task-preset-control-row'
                             className='mini-pill-btn'
-                            title='设备控制行：左标题 + 右开关/按钮，横向两端对齐居中'
+                            title={tr(
+                              '设备控制行：左标题 + 右开关/按钮，横向两端对齐居中',
+                              'Control row: left title + right switch/button, space-between and vertically centered',
+                            )}
                             onClick={() => {
                               onConvertLayoutMode(
                                 primarySelectedPath,
@@ -1119,20 +1229,29 @@ export function RichInspector({
                                     padding: n.style?.padding || '12dp',
                                   }),
                                 }),
-                                `套用「设备控制行」排版到 ${selectedNode.id}`,
+                                tr(
+                                  `套用「设备控制行」排版到 ${selectedNode.id}`,
+                                  `Apply Control Row layout to ${selectedNode.id}`,
+                                ),
                               );
                               onApplyPresetFeedback(
-                                `已将 ${selectedNode.id} 设为「设备控制行」（左字右控、两端对齐）`,
+                                tr(
+                                  `已将 ${selectedNode.id} 设为「设备控制行」（左字右控、两端对齐）`,
+                                  `Set ${selectedNode.id} to Control Row (label left, control right)`,
+                                ),
                               );
                             }}
                           >
-                            设备控制行
+                            {tr('设备控制行', 'Control Row')}
                           </button>
                           <button
                             type='button'
                             data-testid='task-preset-two-col-grid'
                             className='mini-pill-btn'
-                            title='两列卡片网格：子卡片自动平分两列，不挤成一团'
+                            title={tr(
+                              '两列卡片网格：子卡片自动平分两列，不挤成一团',
+                              'Two-column card grid: split child cards evenly into two columns',
+                            )}
                             onClick={() => {
                               onConvertLayoutMode(
                                 primarySelectedPath,
@@ -1150,14 +1269,20 @@ export function RichInspector({
                                     'layout',
                                   ),
                                 }),
-                                `套用「两列卡片网格」排版到 ${selectedNode.id}`,
+                                tr(
+                                  `套用「两列卡片网格」排版到 ${selectedNode.id}`,
+                                  `Apply 2-Column Grid layout to ${selectedNode.id}`,
+                                ),
                               );
                               onApplyPresetFeedback(
-                                `已将 ${selectedNode.id} 设为「两列卡片网格」(2 列等宽)`,
+                                tr(
+                                  `已将 ${selectedNode.id} 设为「两列卡片网格」(2 列等宽)`,
+                                  `Set ${selectedNode.id} to 2-Column Card Grid`,
+                                ),
                               );
                             }}
                           >
-                            两列卡片网格
+                            {tr('两列卡片网格', '2-Col Card Grid')}
                           </button>
                         </>
                       )}
@@ -1169,7 +1294,7 @@ export function RichInspector({
               {isRoot && showEngineeringSections && (
                 <div className='inspector-group'>
                   <div className='inspector-group-title'>
-                    <span>页面内存策略 (mountMode)</span>
+                    <span>{tr('页面内存策略 (mountMode)', 'Screen Memory Policy (mountMode)')}</span>
                     <span style={{ fontSize: 10, color: '#64748b' }}>
                       {canvasResolution.width}×{canvasResolution.height}
                     </span>
@@ -1179,37 +1304,62 @@ export function RichInspector({
                       type='button'
                       data-testid='btn-mountmode-eager'
                       className={`mini-pill-btn ${(selectedNode.mountMode ?? 'eager') === 'eager' ? 'active' : ''}`}
-                      title='页面随工程启动常驻内存并保留交互状态，适合高频切换首页'
+                      title={tr(
+                        '页面随工程启动常驻内存并保留交互状态，适合高频切换首页',
+                        'Keep screen mounted in RAM from startup and preserve state; ideal for main screens',
+                      )}
                       onClick={() => {
                         onMutateSelectedNode(
                           (n) => ({ ...n, mountMode: 'eager' }),
-                          `设置页面 /${selectedNode.id} 为常驻 (eager)`,
+                          tr(
+                            `设置页面 /${selectedNode.id} 为常驻 (eager)`,
+                            `Set screen /${selectedNode.id} mountMode to eager`,
+                          ),
                         );
-                        onApplyPresetFeedback('已将当前页面设为常驻 (eager)');
+                        onApplyPresetFeedback(
+                          tr('已将当前页面设为常驻 (eager)', 'Set current screen to eager mount'),
+                        );
                       }}
                     >
-                      常驻保留 (eager)
+                      {tr('常驻保留 (eager)', 'Keep Mounted (eager)')}
                     </button>
                     <button
                       type='button'
                       data-testid='btn-mountmode-dynamic'
                       className={`mini-pill-btn ${selectedNode.mountMode === 'dynamic' ? 'active' : ''}`}
-                      title='切出此页时释放 LVGL 节点树以节省 RAM，适合设置页或二级弹窗'
+                      title={tr(
+                        '切出此页时释放 LVGL 节点树以节省 RAM，适合设置页或二级弹窗',
+                        'Release LVGL widget tree when leaving this screen to save RAM; ideal for settings or subpages',
+                      )}
                       onClick={() => {
                         onMutateSelectedNode(
                           (n) => ({ ...n, mountMode: 'dynamic' }),
-                          `设置页面 /${selectedNode.id} 为按需加载 (dynamic)`,
+                          tr(
+                            `设置页面 /${selectedNode.id} 为按需加载 (dynamic)`,
+                            `Set screen /${selectedNode.id} mountMode to dynamic`,
+                          ),
                         );
-                        onApplyPresetFeedback('已将当前页面设为按需加载 (dynamic)');
+                        onApplyPresetFeedback(
+                          tr(
+                            '已将当前页面设为按需加载 (dynamic)',
+                            'Set current screen to dynamic mount',
+                          ),
+                        );
                       }}
                     >
-                      按需创建 (dynamic)
+                      {tr('按需创建 (dynamic)', 'On-Demand (dynamic)')}
                     </button>
                   </div>
                   <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 5, lineHeight: 1.4 }}>
                     {selectedNode.mountMode === 'dynamic'
-                      ? '切出此页时释放 LVGL 节点树以节省 RAM，适合设置页或二级弹窗。'
-                      : '页面随工程启动常驻内存并保留交互状态，适合高频切换首页。'}
+                      ? tr(
+                          '切出此页时释放 LVGL 节点树以节省 RAM，适合设置页或二级弹窗。',
+                          'Releases the LVGL widget tree on exit to save RAM; ideal for settings or secondary screens.',
+                        )
+                      : tr(
+                          '页面随工程启动常驻内存并保留交互状态，适合高频切换首页。',
+                          'Stays mounted in RAM from startup and preserves state; ideal for frequently visited home screens.',
+                        )}
                   </div>
                 </div>
               )}
@@ -1223,19 +1373,19 @@ export function RichInspector({
                   return (
                     <div className='inspector-group'>
                       <div className='inspector-group-title'>
-                        <span>按钮设置</span>
+                        <span>{tr('按钮设置', 'Button Settings')}</span>
                         <button
                           type='button'
                           className='mini-pill-btn active'
                           onClick={() => onChangeRightTab('interaction')}
                         >
-                          <Zap size={10} /> 更多交互 →
+                          <Zap size={10} /> {tr('更多交互 →', 'More Interactions →')}
                         </button>
                       </div>
                       <div className='prop-grid'>
                         {lblNode && (
                           <>
-                            <span className='prop-label'>按钮文案</span>
+                            <span className='prop-label'>{tr('按钮文案', 'Button Text')}</span>
                             <BufferedInput
                               testId='inspector-button-label-text'
                               debounceMs={120}
@@ -1253,7 +1403,10 @@ export function RichInspector({
                                     }
                                     return { ...n, children };
                                   },
-                                  `修改 ${selectedNode.id} 按钮文案`,
+                                  tr(
+                                    `修改 ${selectedNode.id} 按钮文案`,
+                                    `Update ${selectedNode.id} button text`,
+                                  ),
                                   sessionId !== undefined
                                     ? `btn-text:${primarySelectedPath}:${sessionId}`
                                     : undefined,
@@ -1270,43 +1423,57 @@ export function RichInspector({
                                 style={{ gridColumn: '1 / -1', margin: '2px 0' }}
                               >
                                 <div style={{ marginBottom: 4 }}>
-                                  ⚠ 按钮文案包含中文，但当前字体（
-                                  {lblNode.style?.font || '默认英文字体'}）不含中文字形
+                                  {tr(
+                                    `⚠ 按钮文案包含中文，但当前字体（${lblNode.style?.font || '默认英文字体'}）不含中文字形`,
+                                    `⚠ Button text contains CJK characters, but the current font (${lblNode.style?.font || 'default Latin font'}) lacks CJK glyphs`,
+                                  )}
                                 </div>
                                 <button
                                   type='button'
                                   data-testid='btn-fix-cjk-font'
                                   className='mini-pill-btn active'
                                   onClick={() => {
-                                    onMutateSelectedNode((n) => {
-                                      const children = [...(n.children ?? [])];
-                                      const target = children[lblIdx];
-                                      if (target) {
-                                        children[lblIdx] = {
-                                          ...target,
-                                          style: patchStyleObject(target.style, {
-                                            font: '${font.zh_CN}',
-                                          }),
-                                        };
-                                      }
-                                      return { ...n, children };
-                                    }, `将 ${selectedNode.id} 字体切为中英混排 (Noto)`);
-                                    onApplyPresetFeedback('已将按钮文字切换为中英混排 (Noto)');
+                                    onMutateSelectedNode(
+                                      (n) => {
+                                        const children = [...(n.children ?? [])];
+                                        const target = children[lblIdx];
+                                        if (target) {
+                                          children[lblIdx] = {
+                                            ...target,
+                                            style: patchStyleObject(target.style, {
+                                              font: '${font.zh_CN}',
+                                            }),
+                                          };
+                                        }
+                                        return { ...n, children };
+                                      },
+                                      tr(
+                                        `将 ${selectedNode.id} 字体切为中英混排 (Noto)`,
+                                        `Switch ${selectedNode.id} font to CJK + Latin (Noto)`,
+                                      ),
+                                    );
+                                    onApplyPresetFeedback(
+                                      tr(
+                                        '已将按钮文字切换为中英混排 (Noto)',
+                                        'Switched button font to CJK + Latin (Noto)',
+                                      ),
+                                    );
                                   }}
                                 >
-                                  一键切换为中英混排 (Noto)
+                                  {tr('一键切换为中英混排 (Noto)', 'Switch to CJK + Latin (Noto)')}
                                 </button>
                               </div>
                             )}
                           </>
                         )}
-                        <span className='prop-label'>外观预设</span>
+                        <span className='prop-label'>{tr('外观预设', 'Style Presets')}</span>
                         <div className='mini-pill-group' style={{ flexWrap: 'wrap' }}>
                           {(
                             [
                               {
                                 id: 'primary',
-                                label: '主按钮',
+                                zh: '主按钮',
+                                en: 'Primary',
                                 bg: '#0284C7',
                                 bd: '#38BDF8',
                                 bw: '1dp',
@@ -1314,7 +1481,8 @@ export function RichInspector({
                               },
                               {
                                 id: 'outline',
-                                label: '描边',
+                                zh: '描边',
+                                en: 'Outline',
                                 bg: '#121B2B',
                                 bd: '#38BDF8',
                                 bw: '1dp',
@@ -1322,7 +1490,8 @@ export function RichInspector({
                               },
                               {
                                 id: 'ghost',
-                                label: '透明',
+                                zh: '透明',
+                                en: 'Ghost',
                                 bg: '',
                                 bd: '',
                                 bw: '0dp',
@@ -1330,7 +1499,8 @@ export function RichInspector({
                               },
                               {
                                 id: 'danger',
-                                label: '警示',
+                                zh: '警示',
+                                en: 'Danger',
                                 bg: '#DC2626',
                                 bd: '#F87171',
                                 bw: '1dp',
@@ -1363,41 +1533,49 @@ export function RichInspector({
                                     : n.children;
                                   return { ...n, style: nextStyle, children: nextChildren };
                                 });
-                                onApplyPresetFeedback(`已将按钮切换为「${bp.label}」外观`);
+                                onApplyPresetFeedback(
+                                  tr(
+                                    `已将按钮切换为「${bp.zh}」外观`,
+                                    `Applied "${bp.en}" button preset`,
+                                  ),
+                                );
                               }}
                             >
-                              {bp.label}
+                              {tr(bp.zh, bp.en)}
                             </button>
                           ))}
                         </div>
-                        <span className='prop-label'>触控尺寸</span>
+                        <span className='prop-label'>{tr('触控尺寸', 'Touch Size')}</span>
                         <div className='mini-pill-group' style={{ flexWrap: 'wrap' }}>
                           {(
                             [
-                              { label: '紧凑', w: '96dp', h: '34dp' },
-                              { label: '标准', w: '132dp', h: '42dp' },
-                              { label: '大触控', w: '180dp', h: '50dp' },
-                              { label: '通栏', w: 'match', h: '44dp' },
+                              { id: 'compact', zh: '紧凑', en: 'Compact', w: '96dp', h: '34dp' },
+                              { id: 'standard', zh: '标准', en: 'Standard', w: '132dp', h: '42dp' },
+                              { id: 'large', zh: '大触控', en: 'Large', w: '180dp', h: '50dp' },
+                              { id: 'full', zh: '通栏', en: 'Full Width', w: 'match', h: '44dp' },
                             ] as const
                           ).map((sz) => (
                             <button
-                              key={sz.label}
+                              key={sz.id}
                               type='button'
                               className='mini-pill-btn'
                               onClick={() => {
                                 patchPlacement({ width: sz.w, height: sz.h });
                                 onApplyPresetFeedback(
-                                  `已调整按钮为「${sz.label}」(${sz.w}×${sz.h})`,
+                                  tr(
+                                    `已调整按钮为「${sz.zh}」(${sz.w}×${sz.h})`,
+                                    `Resized button to "${sz.en}" (${sz.w}×${sz.h})`,
+                                  ),
                                 );
                               }}
                             >
-                              {sz.label}
+                              {tr(sz.zh, sz.en)}
                             </button>
                           ))}
                         </div>
                         {screens.length > 0 && (
                           <>
-                            <span className='prop-label'>点击跳转</span>
+                            <span className='prop-label'>{tr('点击跳转', 'Click Navigation')}</span>
                             <div style={{ display: 'flex', gap: 4 }}>
                               <select
                                 className='prop-select'
@@ -1424,12 +1602,15 @@ export function RichInspector({
                                       effectiveBtnNavTarget,
                                     );
                                     onApplyPresetFeedback(
-                                      `已绑定点击跳转到 /${effectiveBtnNavTarget}`,
+                                      tr(
+                                        `已绑定点击跳转到 /${effectiveBtnNavTarget}`,
+                                        `Bound click navigation to /${effectiveBtnNavTarget}`,
+                                      ),
                                     );
                                   }
                                 }}
                               >
-                                绑定
+                                {tr('绑定', 'Bind')}
                               </button>
                             </div>
                           </>
@@ -1443,9 +1624,11 @@ export function RichInspector({
               {!isRoot && showEngineeringSections && (
                 <div className='inspector-group'>
                   <div className='inspector-group-title'>
-                    <span>快速对齐</span>
+                    <span>{tr('快速对齐', 'Quick Align')}</span>
                     <span style={{ fontSize: 10, color: '#64748b' }}>
-                      {selectedPaths.length > 1 ? '按选区外框' : '按父容器内框'}
+                      {selectedPaths.length > 1
+                        ? tr('按选区外框', 'To Selection')
+                        : tr('按父容器内框', 'To Parent')}
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -1454,7 +1637,7 @@ export function RichInspector({
                         type='button'
                         className='align-btn'
                         disabled={!canAlign}
-                        title='左对齐'
+                        title={tr('左对齐', 'Align Left')}
                         onClick={() => onAlignSelected('left')}
                       >
                         <AlignStartVertical size={13} />
@@ -1463,7 +1646,7 @@ export function RichInspector({
                         type='button'
                         className='align-btn'
                         disabled={!canAlign}
-                        title='水平居中'
+                        title={tr('水平居中', 'Align Horizontal Center')}
                         onClick={() => onAlignSelected('centerX')}
                       >
                         <AlignCenterVertical size={13} />
@@ -1472,7 +1655,7 @@ export function RichInspector({
                         type='button'
                         className='align-btn'
                         disabled={!canAlign}
-                        title='右对齐'
+                        title={tr('右对齐', 'Align Right')}
                         onClick={() => onAlignSelected('right')}
                       >
                         <AlignEndVertical size={13} />
@@ -1481,7 +1664,7 @@ export function RichInspector({
                         type='button'
                         className='align-btn'
                         disabled={!canAlign}
-                        title='顶对齐'
+                        title={tr('顶对齐', 'Align Top')}
                         onClick={() => onAlignSelected('top')}
                       >
                         <AlignStartHorizontal size={13} />
@@ -1490,7 +1673,7 @@ export function RichInspector({
                         type='button'
                         className='align-btn'
                         disabled={!canAlign}
-                        title='垂直居中'
+                        title={tr('垂直居中', 'Align Vertical Center')}
                         onClick={() => onAlignSelected('centerY')}
                       >
                         <AlignCenterHorizontal size={13} />
@@ -1499,13 +1682,19 @@ export function RichInspector({
                         type='button'
                         className='align-btn'
                         disabled={!canAlign}
-                        title='底对齐'
+                        title={tr('底对齐', 'Align Bottom')}
                         onClick={() => onAlignSelected('bottom')}
                       >
                         <AlignEndHorizontal size={13} />
                       </button>
                     </div>
-                    <div className='align-dot-grid' title='九宫格一键贴合父容器/选区位置'>
+                    <div
+                      className='align-dot-grid'
+                      title={tr(
+                        '九宫格一键贴合父容器/选区位置',
+                        '3×3 grid snap to parent container or selection bounds',
+                      )}
+                    >
                       {(['top', 'centerY', 'bottom'] as const).map((v) =>
                         (['left', 'centerX', 'right'] as const).map((h) => (
                           <button
@@ -1514,7 +1703,10 @@ export function RichInspector({
                             data-testid={`align-grid-${v}-${h}`}
                             className='align-dot-btn'
                             disabled={!canAlign}
-                            title={`对齐到 ${v === 'top' ? '上' : v === 'centerY' ? '中' : '下'}${h === 'left' ? '左' : h === 'centerX' ? '中' : '右'}`}
+                            title={tr(
+                              `对齐到 ${v === 'top' ? '上' : v === 'centerY' ? '中' : '下'}${h === 'left' ? '左' : h === 'centerX' ? '中' : '右'}`,
+                              `Align to ${v === 'top' ? 'Top' : v === 'centerY' ? 'Middle' : 'Bottom'} ${h === 'left' ? 'Left' : h === 'centerX' ? 'Center' : 'Right'}`,
+                            )}
                             onClick={() => onAlignGrid(h, v)}
                           />
                         )),
@@ -1528,7 +1720,7 @@ export function RichInspector({
               {isPro && (
                 <div className='inspector-group'>
                   <div className='inspector-group-title'>
-                    <span>节点信息</span>
+                    <span>{tr('节点信息', 'Node Info')}</span>
                     <div className='mini-pill-group'>
                       {!isRoot && !isTemplateRef && (
                         <button
@@ -1536,9 +1728,12 @@ export function RichInspector({
                           data-testid='btn-extract-template'
                           className='mini-pill-btn purple'
                           onClick={() => onExtractTemplate(primarySelectedPath)}
-                          title='将此节点及子树抽离为可复用的组件模板'
+                          title={tr(
+                            '将此节点及子树抽离为可复用的组件模板',
+                            'Extract this node and its subtree as a reusable component template',
+                          )}
                         >
-                          <ComponentIcon size={10} /> 抽离为组件
+                          <ComponentIcon size={10} /> {tr('抽离为组件', 'Extract Component')}
                         </button>
                       )}
                       {!isRoot && !isTemplateRef && selectedNode.type !== 'button' && (
@@ -1546,15 +1741,18 @@ export function RichInspector({
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => onChangeRightTab('interaction')}
-                          title='为该控件添加点击事件、动画或数据绑定'
+                          title={tr(
+                            '为该控件添加点击事件、动画或数据绑定',
+                            'Add click events, animations, or data bindings to this widget',
+                          )}
                         >
-                          <Zap size={10} /> 交互
+                          <Zap size={10} /> {tr('交互', 'Interact')}
                         </button>
                       )}
                     </div>
                   </div>
                   <div className='prop-grid'>
-                    <span className='prop-label'>路径</span>
+                    <span className='prop-label'>{tr('路径', 'Path')}</span>
                     <span
                       data-testid='inspector-path'
                       style={{
@@ -1565,24 +1763,27 @@ export function RichInspector({
                     >
                       {primarySelectedPath}
                     </span>
-                    <span className='prop-label'>实测像素</span>
+                    <span className='prop-label'>{tr('实测像素', 'Resolved Frame')}</span>
                     <span
                       data-testid='inspector-frame'
                       style={{ fontSize: 11, fontFamily: 'Consolas, monospace' }}
                     >
                       {primarySelectedFrame
                         ? `x:${primarySelectedFrame.x} y:${primarySelectedFrame.y} w:${primarySelectedFrame.width} h:${primarySelectedFrame.height}`
-                        : 'unmounted'}
+                        : tr('未挂载', 'unmounted')}
                     </span>
                     {selectedParentFrame && (
                       <>
-                        <span className='prop-label'>父容器</span>
+                        <span className='prop-label'>{tr('父容器', 'Parent')}</span>
                         <span style={{ fontSize: 11, color: '#94a3b8' }}>
                           {selectedParentFrame.layoutType === 'flex'
-                            ? `自动排队 (${selectedParentFrame.flexFlow === 'row' ? '横向' : '纵向'})`
+                            ? tr(
+                                `自动排队 (${selectedParentFrame.flexFlow === 'row' ? '横向' : '纵向'})`,
+                                `Auto Layout (${selectedParentFrame.flexFlow === 'row' ? 'Row' : 'Column'})`,
+                              )
                             : selectedParentFrame.layoutType === 'grid'
-                              ? '网格布局'
-                              : '自由定位'}
+                              ? tr('网格布局', 'Grid Layout')
+                              : tr('自由定位', 'Freeform')}
                         </span>
                       </>
                     )}
@@ -1612,10 +1813,13 @@ export function RichInspector({
                     <div className='inspector-group' data-testid='template-overrides-panel'>
                       <div className='inspector-group-title'>
                         <span style={{ color: 'var(--text-purple)' }}>
-                          ◇ 组件实例 ({matchedTemplate.id})
+                          ◇ {tr('组件实例', 'Component Instance')} ({matchedTemplate.id})
                         </span>
                         <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                          共 {totalUsages} 处
+                          {tr(
+                            `共 ${totalUsages} 处`,
+                            `${totalUsages} ${totalUsages === 1 ? 'instance' : 'instances'}`,
+                          )}
                         </span>
                       </div>
                       {onUpdateTemplateMaster && (
@@ -1631,7 +1835,7 @@ export function RichInspector({
                             style={{ flex: 1 }}
                             onClick={() => setTemplateEditScope('instance')}
                           >
-                            仅改此副本
+                            {tr('仅改此副本', 'This Instance')}
                           </button>
                           <button
                             type='button'
@@ -1640,7 +1844,10 @@ export function RichInspector({
                             style={{ flex: 1 }}
                             onClick={() => setTemplateEditScope('master')}
                           >
-                            改组件母版 (全部 {totalUsages} 处)
+                            {tr(
+                              `改组件母版 (全部 ${totalUsages} 处)`,
+                              `Edit Master (All ${totalUsages})`,
+                            )}
                           </button>
                         </div>
                       )}
@@ -1672,12 +1879,13 @@ export function RichInspector({
                                   fontWeight: 600,
                                 }}
                               >
-                                正在编辑母版源「{matchedTemplate.id}
-                                」：尺寸、排版与外观修改会实时同步到全部 {totalUsages}{' '}
-                                个实例，保留各实例自己的文案、位置与设备绑定。
+                                {tr(
+                                  `正在编辑母版源「${matchedTemplate.id}」：尺寸、排版与外观修改会实时同步到全部 ${totalUsages} 个实例，保留各实例自己的文案、位置与设备绑定。`,
+                                  `Editing master "${matchedTemplate.id}": size, layout, and appearance changes sync live to all ${totalUsages} instances while preserving each instance's text, position, and bindings.`,
+                                )}
                               </div>
                               <div className='prop-grid'>
-                                <span className='prop-label'>宽 / 行高</span>
+                                <span className='prop-label'>{tr('宽 / 行高', 'Width / Height')}</span>
                                 <div
                                   style={{
                                     display: 'grid',
@@ -1688,7 +1896,7 @@ export function RichInspector({
                                   <BufferedInput
                                     testId='inspector-master-width'
                                     value={String(masterPlacement.width ?? '')}
-                                    placeholder='宽 (match)'
+                                    placeholder={tr('宽 (match)', 'Width (match)')}
                                     validate={(v) => isValidScalarInput(v, true)}
                                     onCommit={(val) =>
                                       onUpdateTemplateMaster(matchedTemplate.id, '.', {
@@ -1699,7 +1907,7 @@ export function RichInspector({
                                   <BufferedInput
                                     testId='inspector-master-height'
                                     value={String(masterPlacement.height ?? '')}
-                                    placeholder='行高 (56dp)'
+                                    placeholder={tr('行高 (56dp)', 'Height (56dp)')}
                                     validate={(v) => isValidScalarInput(v, true)}
                                     onCommit={(val) =>
                                       onUpdateTemplateMaster(matchedTemplate.id, '.', {
@@ -1708,11 +1916,11 @@ export function RichInspector({
                                     }
                                   />
                                 </div>
-                                <span className='prop-label'>内边距</span>
+                                <span className='prop-label'>{tr('内边距', 'Padding')}</span>
                                 <BufferedInput
                                   testId='inspector-master-padding'
                                   value={String(masterStyle.padding ?? '')}
-                                  placeholder='如 12dp'
+                                  placeholder={tr('如 12dp', 'e.g. 12dp')}
                                   validate={(v) => isValidScalarInput(v, true)}
                                   onCommit={(val) =>
                                     onUpdateTemplateMaster(matchedTemplate.id, '.', {
@@ -1722,11 +1930,11 @@ export function RichInspector({
                                 />
                                 {(masterLayout.type === 'flex' || masterLayout.type === 'grid') && (
                                   <>
-                                    <span className='prop-label'>子项间距</span>
+                                    <span className='prop-label'>{tr('子项间距', 'Item Gap')}</span>
                                     <BufferedInput
                                       testId='inspector-master-gap'
                                       value={String(masterLayout.gap ?? '')}
-                                      placeholder='如 10dp'
+                                      placeholder={tr('如 10dp', 'e.g. 10dp')}
                                       validate={(v) => isValidScalarInput(v, true)}
                                       onCommit={(val) =>
                                         onUpdateTemplateMaster(matchedTemplate.id, '.', {
@@ -1738,7 +1946,7 @@ export function RichInspector({
                                 )}
                                 {masterLayout.type === 'flex' && (
                                   <>
-                                    <span className='prop-label'>内部对齐</span>
+                                    <span className='prop-label'>{tr('内部对齐', 'Inner Align')}</span>
                                     <div
                                       style={{
                                         display: 'grid',
@@ -1763,13 +1971,17 @@ export function RichInspector({
                                             },
                                           })
                                         }
-                                        title='主轴对齐'
+                                        title={tr('主轴对齐', 'Main Axis Alignment')}
                                       >
-                                        <option value='start'>靠前 (start)</option>
-                                        <option value='center'>居中 (center)</option>
-                                        <option value='end'>靠后 (end)</option>
-                                        <option value='spaceBetween'>两端对齐</option>
-                                        <option value='spaceAround'>均分留白</option>
+                                        <option value='start'>{tr('靠前', 'Start')}</option>
+                                        <option value='center'>{tr('居中', 'Center')}</option>
+                                        <option value='end'>{tr('靠后', 'End')}</option>
+                                        <option value='spaceBetween'>
+                                          {tr('两端对齐', 'Space Between')}
+                                        </option>
+                                        <option value='spaceAround'>
+                                          {tr('均分留白', 'Space Around')}
+                                        </option>
                                       </select>
                                       <select
                                         data-testid='inspector-master-cross-align'
@@ -1786,17 +1998,17 @@ export function RichInspector({
                                             },
                                           })
                                         }
-                                        title='交叉轴对齐'
+                                        title={tr('交叉轴对齐', 'Cross Axis Alignment')}
                                       >
-                                        <option value='center'>垂直居中</option>
-                                        <option value='start'>顶部对齐</option>
-                                        <option value='end'>底部对齐</option>
-                                        <option value='stretch'>拉伸铺满</option>
+                                        <option value='center'>{tr('垂直居中', 'Center')}</option>
+                                        <option value='start'>{tr('顶部对齐', 'Start')}</option>
+                                        <option value='end'>{tr('底部对齐', 'End')}</option>
+                                        <option value='stretch'>{tr('拉伸铺满', 'Stretch')}</option>
                                       </select>
                                     </div>
                                   </>
                                 )}
-                                <span className='prop-label'>背景填充</span>
+                                <span className='prop-label'>{tr('背景填充', 'Background')}</span>
                                 <ColorTokenInput
                                   testId='inspector-master-bg'
                                   value={masterStyle.bgColor ?? ''}
@@ -1808,7 +2020,7 @@ export function RichInspector({
                                     })
                                   }
                                 />
-                                <span className='prop-label'>边框颜色</span>
+                                <span className='prop-label'>{tr('边框颜色', 'Border Color')}</span>
                                 <ColorTokenInput
                                   testId='inspector-master-border'
                                   value={masterStyle.borderColor ?? ''}
@@ -1820,7 +2032,7 @@ export function RichInspector({
                                     })
                                   }
                                 />
-                                <span className='prop-label'>边宽 / 圆角</span>
+                                <span className='prop-label'>{tr('边宽 / 圆角', 'Border / Radius')}</span>
                                 <div
                                   style={{
                                     display: 'grid',
@@ -1831,7 +2043,7 @@ export function RichInspector({
                                   <BufferedInput
                                     testId='inspector-master-border-width'
                                     value={String(masterStyle.borderWidth ?? '')}
-                                    placeholder='边宽 1dp'
+                                    placeholder={tr('边宽 1dp', 'Border 1dp')}
                                     validate={(v) => isValidScalarInput(v, true)}
                                     onCommit={(val) =>
                                       onUpdateTemplateMaster(matchedTemplate.id, '.', {
@@ -1842,7 +2054,7 @@ export function RichInspector({
                                   <BufferedInput
                                     testId='inspector-master-radius'
                                     value={String(masterStyle.radius ?? '')}
-                                    placeholder='圆角 14dp'
+                                    placeholder={tr('圆角 14dp', 'Radius 14dp')}
                                     validate={(v) => isValidScalarInput(v, true)}
                                     onCommit={(val) =>
                                       onUpdateTemplateMaster(matchedTemplate.id, '.', {
@@ -1853,7 +2065,9 @@ export function RichInspector({
                                 </div>
                                 {labelDescs.map((ld) => (
                                   <Fragment key={ld.relativePath}>
-                                    <span className='prop-label'>{ld.id} 色</span>
+                                    <span className='prop-label'>
+                                      {tr(`${ld.id} 色`, `${ld.id} Color`)}
+                                    </span>
                                     <ColorTokenInput
                                       testId={`inspector-master-text-${ld.relativePath}`}
                                       value={ld.defaultNode.style?.textColor ?? ''}
@@ -1867,7 +2081,9 @@ export function RichInspector({
                                         )
                                       }
                                     />
-                                    <span className='prop-label'>{ld.id} 字号</span>
+                                    <span className='prop-label'>
+                                      {tr(`${ld.id} 字号`, `${ld.id} Size`)}
+                                    </span>
                                     <BufferedInput
                                       testId={`inspector-master-fontsize-${ld.relativePath}`}
                                       value={String(ld.defaultNode.style?.fontSize ?? 16)}
@@ -1902,27 +2118,36 @@ export function RichInspector({
                                 data-testid='btn-push-to-template'
                                 className='mini-pill-btn active'
                                 onClick={() => onPushOverridesToTemplate(primarySelectedPath)}
-                                title={`将当前副本的样式修改同步回组件母版，批量更新全部 ${totalUsages} 个副本（保留各自坐标、文案、事件动作与设备绑定）`}
+                                title={tr(
+                                  `将当前副本的样式修改同步回组件母版，批量更新全部 ${totalUsages} 个副本（保留各自坐标、文案、事件动作与设备绑定）`,
+                                  `Push style overrides from this instance back to the master component, updating all ${totalUsages} instances (preserving positions, text, actions, and bindings)`,
+                                )}
                               >
-                                同步样式到全部副本
+                                {tr('同步样式到全部副本', 'Push Styles to All')}
                               </button>
                             )}
                             <button
                               type='button'
                               className='mini-pill-btn'
                               onClick={() => onResetTemplateOverride(primarySelectedPath)}
-                              title='重置该实例的所有定制修改'
+                              title={tr(
+                                '重置该实例的所有定制修改',
+                                'Reset all custom overrides on this instance',
+                              )}
                             >
-                              恢复默认
+                              {tr('恢复默认', 'Reset All')}
                             </button>
                             <button
                               type='button'
                               data-testid='btn-detach-template'
                               className='mini-pill-btn purple'
                               onClick={() => onDetachTemplate(primarySelectedPath)}
-                              title='断开与组件母版的关联，转为普通独立节点'
+                              title={tr(
+                                '断开与组件母版的关联，转为普通独立节点',
+                                'Detach from master component and convert into a standalone node',
+                              )}
                             >
-                              <Unlink size={10} /> 转为独立节点
+                              <Unlink size={10} /> {tr('转为独立节点', 'Detach')}
                             </button>
                           </div>
                           <div
@@ -1933,16 +2158,18 @@ export function RichInspector({
                               lineHeight: 1.45,
                             }}
                           >
-                            正在编辑复用组件「{matchedTemplate.id}
-                            」的单个副本，下方修改仅作用于当前卡片；如需一次更新全部 {
-                              totalUsages
-                            }{' '}
-                            个实例，请点上方「改组件母版」。
+                            {tr(
+                              `正在编辑复用组件「${matchedTemplate.id}」的单个副本，下方修改仅作用于当前卡片；如需一次更新全部 ${totalUsages} 个实例，请点上方「改组件母版」。`,
+                              `Editing a single instance of "${matchedTemplate.id}". Changes below only affect this instance; to update all ${totalUsages} instances at once, select "Edit Master" above.`,
+                            )}
                           </div>
 
                           {matchedTemplate.descendants.length === 0 ? (
                             <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                              模板无子节点；下方 Placement 与 Style 修改将写入 overrides['.']。
+                              {tr(
+                                "模板无子节点；下方位置与样式修改将写入 overrides['.']。",
+                                "Template has no child nodes; placement and style changes below are saved to overrides['.'].",
+                              )}
                             </div>
                           ) : (
                             matchedTemplate.descendants.map((desc) => {
@@ -1985,14 +2212,14 @@ export function RichInspector({
                                           )
                                         }
                                       >
-                                        恢复
+                                        {tr('恢复', 'Reset')}
                                       </button>
                                     )}
                                   </div>
                                   <div className='prop-grid'>
                                     {desc.type === 'label' && (
                                       <>
-                                        <span className='prop-label'>text</span>
+                                        <span className='prop-label'>{tr('文本', 'Text')}</span>
                                         <input
                                           data-testid={`override-text-${desc.relativePath}`}
                                           className='prop-input'
@@ -2005,7 +2232,9 @@ export function RichInspector({
                                             )
                                           }
                                         />
-                                        <span className='prop-label'>textColor</span>
+                                        <span className='prop-label'>
+                                          {tr('文字颜色', 'Text Color')}
+                                        </span>
                                         <ColorTokenInput
                                           value={curTextColor}
                                           colorTokens={colorTokens}
@@ -2015,7 +2244,10 @@ export function RichInspector({
                                               primarySelectedPath,
                                               desc.relativePath,
                                               { style: { textColor: val } },
-                                              `修改 ${selectedNode.id}.${desc.id} 文字颜色`,
+                                              tr(
+                                                `修改 ${selectedNode.id}.${desc.id} 文字颜色`,
+                                                `Update ${selectedNode.id}.${desc.id} text color`,
+                                              ),
                                               coalesceSuffix
                                                 ? `tpl:${primarySelectedPath}:${desc.relativePath}:textColor:${coalesceSuffix}`
                                                 : undefined,
@@ -2026,7 +2258,9 @@ export function RichInspector({
                                     )}
                                     {desc.type !== 'label' && (
                                       <>
-                                        <span className='prop-label'>bgColor</span>
+                                        <span className='prop-label'>
+                                          {tr('背景色', 'Background')}
+                                        </span>
                                         <ColorTokenInput
                                           value={
                                             ov.style?.bgColor ??
@@ -2040,7 +2274,10 @@ export function RichInspector({
                                               primarySelectedPath,
                                               desc.relativePath,
                                               { style: { bgColor: val } },
-                                              `修改 ${selectedNode.id}.${desc.id} 背景色`,
+                                              tr(
+                                                `修改 ${selectedNode.id}.${desc.id} 背景色`,
+                                                `Update ${selectedNode.id}.${desc.id} background color`,
+                                              ),
                                               coalesceSuffix
                                                 ? `tpl:${primarySelectedPath}:${desc.relativePath}:bgColor:${coalesceSuffix}`
                                                 : undefined,
@@ -2070,11 +2307,16 @@ export function RichInspector({
                                           '';
                                         return (
                                           <>
-                                            <span className='prop-label'>绑定变量</span>
+                                            <span className='prop-label'>
+                                              {tr('绑定变量', 'Binding Key')}
+                                            </span>
                                             <input
                                               data-testid={`override-binding-${desc.relativePath}`}
                                               className='prop-input'
-                                              placeholder={`如 device_${desc.id}`}
+                                              placeholder={tr(
+                                                `如 device_${desc.id}`,
+                                                `e.g. device_${desc.id}`,
+                                              )}
                                               value={curBindVal}
                                               onChange={(e) => {
                                                 const nextKey = e.target.value.trim();
@@ -2087,7 +2329,10 @@ export function RichInspector({
                                                   primarySelectedPath,
                                                   desc.relativePath,
                                                   { bindings: nextBindings },
-                                                  `修改 ${selectedNode.id}.${desc.id} 绑定变量`,
+                                                  tr(
+                                                    `修改 ${selectedNode.id}.${desc.id} 绑定变量`,
+                                                    `Update ${selectedNode.id}.${desc.id} binding key`,
+                                                  ),
                                                 );
                                               }}
                                             />
@@ -2110,9 +2355,9 @@ export function RichInspector({
                 <>
                   {(selectedNode.type === 'label' || selectedNode.type === 'checkbox') && (
                     <div className='inspector-group'>
-                      <div className='inspector-group-title'>文本内容</div>
+                      <div className='inspector-group-title'>{tr('文本内容', 'Text Content')}</div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>显示文字</span>
+                        <span className='prop-label'>{tr('显示文字', 'Text')}</span>
                         <BufferedInput
                           testId='inspector-input-label-text'
                           debounceMs={120}
@@ -2123,7 +2368,10 @@ export function RichInspector({
                                 ...n,
                                 labelProps: { ...n.labelProps, text },
                               }),
-                              `修改 ${selectedNode.id} 文字内容`,
+                              tr(
+                                `修改 ${selectedNode.id} 文字内容`,
+                                `Update ${selectedNode.id} text`,
+                              ),
                               sessionId !== undefined
                                 ? `lbl-text:${primarySelectedPath}:${sessionId}`
                                 : undefined,
@@ -2140,9 +2388,10 @@ export function RichInspector({
                             style={{ gridColumn: '1 / -1', margin: '2px 0' }}
                           >
                             <div style={{ marginBottom: 4 }}>
-                              ⚠ 文本包含中文，但当前字体（
-                              {selectedNode.style?.font || '默认英文字体'}
-                              ）不含中文字形，可能无法显示
+                              {tr(
+                                `⚠ 文本包含中文，但当前字体（${selectedNode.style?.font || '默认英文字体'}）不含中文字形，可能无法显示`,
+                                `⚠ Text contains CJK characters, but the current font (${selectedNode.style?.font || 'default Latin font'}) lacks CJK glyphs and may not render properly`,
+                              )}
                             </div>
                             <button
                               type='button'
@@ -2151,28 +2400,31 @@ export function RichInspector({
                               onClick={() => {
                                 patchActiveStyle({ font: '${font.zh_CN}' });
                                 onApplyPresetFeedback(
-                                  `已将 ${selectedNode.id} 字体切换为中英混排 (Noto)`,
+                                  tr(
+                                    `已将 ${selectedNode.id} 字体切换为中英混排 (Noto)`,
+                                    `Switched ${selectedNode.id} font to CJK + Latin (Noto)`,
+                                  ),
                                 );
                               }}
                             >
-                              一键切换为中英混排 (Noto)
+                              {tr('一键切换为中英混排 (Noto)', 'Switch to CJK + Latin (Noto)')}
                             </button>
                           </div>
                         )}
                         {selectedNode.type === 'label' && (
                           <>
-                            <span className='prop-label'>字号预设</span>
+                            <span className='prop-label'>{tr('字号预设', 'Font Size')}</span>
                             <div className='mini-pill-group'>
                               {(
                                 [
-                                  { label: '小字', size: 12 },
-                                  { label: '正文', size: 16 },
-                                  { label: '标题', size: 22 },
-                                  { label: '大数字', size: 34 },
+                                  { id: 'sm', zh: '小字', en: 'Small', size: 12 },
+                                  { id: 'body', zh: '正文', en: 'Body', size: 16 },
+                                  { id: 'title', zh: '标题', en: 'Title', size: 22 },
+                                  { id: 'display', zh: '大数字', en: 'Display', size: 34 },
                                 ] as const
                               ).map((fp) => (
                                 <button
-                                  key={fp.label}
+                                  key={fp.id}
                                   type='button'
                                   className={`mini-pill-btn ${selectedNode.style?.fontSize === fp.size ? 'active' : ''}`}
                                   onClick={() => {
@@ -2181,11 +2433,14 @@ export function RichInspector({
                                       style: patchStyleObject(n.style, { fontSize: fp.size }),
                                     }));
                                     onApplyPresetFeedback(
-                                      `已将字号设为「${fp.label}」(${fp.size}px)`,
+                                      tr(
+                                        `已将字号设为「${fp.zh}」(${fp.size}px)`,
+                                        `Set font size to "${fp.en}" (${fp.size}px)`,
+                                      ),
                                     );
                                   }}
                                 >
-                                  {fp.label}
+                                  {tr(fp.zh, fp.en)}
                                 </button>
                               ))}
                             </div>
@@ -2198,13 +2453,13 @@ export function RichInspector({
                   {selectedNode.type === 'image' && (
                     <div className='inspector-group'>
                       <div className='inspector-group-title'>
-                        <span>Image (imageProps)</span>
+                        <span>{tr('图片设置', 'Image Settings')}</span>
                         <button
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => imageUploadRef.current?.click()}
                         >
-                          <Upload size={10} /> 替换本地图
+                          <Upload size={10} /> {tr('替换本地图', 'Upload Image')}
                         </button>
                         <input
                           ref={imageUploadRef}
@@ -2219,7 +2474,7 @@ export function RichInspector({
                         />
                       </div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>src</span>
+                        <span className='prop-label'>{tr('图片来源', 'Source')}</span>
                         <select
                           className='prop-select'
                           value={selectedNode.imageProps?.src ?? ''}
@@ -2237,7 +2492,7 @@ export function RichInspector({
                           ))}
                         </select>
 
-                        <span className='prop-label'>innerAlign</span>
+                        <span className='prop-label'>{tr('缩放对齐', 'Fit & Align')}</span>
                         <select
                           className='prop-select'
                           value={selectedNode.imageProps?.innerAlign ?? 'default'}
@@ -2252,15 +2507,15 @@ export function RichInspector({
                             }))
                           }
                         >
-                          <option value='default'>default</option>
-                          <option value='contain'>contain</option>
-                          <option value='cover'>cover</option>
-                          <option value='center'>center</option>
-                          <option value='stretch'>stretch</option>
-                          <option value='tile'>tile</option>
+                          <option value='default'>{tr('默认', 'Default')}</option>
+                          <option value='contain'>{tr('完整包含', 'Contain')}</option>
+                          <option value='cover'>{tr('等比裁切', 'Cover')}</option>
+                          <option value='center'>{tr('居中', 'Center')}</option>
+                          <option value='stretch'>{tr('拉伸铺满', 'Stretch')}</option>
+                          <option value='tile'>{tr('平铺', 'Tile')}</option>
                         </select>
 
-                        <span className='prop-label'>recolor</span>
+                        <span className='prop-label'>{tr('着色叠加', 'Recolor')}</span>
                         <ColorTokenInput
                           value={selectedNode.imageProps?.recolor ?? ''}
                           colorTokens={colorTokens}
@@ -2284,7 +2539,7 @@ export function RichInspector({
                     selectedNode.type === 'progressBar') && (
                     <div className='inspector-group'>
                       <div className='inspector-group-title'>
-                        <span>数值与刻度</span>
+                        <span>{tr('数值与刻度', 'Value & Range')}</span>
                         <span
                           style={{
                             fontSize: 10.5,
@@ -2297,7 +2552,7 @@ export function RichInspector({
                         </span>
                       </div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>当前进度</span>
+                        <span className='prop-label'>{tr('当前进度', 'Current Value')}</span>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <input
                             type='range'
@@ -2338,29 +2593,34 @@ export function RichInspector({
                             }}
                           />
                         </div>
-                        <span className='prop-label'>长度预设</span>
+                        <span className='prop-label'>{tr('长度预设', 'Width Presets')}</span>
                         <div className='mini-pill-group'>
                           {(
                             [
-                              { label: '半宽', w: '50%' },
-                              { label: '标准', w: '180dp' },
-                              { label: '铺满', w: 'match' },
+                              { id: 'half', zh: '半宽', en: 'Half', w: '50%' },
+                              { id: 'std', zh: '标准', en: 'Standard', w: '180dp' },
+                              { id: 'fill', zh: '铺满', en: 'Fill', w: 'match' },
                             ] as const
                           ).map((sz) => (
                             <button
-                              key={sz.label}
+                              key={sz.id}
                               type='button'
                               className='mini-pill-btn'
                               onClick={() => {
                                 patchPlacement({ width: sz.w });
-                                onApplyPresetFeedback(`已将进度控件设为「${sz.label}」(${sz.w})`);
+                                onApplyPresetFeedback(
+                                  tr(
+                                    `已将进度控件设为「${sz.zh}」(${sz.w})`,
+                                    `Set range width to "${sz.en}" (${sz.w})`,
+                                  ),
+                                );
                               }}
                             >
-                              {sz.label}
+                              {tr(sz.zh, sz.en)}
                             </button>
                           ))}
                         </div>
-                        <span className='prop-label'>范围 min/max</span>
+                        <span className='prop-label'>{tr('最小 / 最大值', 'Min / Max')}</span>
                         <div className='prop-row-split'>
                           <input
                             type='number'
@@ -2385,14 +2645,14 @@ export function RichInspector({
                             }
                           />
                         </div>
-                        <span className='prop-label'>步长 step</span>
+                        <span className='prop-label'>{tr('步进值', 'Step')}</span>
                         <input
                           data-testid='inspector-range-step'
                           type='number'
                           min={1}
                           className='prop-input'
                           // Native AOT codegen rejects step < 1 (E055)
-                          title='步长须大于或等于 1'
+                          title={tr('步长须大于或等于 1', 'Step must be at least 1')}
                           value={selectedNode.rangeProps?.step ?? 1}
                           onChange={(e) =>
                             onMutateSelectedNode((n) => ({
@@ -2410,9 +2670,11 @@ export function RichInspector({
 
                   {selectedNode.type === 'frameView' && (
                     <div className='inspector-group'>
-                      <div className='inspector-group-title'>FrameView (frameViewProps)</div>
+                      <div className='inspector-group-title'>
+                        {tr('帧画面设置', 'FrameView Settings')}
+                      </div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>format</span>
+                        <span className='prop-label'>{tr('色彩格式', 'Color Format')}</span>
                         <select
                           className='prop-select'
                           value={selectedNode.frameViewProps?.colorFormat ?? 'RGB565'}
@@ -2429,10 +2691,10 @@ export function RichInspector({
                           <option value='RGB565'>RGB565</option>
                           <option value='RGB888'>RGB888</option>
                         </select>
-                        <span className='prop-label'>outputName</span>
+                        <span className='prop-label'>{tr('输出名称', 'Output Name')}</span>
                         <input
                           className='prop-input'
-                          placeholder='optional'
+                          placeholder={tr('选填', 'Optional')}
                           value={selectedNode.frameViewProps?.outputName ?? ''}
                           onChange={(e) =>
                             onMutateSelectedNode((n) => ({
@@ -2447,9 +2709,9 @@ export function RichInspector({
 
                   {(selectedNode.type === 'switch' || selectedNode.type === 'checkbox') && (
                     <div className='inspector-group'>
-                      <div className='inspector-group-title'>Toggle (toggleProps)</div>
+                      <div className='inspector-group-title'>{tr('开关状态', 'Toggle State')}</div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>checked</span>
+                        <span className='prop-label'>{tr('默认选中', 'Checked')}</span>
                         <label
                           style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
                         >
@@ -2464,7 +2726,9 @@ export function RichInspector({
                             }
                           />
                           <span>
-                            {selectedNode.toggleProps?.checked ? '开启 (checked)' : '关闭'}
+                            {selectedNode.toggleProps?.checked
+                              ? tr('开启', 'On (checked)')
+                              : tr('关闭', 'Off')}
                           </span>
                         </label>
                       </div>
@@ -2473,9 +2737,11 @@ export function RichInspector({
 
                   {selectedNode.type === 'textInput' && (
                     <div className='inspector-group'>
-                      <div className='inspector-group-title'>输入框设置</div>
+                      <div className='inspector-group-title'>
+                        {tr('输入框设置', 'Text Input Settings')}
+                      </div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>默认文本</span>
+                        <span className='prop-label'>{tr('默认文本', 'Default Text')}</span>
                         <input
                           className='prop-input'
                           value={selectedNode.textInputProps?.text ?? ''}
@@ -2486,7 +2752,7 @@ export function RichInspector({
                             }))
                           }
                         />
-                        <span className='prop-label'>占位提示</span>
+                        <span className='prop-label'>{tr('占位提示', 'Placeholder')}</span>
                         <input
                           className='prop-input'
                           value={selectedNode.textInputProps?.placeholder ?? ''}
@@ -2497,7 +2763,7 @@ export function RichInspector({
                             }))
                           }
                         />
-                        <span className='prop-label'>框体风格</span>
+                        <span className='prop-label'>{tr('框体风格', 'Input Style')}</span>
                         <div className='mini-pill-group'>
                           <button
                             type='button'
@@ -2511,10 +2777,12 @@ export function RichInspector({
                                   borderWidth: '1dp',
                                 }),
                               }));
-                              onApplyPresetFeedback('已将输入框设为「填充」风格');
+                              onApplyPresetFeedback(
+                                tr('已将输入框设为「填充」风格', 'Set input style to Filled'),
+                              );
                             }}
                           >
-                            填充
+                            {tr('填充', 'Filled')}
                           </button>
                           <button
                             type='button'
@@ -2528,13 +2796,15 @@ export function RichInspector({
                                   borderWidth: '1dp',
                                 }),
                               }));
-                              onApplyPresetFeedback('已将输入框设为「描边」风格');
+                              onApplyPresetFeedback(
+                                tr('已将输入框设为「描边」风格', 'Set input style to Outlined'),
+                              );
                             }}
                           >
-                            描边
+                            {tr('描边', 'Outlined')}
                           </button>
                         </div>
-                        <span className='prop-label'>flags</span>
+                        <span className='prop-label'>{tr('输入选项', 'Options')}</span>
                         <div style={{ display: 'flex', gap: 10, fontSize: 11 }}>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                             <input
@@ -2550,7 +2820,7 @@ export function RichInspector({
                                 }))
                               }
                             />
-                            密码
+                            {tr('密码', 'Password')}
                           </label>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                             <input
@@ -2566,7 +2836,7 @@ export function RichInspector({
                                 }))
                               }
                             />
-                            多行
+                            {tr('多行', 'Multiline')}
                           </label>
                         </div>
                       </div>
@@ -2575,9 +2845,11 @@ export function RichInspector({
 
                   {selectedNode.type === 'dropdown' && (
                     <div className='inspector-group'>
-                      <div className='inspector-group-title'>Dropdown (dropdownProps)</div>
+                      <div className='inspector-group-title'>
+                        {tr('下拉框设置', 'Dropdown Settings')}
+                      </div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>options</span>
+                        <span className='prop-label'>{tr('选项列表', 'Options')}</span>
                         <input
                           className='prop-input'
                           value={
@@ -2602,7 +2874,7 @@ export function RichInspector({
                             }));
                           }}
                         />
-                        <span className='prop-label'>selected</span>
+                        <span className='prop-label'>{tr('默认选中项', 'Selected Index')}</span>
                         <input
                           type='number'
                           min={0}
@@ -2654,9 +2926,11 @@ export function RichInspector({
                       };
                       return (
                         <div className='inspector-group'>
-                          <div className='inspector-group-title'>表格设置 (tableProps)</div>
+                          <div className='inspector-group-title'>
+                            {tr('表格设置', 'Table Settings')}
+                          </div>
                           <div className='prop-grid'>
-                            <span className='prop-label'>行 / 列数</span>
+                            <span className='prop-label'>{tr('行 / 列数', 'Rows / Columns')}</span>
                             <div className='prop-row-split'>
                               <input
                                 type='number'
@@ -2700,7 +2974,10 @@ export function RichInspector({
                               marginBottom: 4,
                             }}
                           >
-                            单元格内容（显示前 {rowCnt}×{colCnt}）
+                            {tr(
+                              `单元格内容（显示前 ${rowCnt}×${colCnt}）`,
+                              `Cell contents (showing first ${rowCnt}×${colCnt})`,
+                            )}
                           </div>
                           <div
                             style={{
@@ -2736,7 +3013,7 @@ export function RichInspector({
                       return (
                         <div className='inspector-group'>
                           <div className='inspector-group-title'>
-                            <span>折线顶点 (lineProps.points)</span>
+                            <span>{tr('折线顶点', 'Line Points')}</span>
                             <button
                               type='button'
                               data-testid='btn-add-line-point'
@@ -2751,7 +3028,7 @@ export function RichInspector({
                                 }));
                               }}
                             >
-                              + 顶点
+                              {tr('+ 顶点', '+ Point')}
                             </button>
                           </div>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -2838,9 +3115,11 @@ export function RichInspector({
 
                       return (
                         <div className='inspector-group'>
-                          <div className='inspector-group-title'>键盘设置 (keyboardProps)</div>
+                          <div className='inspector-group-title'>
+                            {tr('键盘设置', 'Keyboard Settings')}
+                          </div>
                           <div className='prop-grid'>
-                            <span className='prop-label'>键盘模式</span>
+                            <span className='prop-label'>{tr('键盘模式', 'Mode')}</span>
                             <select
                               className='prop-select'
                               value={selectedNode.keyboardProps?.mode ?? 'text'}
@@ -2854,12 +3133,12 @@ export function RichInspector({
                                 }))
                               }
                             >
-                              <option value='text'>英文小写 (text)</option>
-                              <option value='upper'>英文大写 (upper)</option>
-                              <option value='number'>数字键盘 (number)</option>
-                              <option value='special'>符号键盘 (special)</option>
+                              <option value='text'>{tr('英文小写', 'Lowercase Text')}</option>
+                              <option value='upper'>{tr('英文大写', 'Uppercase Text')}</option>
+                              <option value='number'>{tr('数字键盘', 'Number Pad')}</option>
+                              <option value='special'>{tr('符号键盘', 'Special Symbols')}</option>
                             </select>
-                            <span className='prop-label'>绑定输入框</span>
+                            <span className='prop-label'>{tr('绑定输入框', 'Target Input')}</span>
                             <select
                               data-testid='inspector-keyboard-target'
                               className='prop-select'
@@ -2874,9 +3153,13 @@ export function RichInspector({
                                 }))
                               }
                             >
-                              <option value=''>未绑定 (自动/手动指定)</option>
+                              <option value=''>
+                                {tr('未绑定 (自动/手动指定)', 'Unbound (Auto / Manual)')}
+                              </option>
                               {curTarget && !hasMatchingOption && (
-                                <option value={curTarget}>{curTarget} (自定义/未匹配)</option>
+                                <option value={curTarget}>
+                                  {curTarget} ({tr('自定义/未匹配', 'Custom / Unmatched')})
+                                </option>
                               )}
                               {textInputs.map((ti) => (
                                 <option key={ti.path} value={ti.path}>
@@ -2891,9 +3174,11 @@ export function RichInspector({
 
                   {selectedNode.type === 'canvas' && (
                     <div className='inspector-group'>
-                      <div className='inspector-group-title'>Canvas (canvasProps)</div>
+                      <div className='inspector-group-title'>
+                        {tr('画布设置', 'Canvas Settings')}
+                      </div>
                       <div className='prop-grid'>
-                        <span className='prop-label'>fillColor</span>
+                        <span className='prop-label'>{tr('填充颜色', 'Fill Color')}</span>
                         <ColorTokenInput
                           value={
                             selectedNode.canvasProps?.commands?.find((c) => c.type === 'fill')
@@ -2924,7 +3209,7 @@ export function RichInspector({
               {showEngineeringSections && (!isRoot || isPro) && (
                 <div className='inspector-group'>
                   <div className='inspector-group-title'>
-                    <span>位置与尺寸</span>
+                    <span>{tr('位置与尺寸', 'Position & Size')}</span>
                     {selectedTreeItem?.parentPath &&
                       (selectedParentFrame?.layoutType === 'flex' ||
                         selectedParentFrame?.layoutType === 'grid') && (
@@ -2932,9 +3217,12 @@ export function RichInspector({
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => onConvertLayoutMode(selectedTreeItem.parentPath, 'none')}
-                          title='将父容器切换为自由定位，之后即可在画布任意拖拽坐标'
+                          title={tr(
+                            '将父容器切换为自由定位，之后即可在画布任意拖拽坐标',
+                            'Switch parent container to freeform layout so widgets can be dragged anywhere',
+                          )}
                         >
-                          父容器转自由定位
+                          {tr('父容器转自由定位', 'Make Parent Freeform')}
                         </button>
                       )}
                   </div>
@@ -2942,19 +3230,22 @@ export function RichInspector({
                     (selectedParentFrame?.layoutType === 'flex' ||
                       selectedParentFrame?.layoutType === 'grid') && (
                       <div className='inspector-hint-box'>
-                        当前位于自动排版容器中，在画布拖动将调整排列顺序；如需自由拖拽位置，可点击右上角「父容器转自由定位」。
+                        {tr(
+                          '当前位于自动排版容器中，在画布拖动将调整排列顺序；如需自由拖拽位置，可点击右上角「父容器转自由定位」。',
+                          'Inside an auto-layout container: dragging on canvas reorders items. To position freely, click "Make Parent Freeform" above.',
+                        )}
                       </div>
                     )}
                   <div className='prop-grid'>
                     {isPro && (
                       <>
-                        <span className='prop-label'>定位模式</span>
+                        <span className='prop-label'>{tr('定位模式', 'Positioning')}</span>
                         <div className='mini-pill-group'>
                           {(
                             [
-                              { id: 'absolute', label: '自由坐标' },
-                              { id: 'flow', label: '自动排队' },
-                              { id: 'relative', label: '相对锚点' },
+                              { id: 'absolute', zh: '自由坐标', en: 'Absolute' },
+                              { id: 'flow', zh: '自动排队', en: 'Flow' },
+                              { id: 'relative', zh: '相对锚点', en: 'Relative' },
                             ] as const
                           ).map((m) => (
                             <button
@@ -2963,7 +3254,7 @@ export function RichInspector({
                               className={`mini-pill-btn ${(effectiveNode.placement?.mode ?? 'flow') === m.id ? 'active' : ''}`}
                               onClick={() => patchPlacement({ mode: m.id })}
                             >
-                              {m.label}
+                              {tr(m.zh, m.en)}
                             </button>
                           ))}
                         </div>
@@ -2974,7 +3265,7 @@ export function RichInspector({
                       effectiveNode.placement?.mode === 'relative' ||
                       selectedParentFrame?.layoutType === 'none') && (
                       <>
-                        <span className='prop-label'>坐标 X / Y</span>
+                        <span className='prop-label'>{tr('坐标 X / Y', 'Position X / Y')}</span>
                         <div className='prop-row-split'>
                           <BufferedInput
                             testId='inspector-input-x'
@@ -3006,27 +3297,30 @@ export function RichInspector({
 
                     {effectiveNode.placement?.mode === 'relative' && (
                       <>
-                        <span className='prop-label'>对齐锚点</span>
+                        <span className='prop-label'>{tr('对齐锚点', 'Anchor Align')}</span>
                         <select
                           className='prop-select'
                           value={effectiveNode.placement?.align ?? 'topLeft'}
                           onChange={(e) => patchPlacement({ align: e.target.value })}
                         >
                           {PLACEMENT_ALIGNS.map((a) => (
-                            <option key={a} value={a}>
-                              {a}
+                            <option key={a.value} value={a.value}>
+                              {tr(a.zh, a.en)}
                             </option>
                           ))}
                         </select>
                       </>
                     )}
 
-                    <span className='prop-label'>宽 / 高</span>
+                    <span className='prop-label'>{tr('宽 / 高', 'W / H')}</span>
                     <div>
                       <div className='prop-row-split'>
                         <BufferedInput
                           testId='inspector-input-width'
-                          title='支持固定数字(如 120dp)、百分比(50%)、match(铺满) 或 wrap(自适应)'
+                          title={tr(
+                            '支持固定数字(如 120dp)、百分比(50%)、match(铺满) 或 wrap(自适应)',
+                            'Supports fixed values (e.g. 120dp), percentages (50%), match (fill), or wrap (hug)',
+                          )}
                           value={String(effectiveNode.placement?.width ?? 'wrap')}
                           validate={(v) => isValidScalarInput(v, false)}
                           onCommit={(raw, sessionId) => {
@@ -3039,7 +3333,10 @@ export function RichInspector({
                         />
                         <BufferedInput
                           testId='inspector-input-height'
-                          title='支持固定数字(如 48dp)、百分比(50%)、match(铺满) 或 wrap(自适应)'
+                          title={tr(
+                            '支持固定数字(如 48dp)、百分比(50%)、match(铺满) 或 wrap(自适应)',
+                            'Supports fixed values (e.g. 48dp), percentages (50%), match (fill), or wrap (hug)',
+                          )}
                           value={String(effectiveNode.placement?.height ?? 'wrap')}
                           validate={(v) => isValidScalarInput(v, false)}
                           onCommit={(raw, sessionId) => {
@@ -3056,40 +3353,40 @@ export function RichInspector({
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => patchPlacement({ width: 'match' })}
-                          title='宽度铺满父容器 (match)'
+                          title={tr('宽度铺满父容器 (match)', 'Fill parent width (match)')}
                         >
-                          宽铺满
+                          {tr('宽铺满', 'Fill W')}
                         </button>
                         <button
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => patchPlacement({ width: 'wrap' })}
-                          title='宽度随内容自适应 (wrap)'
+                          title={tr('宽度随内容自适应 (wrap)', 'Hug content width (wrap)')}
                         >
-                          宽自动
+                          {tr('宽自动', 'Hug W')}
                         </button>
                         <button
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => patchPlacement({ height: 'match' })}
-                          title='高度铺满父容器 (match)'
+                          title={tr('高度铺满父容器 (match)', 'Fill parent height (match)')}
                         >
-                          高铺满
+                          {tr('高铺满', 'Fill H')}
                         </button>
                         <button
                           type='button'
                           className='mini-pill-btn'
                           onClick={() => patchPlacement({ height: 'wrap' })}
-                          title='高度随内容自适应 (wrap)'
+                          title={tr('高度随内容自适应 (wrap)', 'Hug content height (wrap)')}
                         >
-                          高自动
+                          {tr('高自动', 'Hug H')}
                         </button>
                       </div>
                     </div>
 
                     {isPro && selectedParentFrame?.layoutType === 'flex' && (
                       <>
-                        <span className='prop-label'>拉伸权重</span>
+                        <span className='prop-label'>{tr('拉伸权重', 'Flex Grow')}</span>
                         <input
                           type='number'
                           min={0}
@@ -3107,14 +3404,14 @@ export function RichInspector({
 
                     {isPro && selectedParentFrame?.layoutType === 'grid' && (
                       <>
-                        <span className='prop-label'>col / row</span>
+                        <span className='prop-label'>{tr('网格列 / 行', 'Col / Row')}</span>
                         <div className='prop-row-split'>
                           <input
                             data-testid='inspector-grid-col'
                             type='number'
                             min={0}
                             className='prop-input'
-                            title='起始列索引 gridColumn'
+                            title={tr('起始列索引', 'Start column index (gridColumn)')}
                             value={effectiveNode.placement?.gridColumn ?? 0}
                             onChange={(e) =>
                               patchPlacement({
@@ -3127,7 +3424,7 @@ export function RichInspector({
                             type='number'
                             min={0}
                             className='prop-input'
-                            title='起始行索引 gridRow'
+                            title={tr('起始行索引', 'Start row index (gridRow)')}
                             value={effectiveNode.placement?.gridRow ?? 0}
                             onChange={(e) =>
                               patchPlacement({
@@ -3137,14 +3434,14 @@ export function RichInspector({
                           />
                         </div>
 
-                        <span className='prop-label'>span C / R</span>
+                        <span className='prop-label'>{tr('跨列 / 跨行', 'Col / Row Span')}</span>
                         <div className='prop-row-split'>
                           <input
                             data-testid='inspector-grid-col-span'
                             type='number'
                             min={1}
                             className='prop-input'
-                            title='跨列数 gridColumnSpan'
+                            title={tr('跨列数', 'Column span (gridColumnSpan)')}
                             value={effectiveNode.placement?.gridColumnSpan ?? 1}
                             onChange={(e) =>
                               patchPlacement({
@@ -3157,7 +3454,7 @@ export function RichInspector({
                             type='number'
                             min={1}
                             className='prop-input'
-                            title='跨行数 gridRowSpan'
+                            title={tr('跨行数', 'Row span (gridRowSpan)')}
                             value={effectiveNode.placement?.gridRowSpan ?? 1}
                             onChange={(e) =>
                               patchPlacement({
@@ -3167,7 +3464,7 @@ export function RichInspector({
                           />
                         </div>
 
-                        <span className='prop-label'>alignSelf</span>
+                        <span className='prop-label'>{tr('自身对齐', 'Align Self')}</span>
                         <select
                           className='prop-select'
                           value={effectiveNode.placement?.alignSelf ?? 'stretch'}
@@ -3177,10 +3474,10 @@ export function RichInspector({
                             })
                           }
                         >
-                          <option value='stretch'>stretch</option>
-                          <option value='start'>start</option>
-                          <option value='center'>center</option>
-                          <option value='end'>end</option>
+                          <option value='stretch'>{tr('拉伸铺满', 'Stretch')}</option>
+                          <option value='start'>{tr('靠前', 'Start')}</option>
+                          <option value='center'>{tr('居中', 'Center')}</option>
+                          <option value='end'>{tr('靠后', 'End')}</option>
                         </select>
                       </>
                     )}
@@ -3196,7 +3493,7 @@ export function RichInspector({
                   effectiveType === 'button') && (
                   <div className='inspector-group'>
                     <div className='inspector-group-title'>
-                      <span>子元素排版</span>
+                      <span>{tr('子元素排版', 'Child Layout')}</span>
                       <button
                         type='button'
                         className='mini-pill-btn'
@@ -3207,11 +3504,13 @@ export function RichInspector({
                           )
                         }
                       >
-                        {selectedNode.layout?.type === 'flex' ? '转为自由定位' : '转为自动排队'}
+                        {selectedNode.layout?.type === 'flex'
+                          ? tr('转为自由定位', 'Switch to Freeform')
+                          : tr('转为自动排队', 'Switch to Auto Layout')}
                       </button>
                     </div>
                     <div className='prop-grid'>
-                      <span className='prop-label'>排布方式</span>
+                      <span className='prop-label'>{tr('排布方式', 'Layout Mode')}</span>
                       <select
                         className='prop-select'
                         value={selectedNode.layout?.type ?? 'none'}
@@ -3222,14 +3521,14 @@ export function RichInspector({
                           )
                         }
                       >
-                        <option value='none'>自由定位 (none)</option>
-                        <option value='flex'>自动排队 (flex)</option>
-                        <option value='grid'>网格排版 (grid)</option>
+                        <option value='none'>{tr('自由定位', 'Freeform')}</option>
+                        <option value='flex'>{tr('自动排队', 'Auto Layout')}</option>
+                        <option value='grid'>{tr('网格排版', 'Grid Layout')}</option>
                       </select>
 
                       {selectedNode.layout?.type === 'flex' && (
                         <>
-                          <span className='prop-label'>排列方向</span>
+                          <span className='prop-label'>{tr('排列方向', 'Direction')}</span>
                           <select
                             className='prop-select'
                             value={selectedNode.layout?.flexFlow ?? 'column'}
@@ -3250,15 +3549,15 @@ export function RichInspector({
                               }))
                             }
                           >
-                            <option value='row'>横向排开 →</option>
-                            <option value='column'>纵向排开 ↓</option>
-                            <option value='rowWrap'>横向自动换行</option>
-                            <option value='columnWrap'>纵向自动换行</option>
+                            <option value='row'>{tr('横向排开 →', 'Row →')}</option>
+                            <option value='column'>{tr('纵向排开 ↓', 'Column ↓')}</option>
+                            <option value='rowWrap'>{tr('横向自动换行', 'Row Wrap')}</option>
+                            <option value='columnWrap'>{tr('纵向自动换行', 'Column Wrap')}</option>
                           </select>
 
                           {isPro && (
                             <>
-                              <span className='prop-label'>对齐方式</span>
+                              <span className='prop-label'>{tr('对齐方式', 'Alignment')}</span>
                               <div className='prop-row-split'>
                                 <select
                                   className='prop-select'
@@ -3277,14 +3576,20 @@ export function RichInspector({
                                       ),
                                     }))
                                   }
-                                  title='主轴对齐 mainAlign'
+                                  title={tr('主轴对齐', 'Main Axis Alignment')}
                                 >
-                                  <option value='start'>主轴: 靠前</option>
-                                  <option value='center'>主轴: 居中</option>
-                                  <option value='end'>主轴: 靠后</option>
-                                  <option value='spaceBetween'>主轴: 两端对齐</option>
-                                  <option value='spaceAround'>主轴: 均分留白</option>
-                                  <option value='spaceEvenly'>主轴: 等距分布</option>
+                                  <option value='start'>{tr('主轴: 靠前', 'Main: Start')}</option>
+                                  <option value='center'>{tr('主轴: 居中', 'Main: Center')}</option>
+                                  <option value='end'>{tr('主轴: 靠后', 'Main: End')}</option>
+                                  <option value='spaceBetween'>
+                                    {tr('主轴: 两端对齐', 'Main: Space Between')}
+                                  </option>
+                                  <option value='spaceAround'>
+                                    {tr('主轴: 均分留白', 'Main: Space Around')}
+                                  </option>
+                                  <option value='spaceEvenly'>
+                                    {tr('主轴: 等距分布', 'Main: Space Evenly')}
+                                  </option>
                                 </select>
                                 <select
                                   className='prop-select'
@@ -3303,18 +3608,20 @@ export function RichInspector({
                                       ),
                                     }))
                                   }
-                                  title='交叉轴对齐 crossAlign'
+                                  title={tr('交叉轴对齐', 'Cross Axis Alignment')}
                                 >
-                                  <option value='start'>副轴: 靠前</option>
-                                  <option value='center'>副轴: 居中</option>
-                                  <option value='end'>副轴: 靠后</option>
-                                  <option value='stretch'>副轴: 拉伸铺满</option>
+                                  <option value='start'>{tr('副轴: 靠前', 'Cross: Start')}</option>
+                                  <option value='center'>{tr('副轴: 居中', 'Cross: Center')}</option>
+                                  <option value='end'>{tr('副轴: 靠后', 'Cross: End')}</option>
+                                  <option value='stretch'>
+                                    {tr('副轴: 拉伸铺满', 'Cross: Stretch')}
+                                  </option>
                                 </select>
                               </div>
                             </>
                           )}
 
-                          <span className='prop-label'>间距</span>
+                          <span className='prop-label'>{tr('间距', 'Gap')}</span>
                           <input
                             data-testid='inspector-layout-gap'
                             className='prop-input'
@@ -3337,7 +3644,7 @@ export function RichInspector({
                         </>
                       )}
 
-                      <span className='prop-label'>间距密度</span>
+                      <span className='prop-label'>{tr('间距密度', 'Spacing Density')}</span>
                       <div
                         className='mini-pill-group'
                         onMouseEnter={() => onHighlightLayoutRegion?.('padding')}
@@ -3345,13 +3652,13 @@ export function RichInspector({
                       >
                         {(
                           [
-                            { label: '紧凑', pad: '8dp', gap: '6dp' },
-                            { label: '标准', pad: '14dp', gap: '10dp' },
-                            { label: '宽松', pad: '20dp', gap: '16dp' },
+                            { id: 'compact', zh: '紧凑', en: 'Compact', pad: '8dp', gap: '6dp' },
+                            { id: 'standard', zh: '标准', en: 'Standard', pad: '14dp', gap: '10dp' },
+                            { id: 'relaxed', zh: '宽松', en: 'Relaxed', pad: '20dp', gap: '16dp' },
                           ] as const
                         ).map((dp) => (
                           <button
-                            key={dp.label}
+                            key={dp.id}
                             type='button'
                             className='mini-pill-btn'
                             onClick={() => {
@@ -3361,18 +3668,21 @@ export function RichInspector({
                                 layout: mergeObjectPatch(n.layout, { gap: dp.gap }, 'layout'),
                               }));
                               onApplyPresetFeedback(
-                                `已将 ${selectedNode.id} 设为「${dp.label}」间距 (内距 ${dp.pad} / 间距 ${dp.gap})`,
+                                tr(
+                                  `已将 ${selectedNode.id} 设为「${dp.zh}」间距 (内距 ${dp.pad} / 间距 ${dp.gap})`,
+                                  `Set ${selectedNode.id} spacing to "${dp.en}" (padding ${dp.pad} / gap ${dp.gap})`,
+                                ),
                               );
                             }}
                           >
-                            {dp.label}
+                            {tr(dp.zh, dp.en)}
                           </button>
                         ))}
                       </div>
 
                       {selectedNode.type === 'container' && (
                         <>
-                          <span className='prop-label'>容器外观</span>
+                          <span className='prop-label'>{tr('容器外观', 'Container Style')}</span>
                           <div className='mini-pill-group'>
                             <button
                               type='button'
@@ -3395,10 +3705,12 @@ export function RichInspector({
                                     radius: '14dp',
                                   }),
                                 }));
-                                onApplyPresetFeedback('已将容器设为「卡片」样式');
+                                onApplyPresetFeedback(
+                                  tr('已将容器设为「卡片」样式', 'Set container style to Card'),
+                                );
                               }}
                             >
-                              卡片
+                              {tr('卡片', 'Card')}
                             </button>
                             <button
                               type='button'
@@ -3412,10 +3724,15 @@ export function RichInspector({
                                     borderWidth: '0dp',
                                   }),
                                 }));
-                                onApplyPresetFeedback('已将容器设为「透明分组」');
+                                onApplyPresetFeedback(
+                                  tr(
+                                    '已将容器设为「透明分组」',
+                                    'Set container style to Transparent Group',
+                                  ),
+                                );
                               }}
                             >
-                              透明分组
+                              {tr('透明分组', 'Transparent')}
                             </button>
                             <button
                               type='button'
@@ -3435,10 +3752,15 @@ export function RichInspector({
                                     radius: '12dp',
                                   }),
                                 }));
-                                onApplyPresetFeedback('已将容器设为「描边容器」');
+                                onApplyPresetFeedback(
+                                  tr(
+                                    '已将容器设为「描边容器」',
+                                    'Set container style to Outlined',
+                                  ),
+                                );
                               }}
                             >
-                              描边
+                              {tr('描边', 'Outlined')}
                             </button>
                           </div>
                         </>
@@ -3446,7 +3768,7 @@ export function RichInspector({
 
                       {isPro && selectedNode.layout?.type === 'grid' && (
                         <>
-                          <span className='prop-label'>cols</span>
+                          <span className='prop-label'>{tr('列轨道', 'Columns')}</span>
                           <div className='grid-tracks-editor' data-testid='grid-cols-editor'>
                             {(selectedNode.layout?.gridTemplateColumns ?? ['match', 'match']).map(
                               (colVal, cIdx, arr) => (
@@ -3455,7 +3777,10 @@ export function RichInspector({
                                     data-testid={`grid-col-input-${cIdx}`}
                                     className='prop-input'
                                     value={String(colVal)}
-                                    title='支持 match / wrap / Ndp / N% / 像素数字'
+                                    title={tr(
+                                      '支持 match / wrap / Ndp / N% / 像素数字',
+                                      'Supports match, wrap, Ndp, N%, or pixel numbers',
+                                    )}
                                     onChange={(e) => {
                                       const raw = e.target.value;
                                       const num = Number(raw);
@@ -3515,11 +3840,11 @@ export function RichInspector({
                                 }));
                               }}
                             >
-                              + 列
+                              {tr('+ 列', '+ Col')}
                             </button>
                           </div>
 
-                          <span className='prop-label'>rows</span>
+                          <span className='prop-label'>{tr('行轨道', 'Rows')}</span>
                           <div className='grid-tracks-editor' data-testid='grid-rows-editor'>
                             {(selectedNode.layout?.gridTemplateRows ?? ['wrap']).map(
                               (rowVal, rIdx, arr) => (
@@ -3528,7 +3853,10 @@ export function RichInspector({
                                     data-testid={`grid-row-input-${rIdx}`}
                                     className='prop-input'
                                     value={String(rowVal)}
-                                    title='支持 match / wrap / Ndp / N% / 像素数字'
+                                    title={tr(
+                                      '支持 match / wrap / Ndp / N% / 像素数字',
+                                      'Supports match, wrap, Ndp, N%, or pixel numbers',
+                                    )}
                                     onChange={(e) => {
                                       const raw = e.target.value;
                                       const num = Number(raw);
@@ -3585,11 +3913,11 @@ export function RichInspector({
                                 }));
                               }}
                             >
-                              + 行
+                              {tr('+ 行', '+ Row')}
                             </button>
                           </div>
 
-                          <span className='prop-label'>gap</span>
+                          <span className='prop-label'>{tr('间距', 'Gap')}</span>
                           <input
                             data-testid='inspector-grid-gap'
                             className='prop-input'
@@ -3616,10 +3944,19 @@ export function RichInspector({
                       style={{ fontSize: 10.5, color: '#64748b', marginTop: 6, lineHeight: 1.4 }}
                     >
                       {selectedNode.layout?.type === 'flex'
-                        ? '自动排队：新增子控件会按方向依次排开，拖动控件可调整顺序。'
+                        ? tr(
+                            '自动排队：新增子控件会按方向依次排开，拖动控件可调整顺序。',
+                            'Auto Layout: new children flow along the axis; drag widgets to reorder.',
+                          )
                         : selectedNode.layout?.type === 'grid'
-                          ? '网格排版：子控件按行列网格格子放置（切换到右上「专业」可编辑行列轨）。'
-                          : '自由定位：子控件可拖到容器内任意坐标位置。'}
+                          ? tr(
+                              '网格排版：子控件按行列网格格子放置（切换到右上「专业」可编辑行列轨）。',
+                              'Grid Layout: children are placed in grid cells (switch to "Pro" above to edit tracks).',
+                            )
+                          : tr(
+                              '自由定位：子控件可拖到容器内任意坐标位置。',
+                              'Freeform: drag child widgets to any position inside the container.',
+                            )}
                     </div>
                   </div>
                 )}
@@ -3627,15 +3964,22 @@ export function RichInspector({
               {/* Fine Visual Style Editor with State & Part Scope Switcher */}
               <div className='inspector-group'>
                 <div className='inspector-group-title'>
-                  <span>{isPro ? '外观样式 (含状态与部件)' : '常用外观'}</span>
+                  <span>
+                    {isPro
+                      ? tr('外观样式 (含状态与部件)', 'Appearance (States & Parts)')
+                      : tr('常用外观', 'Appearance')}
+                  </span>
                   {!isPro && (
                     <button
                       type='button'
                       className='mini-pill-btn'
                       onClick={() => setInspectorMode('pro')}
-                      title='展开渐变、按下/选中状态、指示条与高级样式'
+                      title={tr(
+                        '展开渐变、按下/选中状态、指示条与高级样式',
+                        'Expand gradients, pressed/checked states, indicator parts, and advanced styles',
+                      )}
                     >
-                      更多专业样式 →
+                      {tr('更多专业样式 →', 'More Pro Styles →')}
                     </button>
                   )}
                 </div>
@@ -3650,14 +3994,14 @@ export function RichInspector({
                         className={`mini-pill-btn ${styleScope === sc.id ? 'active' : ''}`}
                         onClick={() => setStyleScope(sc.id)}
                       >
-                        {sc.label}
+                        {tr(sc.zh, sc.en)}
                       </button>
                     ))}
                   </div>
                 )}
 
                 <div className='prop-grid'>
-                  <span className='prop-label'>背景填充</span>
+                  <span className='prop-label'>{tr('背景填充', 'Background')}</span>
                   <ColorTokenInput
                     testId='inspector-style-bgColor'
                     value={activeStyle.bgColor ?? ''}
@@ -3672,12 +4016,12 @@ export function RichInspector({
 
                   {isPro && (
                     <>
-                      <span className='prop-label'>渐变色</span>
+                      <span className='prop-label'>{tr('渐变色', 'Gradient')}</span>
                       <div className='prop-row-split'>
                         <ColorTokenInput
                           testId='inspector-style-bgGradientColor'
                           value={activeStyle.bgGradientColor ?? ''}
-                          placeholder='#渐变终点'
+                          placeholder={tr('#渐变终点', '#Gradient End')}
                           colorTokens={colorTokens}
                           onChange={(val, coalesceSuffix) =>
                             patchActiveStyle(
@@ -3704,9 +4048,9 @@ export function RichInspector({
                             })
                           }
                         >
-                          <option value='none'>无渐变</option>
-                          <option value='horizontal'>横向渐变</option>
-                          <option value='vertical'>纵向渐变</option>
+                          <option value='none'>{tr('无渐变', 'None')}</option>
+                          <option value='horizontal'>{tr('横向渐变', 'Horizontal')}</option>
+                          <option value='vertical'>{tr('纵向渐变', 'Vertical')}</option>
                         </select>
                       </div>
                     </>
@@ -3714,12 +4058,12 @@ export function RichInspector({
 
                   {showEngineeringSections && (
                     <>
-                      <span className='prop-label'>边框色/宽</span>
+                      <span className='prop-label'>{tr('边框色/宽', 'Border')}</span>
                       <div className='prop-row-split'>
                         <ColorTokenInput
                           testId='inspector-style-borderColor'
                           value={activeStyle.borderColor ?? ''}
-                          placeholder='#边框色'
+                          placeholder={tr('#边框色', '#Border')}
                           colorTokens={colorTokens}
                           defaultThemeToken='${constant.colors.borderSubtle}'
                           onChange={(val, coalesceSuffix) =>
@@ -3744,7 +4088,9 @@ export function RichInspector({
 
                   {(!isRoot || showEngineeringSections) && (
                     <>
-                      <span className='prop-label'>{isPro ? '圆角/透明' : '圆角'}</span>
+                      <span className='prop-label'>
+                        {isPro ? tr('圆角/透明', 'Radius / Opacity') : tr('圆角', 'Radius')}
+                      </span>
                       <div className={isPro ? 'prop-row-split' : undefined}>
                         <BufferedInput
                           testId='inspector-style-radius'
@@ -3780,14 +4126,14 @@ export function RichInspector({
                   {showEngineeringSections && (
                     <>
                       <span className='prop-label'>
-                        内边距{' '}
+                        {tr('内边距', 'Padding')}{' '}
                         <button
                           type='button'
                           className='mini-pill-btn'
                           style={{ marginLeft: 2, height: 16, fontSize: 9 }}
                           onClick={() => setShowSpacingDetails((v) => !v)}
                         >
-                          {showSpacingDetails ? '-' : '4边'}
+                          {showSpacingDetails ? '-' : tr('4边', '4-Side')}
                         </button>
                       </span>
                       <div
@@ -3814,29 +4160,29 @@ export function RichInspector({
 
                   {showEngineeringSections && showSpacingDetails && (
                     <>
-                      <span className='prop-label'>上/右/下/左</span>
+                      <span className='prop-label'>{tr('上/右/下/左', 'T / R / B / L')}</span>
                       <div className='prop-row-4'>
                         <input
                           className='prop-input'
-                          placeholder='上'
+                          placeholder={tr('上', 'T')}
                           value={String(activeStyle.paddingTop ?? '')}
                           onChange={(e) => patchActiveStyle({ paddingTop: e.target.value })}
                         />
                         <input
                           className='prop-input'
-                          placeholder='右'
+                          placeholder={tr('右', 'R')}
                           value={String(activeStyle.paddingRight ?? '')}
                           onChange={(e) => patchActiveStyle({ paddingRight: e.target.value })}
                         />
                         <input
                           className='prop-input'
-                          placeholder='下'
+                          placeholder={tr('下', 'B')}
                           value={String(activeStyle.paddingBottom ?? '')}
                           onChange={(e) => patchActiveStyle({ paddingBottom: e.target.value })}
                         />
                         <input
                           className='prop-input'
-                          placeholder='左'
+                          placeholder={tr('左', 'L')}
                           value={String(activeStyle.paddingLeft ?? '')}
                           onChange={(e) => patchActiveStyle({ paddingLeft: e.target.value })}
                         />
@@ -3852,15 +4198,19 @@ export function RichInspector({
                     <>
                       {effectiveScope === 'normal' && (
                         <>
-                          <span className='prop-label'>字体/字号</span>
+                          <span className='prop-label'>{tr('字体/字号', 'Font / Size')}</span>
                           <div className='prop-row-split'>
                             <select
                               className='prop-select'
                               value={activeStyle.font ?? '${font.zh_CN}'}
                               onChange={(e) => patchActiveStyle({ font: e.target.value })}
                             >
-                              <option value='${font.zh_CN}'>中英混排 (Noto)</option>
-                              <option value='${font.default}'>英文数字 (Telex)</option>
+                              <option value='${font.zh_CN}'>
+                                {tr('中英混排 (Noto)', 'CJK + Latin (Noto)')}
+                              </option>
+                              <option value='${font.default}'>
+                                {tr('英文数字 (Telex)', 'Latin & Digits (Telex)')}
+                              </option>
                             </select>
                             <input
                               type='number'
@@ -3882,7 +4232,7 @@ export function RichInspector({
                         </>
                       )}
 
-                      <span className='prop-label'>文字颜色</span>
+                      <span className='prop-label'>{tr('文字颜色', 'Text Color')}</span>
                       <ColorTokenInput
                         testId='inspector-style-textColor'
                         value={activeStyle.textColor ?? ''}
@@ -3893,7 +4243,7 @@ export function RichInspector({
                         }
                       />
 
-                      <span className='prop-label'>文字对齐</span>
+                      <span className='prop-label'>{tr('文字对齐', 'Text Align')}</span>
                       <select
                         className='prop-select'
                         value={activeStyle.textAlign ?? 'auto'}
@@ -3903,17 +4253,17 @@ export function RichInspector({
                           })
                         }
                       >
-                        <option value='auto'>默认 (auto)</option>
-                        <option value='left'>左对齐</option>
-                        <option value='center'>居中</option>
-                        <option value='right'>右对齐</option>
+                        <option value='auto'>{tr('默认', 'Auto')}</option>
+                        <option value='left'>{tr('左对齐', 'Left')}</option>
+                        <option value='center'>{tr('居中', 'Center')}</option>
+                        <option value='right'>{tr('右对齐', 'Right')}</option>
                       </select>
                     </>
                   )}
 
                   {(effectiveType === 'arc' || effectiveType === 'spinner') && (
                     <>
-                      <span className='prop-label'>圆弧颜色</span>
+                      <span className='prop-label'>{tr('圆弧颜色', 'Arc Color')}</span>
                       <ColorTokenInput
                         value={activeStyle.arcColor ?? ''}
                         colorTokens={colorTokens}
@@ -3922,7 +4272,7 @@ export function RichInspector({
                           patchActiveStyle({ arcColor: val }, coalesceSuffix)
                         }
                       />
-                      <span className='prop-label'>圆弧渐变</span>
+                      <span className='prop-label'>{tr('圆弧渐变', 'Arc Gradient')}</span>
                       <ColorTokenInput
                         value={activeStyle.arcGradientColor ?? ''}
                         colorTokens={colorTokens}
@@ -3930,7 +4280,7 @@ export function RichInspector({
                           patchActiveStyle({ arcGradientColor: val }, coalesceSuffix)
                         }
                       />
-                      <span className='prop-label'>圆弧线宽</span>
+                      <span className='prop-label'>{tr('圆弧线宽', 'Arc Width')}</span>
                       <div className='prop-row-split'>
                         <input
                           className='prop-input'
@@ -3946,7 +4296,7 @@ export function RichInspector({
                             checked={activeStyle.arcRounded !== false}
                             onChange={(e) => patchActiveStyle({ arcRounded: e.target.checked })}
                           />
-                          圆角端点
+                          {tr('圆角端点', 'Rounded Caps')}
                         </label>
                       </div>
                     </>
@@ -3954,7 +4304,7 @@ export function RichInspector({
 
                   {effectiveType === 'line' && (
                     <>
-                      <span className='prop-label'>线条样式</span>
+                      <span className='prop-label'>{tr('线条样式', 'Line Style')}</span>
                       <div className='prop-row-split'>
                         <ColorTokenInput
                           value={activeStyle.lineColor ?? ''}
@@ -3977,19 +4327,24 @@ export function RichInspector({
 
                 {isPro && (
                   <details className='advanced-details'>
-                    <summary>更多进阶样式 (阴影 / 圆角裁剪 / 样式引用)</summary>
+                    <summary>
+                      {tr(
+                        '更多进阶样式 (阴影 / 圆角裁剪 / 样式引用)',
+                        'Advanced Styles (Shadow / Clip / Style Refs)',
+                      )}
+                    </summary>
                     <div className='prop-grid' style={{ marginTop: 8 }}>
-                      <span className='prop-label'>阴影</span>
+                      <span className='prop-label'>{tr('阴影', 'Shadow')}</span>
                       <div className='prop-row-split'>
                         <input
                           className='prop-input'
-                          placeholder='宽度 (dp)'
+                          placeholder={tr('宽度 (dp)', 'Width (dp)')}
                           value={String(activeStyle.shadowWidth ?? '')}
                           onChange={(e) => patchActiveStyle({ shadowWidth: e.target.value })}
                         />
                         <ColorTokenInput
                           value={activeStyle.shadowColor ?? ''}
-                          placeholder='#阴影色'
+                          placeholder={tr('#阴影色', '#Shadow')}
                           colorTokens={colorTokens}
                           onChange={(val, coalesceSuffix) =>
                             patchActiveStyle({ shadowColor: val }, coalesceSuffix)
@@ -3997,7 +4352,7 @@ export function RichInspector({
                         />
                       </div>
 
-                      <span className='prop-label'>裁剪溢出</span>
+                      <span className='prop-label'>{tr('裁剪溢出', 'Clip Overflow')}</span>
                       <label
                         style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}
                       >
@@ -4008,14 +4363,14 @@ export function RichInspector({
                             patchActiveStyle({ clipCorner: e.target.checked ? true : undefined })
                           }
                         />
-                        <span>按圆角裁剪子元素</span>
+                        <span>{tr('按圆角裁剪子元素', 'Clip children to corner radius')}</span>
                       </label>
                     </div>
 
                     {styleRefs.length > 0 && !isTemplateRef && (
                       <div style={{ marginTop: 8 }}>
                         <div style={{ fontSize: 10, color: '#64748b', marginBottom: 4 }}>
-                          复用样式表 (styleRefs)
+                          {tr('复用样式表 (styleRefs)', 'Shared Style Sheets (styleRefs)')}
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                           {styleRefs.map((sr) => {
@@ -4059,8 +4414,14 @@ export function RichInspector({
                   >
                     <span>
                       {showUnderlyingParams
-                        ? '收起底层参数（坐标 / 尺寸 / 对齐 / 排版）'
-                        : '查看/微调底层参数（坐标 / 尺寸 / 边框 / 挂载）'}
+                        ? tr(
+                            '收起底层参数（坐标 / 尺寸 / 对齐 / 排版）',
+                            'Hide Advanced Parameters (Pos / Size / Align / Layout)',
+                          )
+                        : tr(
+                            '查看/微调底层参数（坐标 / 尺寸 / 边框 / 挂载）',
+                            'Show Advanced Parameters (Pos / Size / Border / Mount)',
+                          )}
                     </span>
                     <span style={{ fontSize: 10, opacity: 0.7 }}>
                       {showUnderlyingParams ? '▲' : '▼'}
@@ -4077,14 +4438,17 @@ export function RichInspector({
                     style={{ width: '100%', justifyContent: 'center' }}
                     onClick={onResetToBenchmark}
                   >
-                    <RotateCcw size={13} /> 恢复默认示例工程
+                    <RotateCcw size={13} /> {tr('恢复默认示例工程', 'Reset to Starter Project')}
                   </button>
                 </div>
               )}
             </>
           ) : (
             <div style={{ padding: 16, fontSize: 12, color: '#64748b' }}>
-              点击画布或左侧图层中的控件以编辑属性
+              {tr(
+                '点击画布或左侧图层中的控件以编辑属性',
+                'Select a widget on the canvas or in the layer tree to edit its properties',
+              )}
             </div>
           )}
 
@@ -4110,16 +4474,27 @@ export function RichInspector({
 
             const summaryLabel =
               errorCount > 0
-                ? `${errorCount} 错误${warnCount > 0 ? ` · ${warnCount} 警告` : ''}`
+                ? tr(
+                    `${errorCount} 错误${warnCount > 0 ? ` · ${warnCount} 警告` : ''}`,
+                    `${errorCount} ${errorCount === 1 ? 'error' : 'errors'}${warnCount > 0 ? ` · ${warnCount} ${warnCount === 1 ? 'warning' : 'warnings'}` : ''}`,
+                  )
                 : warnCount > 0
-                  ? `${warnCount} 警告`
+                  ? tr(
+                      `${warnCount} 警告`,
+                      `${warnCount} ${warnCount === 1 ? 'warning' : 'warnings'}`,
+                    )
                   : completenessCount > 0
-                    ? `结构通过 · ${completenessCount} 项交互待补`
-                    : '结构与本地交互均已就绪';
+                    ? tr(
+                        `结构通过 · ${completenessCount} 项交互待补`,
+                        `Structure OK · ${completenessCount} interaction ${completenessCount === 1 ? 'item' : 'items'} pending`,
+                      )
+                    : tr('结构与本地交互均已就绪', 'Structure & local interactions ready');
             return (
               <div className='inspector-group' data-testid='delivery-diagnostics-panel'>
                 <div className='inspector-group-title'>
-                  <span>本地预检 ({summaryLabel})</span>
+                  <span>
+                    {tr(`本地预检 (${summaryLabel})`, `Local Pre-Check (${summaryLabel})`)}
+                  </span>
                 </div>
 
                 <div
@@ -4130,27 +4505,37 @@ export function RichInspector({
                     marginBottom: 4,
                   }}
                 >
-                  第 1 层 · 结构与渲染检查
+                  {tr('第 1 层 · 结构与渲染检查', 'Layer 1 · Structure & Render Checks')}
                 </div>
                 <div className='diag-scope-grid' data-testid='diag-scope-summary'>
                   <span className={`diag-scope-pill ${structCount > 0 ? 'fail' : 'pass'}`}>
-                    {structCount > 0 ? `✕ 结构合法 (${structCount})` : '✓ 结构合法'}
+                    {structCount > 0
+                      ? tr(`✕ 结构合法 (${structCount})`, `✕ Structure (${structCount})`)
+                      : tr('✓ 结构合法', '✓ Valid Structure')}
                   </span>
                   <span className={`diag-scope-pill ${refCount > 0 ? 'warn' : 'pass'}`}>
-                    {refCount > 0 ? `⚠ 引用异常 (${refCount})` : '✓ 引用可解析'}
+                    {refCount > 0
+                      ? tr(`⚠ 引用异常 (${refCount})`, `⚠ Broken Refs (${refCount})`)
+                      : tr('✓ 引用可解析', '✓ Refs Resolved')}
                   </span>
                   <span
                     className={`diag-scope-pill ${overflowFrames.length > 0 ? 'warn' : 'pass'}`}
                   >
                     {overflowFrames.length > 0
-                      ? `⚠ 布局越界 (${overflowFrames.length})`
-                      : '✓ 布局无越界'}
+                      ? tr(
+                          `⚠ 布局越界 (${overflowFrames.length})`,
+                          `⚠ Layout Overflow (${overflowFrames.length})`,
+                        )
+                      : tr('✓ 布局无越界', '✓ No Overflow')}
                   </span>
                   <span
                     className='diag-scope-pill pending'
-                    title='网页画布无法代替真机实测：以下维度需在目标设备与业务代码中验证'
+                    title={tr(
+                      '网页画布无法代替真机实测：以下维度需在目标设备与业务代码中验证',
+                      'Web canvas cannot replace on-device testing: verify the items below on target hardware and firmware',
+                    )}
                   >
-                    ○ 设备端未验证
+                    {tr('○ 设备端未验证', '○ Unverified on Device')}
                   </span>
                 </div>
 
@@ -4162,36 +4547,48 @@ export function RichInspector({
                     margin: '6px 0 4px',
                   }}
                 >
-                  第 2 层 · 交互完整性提示
+                  {tr('第 2 层 · 交互完整性提示', 'Layer 2 · Interaction Completeness')}
                 </div>
                 <div className='diag-scope-grid' data-testid='diag-completeness-summary'>
                   <span
                     className={`diag-scope-pill ${completeness.unreachableScreens.length > 0 ? 'warn' : 'pass'}`}
                   >
                     {completeness.unreachableScreens.length > 0
-                      ? `⚠ 不可达页 (${completeness.unreachableScreens.length})`
-                      : '✓ 全页可达'}
+                      ? tr(
+                          `⚠ 不可达页 (${completeness.unreachableScreens.length})`,
+                          `⚠ Unreachable (${completeness.unreachableScreens.length})`,
+                        )
+                      : tr('✓ 全页可达', '✓ All Reachable')}
                   </span>
                   <span
                     className={`diag-scope-pill ${completeness.orphanedTransitions.length > 0 ? 'warn' : 'pass'}`}
                   >
                     {completeness.orphanedTransitions.length > 0
-                      ? `⚠ 孤立流转 (${completeness.orphanedTransitions.length})`
-                      : '✓ 流转无残留'}
+                      ? tr(
+                          `⚠ 孤立流转 (${completeness.orphanedTransitions.length})`,
+                          `⚠ Orphaned Flows (${completeness.orphanedTransitions.length})`,
+                        )
+                      : tr('✓ 流转无残留', '✓ Clean Flows')}
                   </span>
                   <span
                     className={`diag-scope-pill ${completeness.unwiredControls.length > 0 ? 'pending' : 'pass'}`}
                   >
                     {completeness.unwiredControls.length > 0
-                      ? `○ 未接逻辑控件 (${completeness.unwiredControls.length})`
-                      : '✓ 交互均已接线'}
+                      ? tr(
+                          `○ 未接逻辑控件 (${completeness.unwiredControls.length})`,
+                          `○ Unwired Controls (${completeness.unwiredControls.length})`,
+                        )
+                      : tr('✓ 交互均已接线', '✓ All Wired')}
                   </span>
                   <span
                     className={`diag-scope-pill ${completeness.unverifiedBindings.length > 0 ? 'pending' : 'pass'}`}
                   >
                     {completeness.unverifiedBindings.length > 0
-                      ? `○ 未模拟绑定 (${completeness.unverifiedBindings.length})`
-                      : '✓ 绑定均已模拟'}
+                      ? tr(
+                          `○ 未模拟绑定 (${completeness.unverifiedBindings.length})`,
+                          `○ Unsimulated Bindings (${completeness.unverifiedBindings.length})`,
+                        )
+                      : tr('✓ 绑定均已模拟', '✓ Bindings Tested')}
                   </span>
                 </div>
 
@@ -4207,7 +4604,10 @@ export function RichInspector({
                       }}
                     >
                       <span>
-                        [未接入导航] 以下页面无法从入口页到达：
+                        {tr(
+                          '[未接入导航] 以下页面无法从入口页到达：',
+                          '[Unreachable] Screens not reachable from entry: ',
+                        )}
                         {completeness.unreachableScreens.map((u) => `/${u.screenId}`).join(', ')}
                       </span>
                       <button
@@ -4220,7 +4620,7 @@ export function RichInspector({
                           )
                         }
                       >
-                        去首个页面
+                        {tr('去首个页面', 'Go to First')}
                       </button>
                     </div>
                   </div>
@@ -4237,9 +4637,12 @@ export function RichInspector({
                       }}
                     >
                       <span>
-                        [残留流转] {completeness.orphanedTransitions.length}{' '}
-                        条页面跳转对应的动作已无触发控件（如{' '}
-                        <code>{completeness.orphanedTransitions[0].action}</code>）
+                        {tr(
+                          `[残留流转] ${completeness.orphanedTransitions.length} 条页面跳转对应的动作已无触发控件（如 `,
+                          `[Orphaned Flow] ${completeness.orphanedTransitions.length} screen ${completeness.orphanedTransitions.length === 1 ? 'transition has' : 'transitions have'} no trigger widget (e.g. `,
+                        )}
+                        <code>{completeness.orphanedTransitions[0].action}</code>
+                        {tr('）', ')')}
                       </span>
                       <button
                         type='button'
@@ -4248,7 +4651,7 @@ export function RichInspector({
                         style={{ flexShrink: 0 }}
                         onClick={onCleanupOrphanedFlows}
                       >
-                        一键清理
+                        {tr('一键清理', 'Clean Up')}
                       </button>
                     </div>
                   </div>
@@ -4258,8 +4661,10 @@ export function RichInspector({
                   completeness.unverifiedBindings.length > 0) && (
                   <details className='advanced-details' style={{ marginTop: 4, paddingTop: 5 }}>
                     <summary>
-                      查看交互待办明细（{completeness.unwiredControls.length} 控件 ·{' '}
-                      {completeness.unverifiedBindings.length} 绑定未模拟）
+                      {tr(
+                        `查看交互待办明细（${completeness.unwiredControls.length} 控件 · ${completeness.unverifiedBindings.length} 绑定未模拟）`,
+                        `View Interaction Checklist (${completeness.unwiredControls.length} unwired · ${completeness.unverifiedBindings.length} unsimulated)`,
+                      )}
                     </summary>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
                       {completeness.unwiredControls.slice(0, 8).map((u) => (
@@ -4274,14 +4679,15 @@ export function RichInspector({
                           }}
                         >
                           <span>
-                            未接跳转/绑定：{u.nodeId} ({u.nodeType} · /{u.screenId})
+                            {tr('未接跳转/绑定：', 'Unwired: ')}
+                            {u.nodeId} ({u.nodeType} · /{u.screenId})
                           </span>
                           <button
                             type='button'
                             className='mini-pill-btn'
                             onClick={() => onSelectNodeLocation(u.screenId, u.nodePath)}
                           >
-                            定位
+                            {tr('定位', 'Locate')}
                           </button>
                         </div>
                       ))}
@@ -4290,8 +4696,12 @@ export function RichInspector({
                           key={`unver-${ub.storeKey}`}
                           style={{ fontSize: 10.5, color: 'var(--text-muted)' }}
                         >
-                          未在模拟面板推送验证：<code>{ub.storeKey}</code>（{ub.usageCount} 控件，
-                          {ub.screens.map((s) => `/${s}`).join(', ')}）
+                          {tr('未在模拟面板推送验证：', 'Not tested in simulator: ')}
+                          <code>{ub.storeKey}</code>
+                          {tr(
+                            `（${ub.usageCount} 控件，${ub.screens.map((s) => `/${s}`).join(', ')}）`,
+                            ` (${ub.usageCount} ${ub.usageCount === 1 ? 'widget' : 'widgets'}, ${ub.screens.map((s) => `/${s}`).join(', ')})`,
+                          )}
                         </div>
                       ))}
                     </div>
@@ -4299,12 +4709,20 @@ export function RichInspector({
                 )}
 
                 <div className='diag-scope-note' style={{ marginTop: 6 }}>
-                  未覆盖范围：真机字库缺字、设备端业务代码绑定、目标板卡内存/帧率与触控外设兼容。
+                  {tr(
+                    '未覆盖范围：真机字库缺字、设备端业务代码绑定、目标板卡内存/帧率与触控外设兼容。',
+                    'Not covered: on-device font glyph coverage, firmware business logic bindings, target board RAM/FPS, and touch hardware compatibility.',
+                  )}
                 </div>
 
                 {kernelError && (
                   <div className='diag-card error' data-testid='diag-runtime-error'>
-                    <div style={{ fontWeight: 600 }}>✕ 运行解析失败（画布渲染已拦截）</div>
+                    <div style={{ fontWeight: 600 }}>
+                      {tr(
+                        '✕ 运行解析失败（画布渲染已拦截）',
+                        '✕ Runtime Parse Failed (Canvas Render Blocked)',
+                      )}
+                    </div>
                     <div style={{ marginTop: 3, wordBreak: 'break-word' }}>{kernelError}</div>
                   </div>
                 )}
@@ -4325,7 +4743,9 @@ export function RichInspector({
                           }}
                         >
                           <span style={{ wordBreak: 'break-word' }}>
-                            [{d.severity === 'error' ? '错误' : '提示'}] {d.path}: {d.message}
+                            [{d.severity === 'error' ? tr('错误', 'Error') : tr('提示', 'Warning')}]
+                            {' '}
+                            {d.path}: {d.message}
                           </span>
                           {d.screenId && d.nodePath && (
                             <button
@@ -4334,7 +4754,7 @@ export function RichInspector({
                               style={{ flexShrink: 0 }}
                               onClick={() => onSelectNodeLocation(d.screenId!, d.nodePath!)}
                             >
-                              定位
+                              {tr('定位', 'Locate')}
                             </button>
                           )}
                         </div>
@@ -4346,7 +4766,10 @@ export function RichInspector({
                             style={{ marginTop: 5 }}
                             onClick={() => onRepairMissingConstant(d.nodePath!, d.fixToken!)}
                           >
-                            一键替换为默认深色 #090E17
+                            {tr(
+                              '一键替换为默认深色 #090E17',
+                              'Replace with Default Dark #090E17',
+                            )}
                           </button>
                         )}
                         {d.fixKind === 'switch-to-zh-font' && d.nodePath && (
@@ -4357,7 +4780,7 @@ export function RichInspector({
                             style={{ marginTop: 5 }}
                             onClick={() => onRepairNodeFontToZh(d.nodePath!)}
                           >
-                            一键切换为中英混排 (Noto)
+                            {tr('一键切换为中英混排 (Noto)', 'Switch to CJK + Latin (Noto)')}
                           </button>
                         )}
                         {d.fixKind === 'fix-binding-field' &&
@@ -4373,7 +4796,7 @@ export function RichInspector({
                                 onRepairIncompatibleBindingField(d.nodePath!, d.fixToken!)
                               }
                             >
-                              一键改绑为合法字段
+                              {tr('一键改绑为合法字段', 'Fix to Compatible Field')}
                             </button>
                           )}
                         {d.fixKind === 'split-aot-binding-key' &&
@@ -4389,7 +4812,10 @@ export function RichInspector({
                                 onRepairAotBindingTypeConflict(d.nodePath!, d.fixToken!)
                               }
                             >
-                              拆分为独立文字键 (兼容 AOT 转 C)
+                              {tr(
+                                '拆分为独立文字键 (兼容 AOT 转 C)',
+                                'Split into Dedicated Text Key (AOT C Compatible)',
+                              )}
                             </button>
                           )}
                       </div>
@@ -4398,10 +4824,22 @@ export function RichInspector({
                     {overflowFrames.map((ov) => {
                       const screenId = ov.path.split('/').filter(Boolean)[0] ?? '';
                       const parts: string[] = [];
-                      if (ov.overflowRight > 0) parts.push(`右超 ${ov.overflowRight}px`);
-                      if (ov.overflowBottom > 0) parts.push(`下超 ${ov.overflowBottom}px`);
-                      if (ov.overflowLeft > 0) parts.push(`左超 ${ov.overflowLeft}px`);
-                      if (ov.overflowTop > 0) parts.push(`上超 ${ov.overflowTop}px`);
+                      if (ov.overflowRight > 0) {
+                        parts.push(
+                          tr(`右超 ${ov.overflowRight}px`, `right +${ov.overflowRight}px`),
+                        );
+                      }
+                      if (ov.overflowBottom > 0) {
+                        parts.push(
+                          tr(`下超 ${ov.overflowBottom}px`, `bottom +${ov.overflowBottom}px`),
+                        );
+                      }
+                      if (ov.overflowLeft > 0) {
+                        parts.push(tr(`左超 ${ov.overflowLeft}px`, `left +${ov.overflowLeft}px`));
+                      }
+                      if (ov.overflowTop > 0) {
+                        parts.push(tr(`上超 ${ov.overflowTop}px`, `top +${ov.overflowTop}px`));
+                      }
                       const repairs = overflowRepairsByPath.get(ov.path) ?? [];
                       return (
                         <div
@@ -4418,8 +4856,10 @@ export function RichInspector({
                             }}
                           >
                             <span>
-                              [裁切风险] {ov.id} 超出 {canvasResolution.width}×
-                              {canvasResolution.height} 屏 ({parts.join(' / ')})
+                              {tr(
+                                `[裁切风险] ${ov.id} 超出 ${canvasResolution.width}×${canvasResolution.height} 屏 (${parts.join(' / ')})`,
+                                `[Clip Risk] ${ov.id} exceeds ${canvasResolution.width}×${canvasResolution.height} screen (${parts.join(' / ')})`,
+                              )}
                             </span>
                             <button
                               type='button'
@@ -4427,13 +4867,16 @@ export function RichInspector({
                               style={{ flexShrink: 0 }}
                               onClick={() => onSelectNodeLocation(screenId, ov.path)}
                             >
-                              定位
+                              {tr('定位', 'Locate')}
                             </button>
                           </div>
                           {repairs.length > 0 && (
                             <div className='repair-suggestions-box'>
                               <div className='repair-suggestions-hint'>
-                                修复建议（悬停画布预览，点击应用后可撤销）：
+                                {tr(
+                                  '修复建议（悬停画布预览，点击应用后可撤销）：',
+                                  'Suggested fixes (hover to preview on canvas; click to apply, undoable):',
+                                )}
                               </div>
                               <div className='repair-suggestions-row'>
                                 {repairs.map((opt) => (

@@ -1,4 +1,5 @@
 import { Check, Compass, Download, MousePointerClick, Play, Sparkles, X, Zap } from 'lucide-react';
+import { useI18n } from '../i18n/index.ts';
 
 export interface QuickstartProgress {
   placedWidget: boolean;
@@ -32,6 +33,7 @@ export function QuickstartBanner({
   onEnterInteractive,
   onOpenExport,
 }: QuickstartBannerProps) {
+  const { tr } = useI18n();
   if (!visible) return null;
 
   const doneCount = [
@@ -48,18 +50,24 @@ export function QuickstartBanner({
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <Check size={12} color='#34d399' />
           <span style={{ fontSize: 11, color: '#94a3b8' }}>
-            入门向导已完成 (4/4)，可随时导出工程或继续细调控件
+            {tr(
+              '入门向导已完成 (4/4)，可随时导出工程或继续细调控件',
+              'Quickstart completed (4/4). Export your project anytime or keep refining widgets.',
+            )}
           </span>
         </div>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <button type='button' className='mini-pill-btn' onClick={onOpenExport}>
-            <Download size={10} /> 导出工程
+            <Download size={10} /> {tr('导出工程', 'Export Project')}
           </button>
           <button
             type='button'
             data-testid='btn-dismiss-quickstart'
             className='layer-icon-btn'
-            title='收起向导（随时可从顶部“向导”重新打开）'
+            title={tr(
+              '收起向导（随时可从顶部“向导”重新打开）',
+              'Dismiss guide (reopen anytime from "Guide" in the top bar)',
+            )}
             onClick={onDismiss}
           >
             <X size={12} />
@@ -73,7 +81,7 @@ export function QuickstartBanner({
     <div className='quickstart-strip' data-testid='quickstart-banner'>
       <div className='quickstart-title'>
         <Compass size={13} color='#38bdf8' />
-        <span>入门实战 ({doneCount}/4)</span>
+        <span>{tr(`入门实战 (${doneCount}/4)`, `Quickstart (${doneCount}/4)`)}</span>
       </div>
 
       <div className='quickstart-steps'>
@@ -81,10 +89,13 @@ export function QuickstartBanner({
           type='button'
           className='quickstart-step'
           onClick={onOpenTemplates}
-          title='切换内置示例或创建指定尺寸的空白工程'
+          title={tr(
+            '切换内置示例或创建指定尺寸的空白工程',
+            'Switch built-in templates or create a blank project with custom size',
+          )}
         >
           <Sparkles size={11} color='#a855f7' />
-          <span>选模板/空白</span>
+          <span>{tr('选模板/空白', 'Templates / Blank')}</span>
         </button>
 
         <button
@@ -94,8 +105,14 @@ export function QuickstartBanner({
           onClick={onOpenWidgets}
           title={
             progress.placedWidget
-              ? `已完成：${progress.placedWidgetReason || '已放入新控件到画布'}`
-              : '完成条件：从左侧「控件」或底部工具栏放入任意 1 个控件到画布'
+              ? tr(
+                  `已完成：${progress.placedWidgetReason || '已放入新控件到画布'}`,
+                  `Completed: ${progress.placedWidgetReason || 'Placed a widget on canvas'}`,
+                )
+              : tr(
+                  '完成条件：从左侧「控件」或底部工具栏放入任意 1 个控件到画布',
+                  'Goal: Add any widget to the canvas from the left "Widgets" tab or bottom toolbar',
+                )
           }
         >
           {progress.placedWidget ? (
@@ -104,7 +121,7 @@ export function QuickstartBanner({
             <MousePointerClick size={11} color='#38bdf8' />
           )}
           <span>
-            1. 放控件/按钮
+            {tr('1. 放控件/按钮', '1. Add Widget')}
             {progress.placedWidget && progress.placedWidgetReason
               ? ` (${progress.placedWidgetReason})`
               : ''}
@@ -118,8 +135,14 @@ export function QuickstartBanner({
           onClick={onOpenWidgets}
           title={
             progress.styledOrTextEdited
-              ? `已完成：${progress.styledOrTextEditedReason || '已修改文字或外观样式'}`
-              : '完成条件：双击画布改文字，或在右侧「设计样式」调整文字/颜色/圆角'
+              ? tr(
+                  `已完成：${progress.styledOrTextEditedReason || '已修改文字或外观样式'}`,
+                  `Completed: ${progress.styledOrTextEditedReason || 'Edited text or appearance'}`,
+                )
+              : tr(
+                  '完成条件：双击画布改文字，或在右侧「设计样式」调整文字/颜色/圆角',
+                  'Goal: Double-click text on canvas, or adjust text/colors/radius in the right "Design" panel',
+                )
           }
         >
           {progress.styledOrTextEdited ? (
@@ -128,7 +151,7 @@ export function QuickstartBanner({
             <MousePointerClick size={11} color='#38bdf8' />
           )}
           <span>
-            2. 改文字/调配色
+            {tr('2. 改文字/调配色', '2. Edit Text & Style')}
             {progress.styledOrTextEdited && progress.styledOrTextEditedReason
               ? ` (${progress.styledOrTextEditedReason})`
               : ''}
@@ -142,8 +165,14 @@ export function QuickstartBanner({
           onClick={onOpenInteractionTab}
           title={
             progress.wiredInteraction
-              ? `已完成：${progress.wiredInteractionReason || '已配置交互动作或数据绑定'}`
-              : '完成条件：在右侧「交互·动画·绑定」绑定页面跳转、动画或数据变量'
+              ? tr(
+                  `已完成：${progress.wiredInteractionReason || '已配置交互动作或数据绑定'}`,
+                  `Completed: ${progress.wiredInteractionReason || 'Configured interaction or binding'}`,
+                )
+              : tr(
+                  '完成条件：在右侧「交互·动画·绑定」绑定页面跳转、动画或数据变量',
+                  'Goal: Wire a screen transition, animation, or data binding in the right "Interact" panel',
+                )
           }
         >
           {progress.wiredInteraction ? (
@@ -152,7 +181,7 @@ export function QuickstartBanner({
             <Zap size={11} color='#fbbf24' />
           )}
           <span>
-            3. 绑动作/跳转
+            {tr('3. 绑动作/跳转', '3. Wire Action')}
             {progress.wiredInteraction && progress.wiredInteractionReason
               ? ` (${progress.wiredInteractionReason})`
               : ''}
@@ -166,8 +195,14 @@ export function QuickstartBanner({
           onClick={progress.testedAndExported ? onOpenExport : onEnterInteractive}
           title={
             progress.testedAndExported
-              ? `已完成：${progress.testedAndExportedReason || '已体验实测交互或打开导出'}`
-              : '完成条件：点顶部「实测」在画布上操作控件，或点击「导出」检查工程包'
+              ? tr(
+                  `已完成：${progress.testedAndExportedReason || '已体验实测交互或打开导出'}`,
+                  `Completed: ${progress.testedAndExportedReason || 'Tested interaction or opened export'}`,
+                )
+              : tr(
+                  '完成条件：点顶部「实测」在画布上操作控件，或点击「导出」检查工程包',
+                  'Goal: Click "Preview" in the top bar to test interactions, or click "Export" to inspect the bundle',
+                )
           }
         >
           {progress.testedAndExported ? (
@@ -176,7 +211,7 @@ export function QuickstartBanner({
             <Play size={11} color='#38bdf8' />
           )}
           <span>
-            4. 交互试玩并导出
+            {tr('4. 交互试玩并导出', '4. Preview & Export')}
             {progress.testedAndExported && progress.testedAndExportedReason
               ? ` (${progress.testedAndExportedReason})`
               : ''}
@@ -188,7 +223,10 @@ export function QuickstartBanner({
         type='button'
         data-testid='btn-dismiss-quickstart'
         className='layer-icon-btn'
-        title='收起向导（随时可从顶部“向导”重新打开）'
+        title={tr(
+          '收起向导（随时可从顶部“向导”重新打开）',
+          'Dismiss guide (reopen anytime from "Guide" in the top bar)',
+        )}
         onClick={onDismiss}
       >
         <X size={13} />
