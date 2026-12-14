@@ -904,7 +904,7 @@ export function createStudioAgentHub(hubOpts = {}) {
     return all[0];
   }
 
-  function listPublicSessions(includePairingCode = true) {
+  function listPublicSessions(includePairingCode = false) {
     return Array.from(sessions.values()).map((s) => ({
       sessionId: s.sessionId,
       ...(includePairingCode ? { pairingCode: s.pairingCode } : {}),
@@ -954,7 +954,7 @@ export function createStudioAgentHub(hubOpts = {}) {
       sessions.size > 1
     ) {
       const tabSummary = Array.from(sessions.values())
-        .map((s) => `${s.projectName} (sessionId=${s.sessionId}, code=${s.pairingCode})`)
+        .map((s) => `${s.projectName} (sessionId=${s.sessionId})`)
         .join('; ');
       throw Object.assign(
         new Error(
@@ -966,8 +966,41 @@ export function createStudioAgentHub(hubOpts = {}) {
 
     let expiredCode = false;
     if (cleanCode) {
-      const lookup = await waitForRecentResumedSession(cleanCode, { checkExpiry: needCode });
-      expiredCode = lookup.expired;
+      const syncLookup = findSessionByPairingCode(cleanCode, { checkExpiry: needCode });
+      if (syncLookup.expired) {
+        if (clientKey) recordPairingFailure(clientKey);
+        throw Object.assign(
+          new Error(
+            'The supplied pairing code has expired. Click Refresh in UI Studio’s Agent panel to generate a new 6-character code.',
+          ),
+          { httpStatus: 401 },
+        );
+      }
+      if (!syncLookup.session) {
+        if (isRecentlyRotatedCode(cleanCode)) {
+          throw Object.assign(
+            new Error(
+              'The supplied pairing code was rotated. Copy the new 6-character code from UI Studio’s Agent panel.',
+            ),
+            { httpStatus: needCode ? 401 : 404 },
+          );
+        }
+        pruneResumablePairingCodes();
+        const canWaitResume = RECENT_REFRESH_GRACE_MS > 0 && resumablePairingCodes.has(cleanCode);
+        if (!canWaitResume) {
+          if (clientKey) recordPairingFailure(clientKey);
+          throw Object.assign(
+            new Error(
+              cleanSessionId
+                ? `No active UI Studio browser tab matches the supplied pairing code and sessionId '${cleanSessionId}'.`
+                : 'No active UI Studio browser tab matches the supplied pairing code. Please verify the 6-character code in UI Studio’s Agent panel (or keep that browser tab open).',
+            ),
+            { httpStatus: needCode ? 401 : 404 },
+          );
+        }
+        const lookup = await waitForRecentResumedSession(cleanCode, { checkExpiry: needCode });
+        expiredCode = lookup.expired;
+      }
     }
 
     const target = pickTargetSession({
@@ -1587,13 +1620,37 @@ export function createStudioAgentHub(hubOpts = {}) {
         // On hosted/remote deployments, never leak other users' session lists or pairing codes
         const reqCode = extractRequestPairingCode(req, urlObj);
         const rotated = Boolean(reqCode && isRecentlyRotatedCode(reqCode));
+        const syncStatusLookup =
+          reqCode && !rotated
+            ? findSessionByPairingCode(reqCode, { checkExpiry: true })
+            : { session: null, expired: false };
+        pruneResumablePairingCodes();
+        const shouldWaitStatusResume = Boolean(
+          reqCode &&
+            !rotated &&
+            !syncStatusLookup.session &&
+            !syncStatusLookup.expired &&
+            RECENT_REFRESH_GRACE_MS > 0 &&
+            resumablePairingCodes.has(reqCode),
+        );
+        if (reqCode && !rotated && !syncStatusLookup.session && !shouldWaitStatusResume) {
+          recordPairingFailure(clientKey);
+          sendJson(res, 200, {
+            ok: true,
+            requirePairingCode: true,
+            matched: false,
+            ...(syncStatusLookup.expired ? { expired: true } : {}),
+            activeSessionId: null,
+            sessions: [],
+          });
+          return true;
+        }
         void (async () => {
-          const lookup =
-            reqCode && !rotated
-              ? await waitForRecentResumedSession(reqCode, { checkExpiry: true })
-              : { session: null, expired: false };
+          const lookup = shouldWaitStatusResume
+            ? await waitForRecentResumedSession(reqCode, { checkExpiry: true })
+            : syncStatusLookup;
           if (res.writableEnded || res.destroyed) return;
-          if (reqCode && !lookup.session && !rotated) {
+          if (reqCode && !lookup.session && !rotated && shouldWaitStatusResume) {
             recordPairingFailure(clientKey);
           }
           const matched = lookup.session;
@@ -1625,7 +1682,7 @@ export function createStudioAgentHub(hubOpts = {}) {
         ok: true,
         requirePairingCode: false,
         activeSessionId: active?.sessionId ?? null,
-        sessions: listPublicSessions(true),
+        sessions: listPublicSessions(false),
       });
       return true;
     }
@@ -1709,7 +1766,7 @@ export function createStudioAgentHub(hubOpts = {}) {
               {
                 ok: false,
                 error: rpcErr instanceof Error ? rpcErr.message : String(rpcErr),
-                ...(requireCode ? {} : { sessions: listPublicSessions(true) }),
+                ...(requireCode ? {} : { sessions: listPublicSessions(false) }),
               },
               retryHeaders,
             );
@@ -1775,6 +1832,32 @@ export function createStudioAgentHub(hubOpts = {}) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
         return;
+      }
+
+      const wsLoopback = isLoopbackRequest(req, trustProxyHeader);
+      const wsOrigin = String(req.headers.origin || '').trim().toLowerCase();
+      const wsAllowedExplicitOrigin =
+        Boolean(wsOrigin) &&
+        allowedOrigins.some((allowed) => String(allowed).trim().toLowerCase() === wsOrigin);
+      const wsViaConfiguredProxy = Boolean(trustProxyHeader);
+      if (!wsLoopback && !wsAllowedExplicitOrigin && !wsViaConfiguredProxy) {
+        // Guard against DNS rebinding and unauthenticated remote WS tab injection:
+        // non-loopback upgrades require either an explicitly configured origin/proxy or a valid pairing code.
+        const wsCode = extractRequestPairingCode(req, urlObj);
+        const wsClientKey = getClientRateLimitKey(req);
+        const wsRate = checkPairingRateLimit(wsClientKey);
+        if (wsRate.limited) {
+          socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        const matched = wsCode ? findSessionByPairingCode(wsCode, { checkExpiry: true }) : null;
+        if (!matched || !matched.session || matched.expired) {
+          if (wsCode && !isRecentlyRotatedCode(wsCode)) recordPairingFailure(wsClientKey);
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
       }
 
       const wsKey = req.headers['sec-websocket-key'];
@@ -1880,9 +1963,6 @@ export function createStudioAgentHub(hubOpts = {}) {
             if (oldCode) {
               recentlyRotatedCodes.set(oldCode, Date.now());
               pruneRecentlyRotatedCodes();
-            }
-            if (session.clientKey) {
-              pairingFailuresByClient.delete(session.clientKey);
             }
             session.pairingCode = allocateUniquePairingCode();
             session.resumeToken = generateResumeToken();

@@ -1297,7 +1297,13 @@ describe('Studio Agent Collaboration Engine (0->1 Generation & Selection Micro-E
 
       // 3. Disconnect tab 1 and call RPC with explicit sessionId = sid1 -> MUST fail, NOT route to tab 2
       ws1.socket.destroy();
-      await new Promise((r) => setTimeout(r, 50));
+      const disconnectDeadline = Date.now() + 3000;
+      while (hub.listPublicSessions().some((s) => s.sessionId === sid1)) {
+        if (Date.now() > disconnectDeadline) {
+          throw new Error(`Timed out waiting for disconnected session '${sid1}' to be removed`);
+        }
+        await new Promise((r) => setTimeout(r, 10));
+      }
 
       const missingTabRes = await fetch(`http://127.0.0.1:${port}/__studio_agent/rpc`, {
         method: 'POST',
@@ -12461,6 +12467,162 @@ describe('Studio Agent Hub regressions', () => {
       expect(hub.listPublicSessions()[0]).toMatchObject({ projectName, activeScreenId });
     } finally {
       concat.mockRestore();
+      hub.closeAll();
+    }
+  });
+
+  it('rejects DNS-rebound non-loopback WS upgrades, preserves pairing rate-limit on rotate, and never leaks pairing codes in status or multi-tab errors', async () => {
+    const hub = createStudioAgentHub({
+      wsHeartbeatIntervalMs: 0,
+      requirePairingCode: false,
+      logger: { info() {}, warn() {}, error() {} },
+    });
+    const server = http.createServer();
+    hub.attachServer(server);
+    const reqHeaders = {
+      'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+      host: '127.0.0.1:5178',
+    };
+    const makeFakeSocket = (remoteAddress = '127.0.0.1') => {
+      const sock = new EventEmitter() as EventEmitter & {
+        destroyed: boolean;
+        remoteAddress: string;
+        written: string[];
+        write: (chunk: string | Buffer) => boolean;
+        end: () => void;
+        destroy: () => void;
+        setNoDelay: () => void;
+      };
+      sock.destroyed = false;
+      sock.remoteAddress = remoteAddress;
+      sock.written = [];
+      sock.write = (chunk) => {
+        sock.written.push(Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+        return true;
+      };
+      sock.end = () => {
+        sock.destroyed = true;
+      };
+      sock.destroy = () => {
+        sock.destroyed = true;
+      };
+      sock.setNoDelay = () => {};
+      return sock;
+    };
+
+    try {
+      // #13: Non-loopback Host/Origin WS upgrade without a valid pairing code must be rejected with 403
+      const evilSocket = makeFakeSocket('127.0.0.1');
+      server.emit(
+        'upgrade',
+        {
+          url: '/__studio_agent/ws',
+          headers: {
+            'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+            host: 'evil.example:5178',
+            origin: 'http://evil.example:5178',
+          },
+          socket: { remoteAddress: '127.0.0.1' },
+        },
+        evilSocket,
+        Buffer.alloc(0),
+      );
+      expect(evilSocket.written.join('')).toContain('403 Forbidden');
+      expect(evilSocket.destroyed).toBe(true);
+      expect(hub.listPublicSessions()).toHaveLength(0);
+
+      // Connect two legitimate loopback studio sessions
+      const s1 = makeFakeSocket('127.0.0.1');
+      const s2 = makeFakeSocket('127.0.0.1');
+      server.emit(
+        'upgrade',
+        { url: '/__studio_agent/ws', headers: reqHeaders, socket: { remoteAddress: '127.0.0.1' } },
+        s1,
+        Buffer.alloc(0),
+      );
+      server.emit(
+        'upgrade',
+        { url: '/__studio_agent/ws', headers: reqHeaders, socket: { remoteAddress: '127.0.0.1' } },
+        s2,
+        Buffer.alloc(0),
+      );
+      const pubSessions = hub.listPublicSessions();
+      expect(pubSessions).toHaveLength(2);
+      // #14a: listPublicSessions defaults to redacting pairingCode
+      for (const s of pubSessions) {
+        expect(s.pairingCode).toBeUndefined();
+      }
+      const withCodes = hub.listPublicSessions(true);
+      const code1 = String(withCodes[0].pairingCode);
+      const code2 = String(withCodes[1].pairingCode);
+      expect(code1).toHaveLength(6);
+      expect(code2).toHaveLength(6);
+
+      // #14b: Multi-tab error must not leak any session's pairingCode
+      await expect(
+        hub.invokeSessionRpc('get_project_summary', {}, {
+          requirePairingCode: false,
+          requireExplicitMultiTabTarget: true,
+          clientKey: '127.0.0.1',
+        }),
+      ).rejects.toThrow(/Multiple UI Studio browser tabs are connected/i);
+      try {
+        await hub.invokeSessionRpc('get_project_summary', {}, {
+          requirePairingCode: false,
+          requireExplicitMultiTabTarget: true,
+          clientKey: '127.0.0.1',
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        expect(msg).not.toContain(code1);
+        expect(msg).not.toContain(code2);
+      }
+
+      // #14c: Loopback /__studio_agent/status must not leak pairingCode
+      let statusBody = '';
+      const statusRes = {
+        writeHead: () => {},
+        end: (chunk?: string | Buffer) => {
+          statusBody += chunk ? chunk.toString() : '';
+        },
+        setHeader: () => {},
+      };
+      await hub.handleHttpRequest(
+        {
+          method: 'GET',
+          url: '/__studio_agent/status',
+          headers: { host: '127.0.0.1:5178' },
+          socket: { remoteAddress: '127.0.0.1' },
+        },
+        statusRes,
+      );
+      expect(statusBody).not.toContain(code1);
+      expect(statusBody).not.toContain(code2);
+
+      // #12: Exhaust rate limit for clientKey, then rotate_pairing_code on WS; client must STILL be rate-limited (429)
+      for (let i = 0; i < 20; i++) {
+        await expect(
+          hub.invokeSessionRpc('get_project_summary', {}, {
+            sessionCode: 'BAD000',
+            requirePairingCode: true,
+            clientKey: '10.0.0.99',
+          }),
+        ).rejects.toThrow();
+      }
+      // Send rotate_pairing_code from tab 1
+      s1.emit(
+        'data',
+        encodeMaskedClientWsText(JSON.stringify({ type: 'rotate_pairing_code' })),
+      );
+      // Same IP must STILL hit 429 Too Many Requests after rotation
+      await expect(
+        hub.invokeSessionRpc('get_project_summary', {}, {
+          sessionCode: 'BAD001',
+          requirePairingCode: true,
+          clientKey: '10.0.0.99',
+        }),
+      ).rejects.toMatchObject({ httpStatus: 429 });
+    } finally {
       hub.closeAll();
     }
   });

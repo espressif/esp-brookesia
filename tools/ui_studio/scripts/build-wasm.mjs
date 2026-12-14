@@ -54,6 +54,10 @@ function ensureLvglSource(lvglDir) {
   );
 }
 
+function verifyBuiltWasmAssets(env) {
+  runOrThrow(process.execPath, [path.join(__dirname, 'check-wasm-assets.mjs')], env);
+}
+
 function main() {
   const jobs = process.env.BUILD_JOBS || String(Math.max(2, Math.min(8, os.cpus().length || 4)));
   const env = { ...process.env, EMSDK_QUIET: '1' };
@@ -73,12 +77,14 @@ function main() {
   if (!isWin && fs.existsSync(localEmsdkEnvSh)) {
     const cmd = `set -euo pipefail; source "${localEmsdkEnvSh}" >/dev/null 2>&1; emcmake cmake -S "${wasmDir}" -B "${buildDir}" -G Ninja "${cmakeLvglArg}" && cmake --build "${buildDir}" --parallel ${jobs}`;
     runOrThrow('bash', ['-lc', cmd], env);
+    verifyBuiltWasmAssets(env);
     return;
   }
 
   if (isWin && fs.existsSync(localEmsdkEnvPs1)) {
     const psCmd = `$ErrorActionPreference='Stop'; . '${localEmsdkEnvPs1}'; emcmake cmake -S '${wasmDir}' -B '${buildDir}' -G Ninja '${cmakeLvglArg}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cmake --build '${buildDir}' --parallel ${jobs}; exit $LASTEXITCODE`;
     runOrThrow('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], env);
+    verifyBuiltWasmAssets(env);
     return;
   }
 
@@ -89,12 +95,14 @@ function main() {
       env,
     );
     runOrThrow('cmake', ['--build', buildDir, '--parallel', jobs], env);
+    verifyBuiltWasmAssets(env);
     return;
   }
 
   if (commandExists('emcmake')) {
     runOrThrow('emcmake', ['cmake', '-S', wasmDir, '-B', buildDir, '-G', 'Ninja', cmakeLvglArg], env);
     runOrThrow('cmake', ['--build', buildDir, '--parallel', jobs], env);
+    verifyBuiltWasmAssets(env);
     return;
   }
 

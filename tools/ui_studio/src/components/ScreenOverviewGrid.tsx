@@ -1,6 +1,7 @@
 import { CheckCircle2, Copy, Edit3, Flag, GitBranch, Plus, RefreshCw } from 'lucide-react';
 import { useI18n } from '../i18n/index.ts';
 import type { ScreenSkeletonPreset } from '../ir/bundle-ops.ts';
+import { resolveScreenFlowTransitionForSource } from '../ir/bundle-ops.ts';
 import type {
   JsonUiNode,
   JsonUiScreenAsset,
@@ -107,9 +108,17 @@ export function ScreenOverviewGrid({
           const thumb = thumbnails[screen.id];
           const rootNode = screen.node ?? (screen as unknown as JsonUiNode);
           const widgetCount = countWidgets(rootNode);
-          const outgoing = transitions.filter(
-            (t) => !t.from || t.from.length === 0 || t.from.includes(screen.id),
-          );
+          const flowList = flows.map((f) => f.flow);
+          const candidateActions = new Set<string>();
+          for (const f of flowList) {
+            if (!Array.isArray(f.screens) || !f.screens.includes(screen.id)) continue;
+            for (const t of f.transitions ?? []) {
+              if (t?.action) candidateActions.add(t.action);
+            }
+          }
+          const outgoing = [...candidateActions]
+            .map((act) => resolveScreenFlowTransitionForSource(flowList, screen.id, act))
+            .filter((t): t is NonNullable<typeof t> => Boolean(t));
           const incoming = transitions.filter((t) => t.to === screen.id);
 
           return (

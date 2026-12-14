@@ -1398,7 +1398,12 @@ export function buildScreenLayerTree(screen: JsonUiScreenAsset): StudioTreeItem 
   function walk(node: JsonUiNode, parentPath: string, depth: number): StudioTreeItem {
     const id = node.id || 'unnamed';
     const currentPath = `${parentPath}/${id}`;
-    const childNodes = Array.isArray(node.children) ? node.children : [];
+    const childNodes: JsonUiNode[] = [
+      ...(Array.isArray(node.children) ? node.children : []),
+      ...(node.slots && typeof node.slots === 'object'
+        ? Object.values(node.slots).flatMap((list) => (Array.isArray(list) ? list : []))
+        : []),
+    ];
     return {
       path: currentPath,
       parentPath,
@@ -1545,7 +1550,13 @@ export function updateNodeInBundle(
           children[i] = updater(candidate);
           return true;
         }
-        return mutateChildren(candidate.children, idx + 1);
+        if (mutateChildren(candidate.children, idx + 1)) return true;
+        if (candidate.slots && typeof candidate.slots === 'object') {
+          for (const slotChildren of Object.values(candidate.slots)) {
+            if (mutateChildren(slotChildren, idx + 1)) return true;
+          }
+        }
+        return false;
       }
       return false;
     };
@@ -1931,6 +1942,13 @@ export function collectUsedActionsInBundle(
     if (Array.isArray(node.children)) {
       for (const ch of node.children) walk(ch);
     }
+    if (node.slots && typeof node.slots === 'object') {
+      for (const slotChildren of Object.values(node.slots)) {
+        if (Array.isArray(slotChildren)) {
+          for (const ch of slotChildren) walk(ch);
+        }
+      }
+    }
   };
   const assets = screenDraft
     ? [
@@ -1962,7 +1980,7 @@ export function collectUsedActionsInBundle(
 function dedupeClonedSubtreeActions(
   node: JsonUiNode,
   usedActions: Set<string>,
-  actionRemap?: Map<string, string>,
+  actionRemap?: Map<string, string[]>,
 ): JsonUiNode {
   const copy = structuredClone(node);
   const dedupeEventList = (events: JsonUiEventBinding[]): JsonUiEventBinding[] =>
@@ -1982,7 +2000,11 @@ function dedupeClonedSubtreeActions(
         candidate = `${rootBase}_${suffix}`;
       }
       usedActions.add(candidate);
-      actionRemap?.set(orig, candidate);
+      if (actionRemap) {
+        const list = actionRemap.get(orig) ?? [];
+        list.push(candidate);
+        actionRemap.set(orig, list);
+      }
       return { ...ev, action: candidate };
     });
 
@@ -2001,6 +2023,13 @@ function dedupeClonedSubtreeActions(
     }
     if (Array.isArray(cur.children)) {
       for (const ch of cur.children) visit(ch);
+    }
+    if (cur.slots && typeof cur.slots === 'object') {
+      for (const slotChildren of Object.values(cur.slots)) {
+        if (Array.isArray(slotChildren)) {
+          for (const ch of slotChildren) visit(ch);
+        }
+      }
     }
   };
   visit(copy);
@@ -2035,7 +2064,7 @@ export function duplicateNodeInBundle(
   const parentPath = `/${segments.slice(0, -1).join('/')}`;
   const templatesById = new Map(listTemplatesInBundle(bundle).map((t) => [t.id, t.asset]));
   const usedActions = collectUsedActionsInBundle(bundle);
-  const actionRemap = new Map<string, string>();
+  const actionRemap = new Map<string, string[]>();
 
   let createdPath: string | null = null;
   const nextBundle = updateNodeInBundle(bundle, parentPath, (parentNode) => {
@@ -2076,23 +2105,28 @@ export function duplicateNodeInBundle(
   const skippedFlowRoutes: SkippedCopiedFlowRoute[] = [];
   if (actionRemap.size > 0) {
     const flows = listScreenFlowsInBundle(bundle);
-    for (const [oldAction, mappedNew] of actionRemap.entries()) {
+    for (const [oldAction, mappedList] of actionRemap.entries()) {
       const effective = resolveScreenFlowTransitionForSource(flows, sourceScreenId, oldAction);
       if (effective) {
-        skippedFlowRoutes.push({
-          sourceScreenId,
-          oldAction,
-          newAction: mappedNew,
-          targetScreenId: effective.to,
-        });
+        for (const mappedNew of mappedList) {
+          skippedFlowRoutes.push({
+            sourceScreenId,
+            oldAction,
+            newAction: mappedNew,
+            targetScreenId: effective.to,
+          });
+        }
       }
     }
   }
 
+  let dedupedActionsCount = 0;
+  for (const mappedList of actionRemap.values()) dedupedActionsCount += mappedList.length;
+
   return {
     bundle: nextBundle,
     newPath: createdPath,
-    dedupedActionsCount: actionRemap.size,
+    dedupedActionsCount,
     skippedFlowRoutes,
   };
 }
@@ -2204,7 +2238,13 @@ export function renameNodeInBundle(
     };
   }
 
-  if ((parentNode.children ?? []).some((c) => c.id === trimmed)) {
+  const siblingNodes: JsonUiNode[] = [
+    ...(parentNode.children ?? []),
+    ...(parentNode.slots && typeof parentNode.slots === 'object'
+      ? Object.values(parentNode.slots).flatMap((list) => (Array.isArray(list) ? list : []))
+      : []),
+  ];
+  if (siblingNodes.some((c) => c.id === trimmed)) {
     return {
       bundle,
       newPath: null,
@@ -2297,7 +2337,9 @@ export function remapScreenNodeReferences(
     if (!newPath || typeof ref !== 'string') return placement;
     const relativeTo = ref.startsWith('/')
       ? remapPrefix(ref, oldPath, newPath, '/')
-      : remapViewRef(ref, newDotPath);
+      : ref.startsWith('${view.')
+        ? remapViewRef(ref, newDotPath)
+        : remapPrefix(ref, oldDotPath, newDotPath, '.');
     return relativeTo === ref ? placement : { ...placement, relativeTo };
   };
   const patchReferences = (node: JsonUiNode): JsonUiNode => {
@@ -2815,9 +2857,18 @@ export function deleteNodesFromBundle(
         .filter((child) => !deleteSet.has(`${parentPath}/${child.id ?? ''}`))
         .map((child) => {
           const currentPath = `${parentPath}/${child.id ?? ''}`;
-          return child.children
-            ? { ...child, children: filterChildren(child.children, currentPath) }
-            : child;
+          let nextChild = child;
+          if (child.children) {
+            nextChild = { ...nextChild, children: filterChildren(child.children, currentPath) };
+          }
+          if (child.slots && typeof child.slots === 'object') {
+            const nextSlots: Record<string, JsonUiNode[]> = {};
+            for (const [slotName, slotChildren] of Object.entries(child.slots)) {
+              nextSlots[slotName] = filterChildren(slotChildren, currentPath) ?? [];
+            }
+            nextChild = { ...nextChild, slots: nextSlots };
+          }
+          return nextChild;
         });
     };
 
@@ -3506,19 +3557,32 @@ export function duplicateScreenInBundle(
   if (!source) return { bundle, newScreenId: null };
 
   const existingIds = new Set(allScreens.map((screen) => screen.id));
+  for (const scope of listManifestScopes(bundle)) {
+    for (const asset of scope.assets) {
+      if (isPropertyMap(asset) && asset.type === 'viewScreen' && typeof asset.id === 'string') {
+        const resolvedId = resolveStudioString(asset.id, scope.constants, resolution);
+        if (resolvedId) existingIds.add(resolvedId);
+      }
+    }
+  }
+  const existingNormalizedPaths = new Set(
+    Object.keys(bundle.files)
+      .map((fp) => normalizeAssetPath(fp)?.toLowerCase())
+      .filter((p): p is string => Boolean(p)),
+  );
   const rootBase = sourceScreenId.replace(/_\d+$/, '') || sourceScreenId;
   let suffix = 2;
   let newScreenId = `${rootBase}_${suffix}`;
   while (
     existingIds.has(newScreenId) ||
-    Object.hasOwn(bundle.files, `screens/${newScreenId}.json`)
+    existingNormalizedPaths.has(`screens/${newScreenId}.json`.toLowerCase())
   ) {
     suffix++;
     newScreenId = `${rootBase}_${suffix}`;
   }
 
   const usedActions = collectUsedActionsInBundle(bundle);
-  const actionRemap = new Map<string, string>();
+  const actionRemap = new Map<string, string[]>();
   const clonedScreen = structuredClone(source);
   clonedScreen.id = newScreenId;
 
@@ -3631,9 +3695,13 @@ export function duplicateScreenInBundle(
   let next = withBinaryAssets(nextFiles, bundle);
   const manifestScopes = baseClone ? [] : listManifestScopes(next);
   // Register in screenFlow and clone outgoing transitions from sourceScreenId using remapped actions
-  for (const entry of listAuthoredScreenFlowsInBundle(next)) {
+  const allAuthoredFlows = listAuthoredScreenFlowsInBundle(next);
+  const owningFlowsForSource = allAuthoredFlows.filter(
+    ({ flow }) => Array.isArray(flow.screens) && flow.screens.includes(sourceScreenId),
+  );
+  const emittedActionsForClone = new Set<string>();
+  for (const entry of owningFlowsForSource) {
     const { flow } = entry;
-    if (!Array.isArray(flow.screens) || !flow.screens.includes(sourceScreenId)) continue;
     if (
       manifestScopes.some(({ assets }) => assets.includes(flow) && !assets.includes(clonedScreen))
     )
@@ -3644,14 +3712,35 @@ export function duplicateScreenInBundle(
     }
     const extraTransitions: JsonUiScreenFlowTransition[] = [];
     const transitions = Array.isArray(flowCopy.transitions) ? flowCopy.transitions : [];
-    for (const [oldAction, mappedAction] of actionRemap.entries()) {
-      const effective = resolveScreenFlowTransitionForSource([flowCopy], sourceScreenId, oldAction);
-      if (!effective) continue;
-      extraTransitions.push({
-        from: [newScreenId],
-        action: mappedAction,
-        to: effective.to,
-      });
+    const scopedFlows = owningFlowsForSource
+      .filter(
+        ({ flow: candidate }) =>
+          !manifestScopes.some(
+            ({ assets }) => assets.includes(candidate) && !assets.includes(clonedScreen),
+          ),
+      )
+      .map(({ flow: candidate }) => candidate);
+    for (const [oldAction, mappedList] of actionRemap.entries()) {
+      const globalEffective = resolveScreenFlowTransitionForSource(
+        scopedFlows,
+        sourceScreenId,
+        oldAction,
+      );
+      const localEffective = resolveScreenFlowTransitionForSource(
+        [flowCopy],
+        sourceScreenId,
+        oldAction,
+      );
+      if (!globalEffective || !localEffective || localEffective.to !== globalEffective.to) continue;
+      for (const mappedAction of mappedList) {
+        if (emittedActionsForClone.has(mappedAction)) continue;
+        emittedActionsForClone.add(mappedAction);
+        extraTransitions.push({
+          from: [newScreenId],
+          action: mappedAction,
+          to: globalEffective.to,
+        });
+      }
     }
     if (extraTransitions.length > 0) {
       flowCopy.transitions = [...transitions, ...extraTransitions];
@@ -3903,7 +3992,13 @@ export function renameScreenInBundle(
     const oldFilePath = target.location.filePath;
     const newFilePath = `screens/${cleanNewId}.json`;
     if (oldFilePath !== newFilePath) {
-      if (Object.hasOwn(next.files, newFilePath)) {
+      const normalizedNew = (normalizeAssetPath(newFilePath) ?? newFilePath).toLowerCase();
+      const normalizedOld = (normalizeAssetPath(oldFilePath) ?? oldFilePath).toLowerCase();
+      const collides = Object.keys(next.files).some((fp) => {
+        const norm = (normalizeAssetPath(fp) ?? fp).toLowerCase();
+        return norm === normalizedNew && norm !== normalizedOld;
+      });
+      if (collides) {
         return {
           bundle,
           newScreenId: null,
@@ -4348,8 +4443,13 @@ function visitImageUsageNodes(node: JsonUiNode, onSrc: (src: unknown) => void): 
   if (Array.isArray(node.children)) {
     for (const ch of node.children) visitImageUsageNodes(ch, onSrc);
   }
-  if (node.slots) {
-    for (const slot of Object.values(node.slots)) {
+  const templateRefSlots =
+    node.templateRef && typeof node.templateRef === 'object'
+      ? (node.templateRef as { slots?: Record<string, JsonUiNode[]> }).slots
+      : undefined;
+  for (const slotMap of [node.slots, templateRefSlots]) {
+    if (!slotMap || typeof slotMap !== 'object') continue;
+    for (const slot of Object.values(slotMap)) {
       if (Array.isArray(slot)) {
         for (const ch of slot) visitImageUsageNodes(ch, onSrc);
       }
@@ -4357,13 +4457,49 @@ function visitImageUsageNodes(node: JsonUiNode, onSrc: (src: unknown) => void): 
   }
 }
 
+function collectRawConstantMaps(bundle: JsonUiPackageBundle): Record<string, unknown>[] {
+  const maps: Record<string, unknown>[] = [];
+  for (const asset of listAuthoredBundleAssets(bundle)) {
+    if (
+      asset &&
+      typeof asset === 'object' &&
+      (asset as { type?: unknown }).type === 'constant' &&
+      (asset as { data?: unknown }).data &&
+      typeof (asset as { data?: unknown }).data === 'object' &&
+      !Array.isArray((asset as { data?: unknown }).data)
+    ) {
+      maps.push((asset as { data: Record<string, unknown> }).data);
+    }
+  }
+  return maps;
+}
+
 export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<string, number> {
   const counts = new Map<string, number>();
+  const scopes = listManifestScopes(bundle);
+  const constantSets = [
+    ...(scopes.length > 0
+      ? scopes.map((s) => s.constants)
+      : [getStudioConstants(bundle, { width: 480, height: 480, density: 1 })]),
+    ...collectRawConstantMaps(bundle),
+  ];
   const recordSrc = (src: unknown) => {
     if (typeof src !== 'string') return;
-    const m = /^\$\{image\.([^}]+)\}$/.exec(src.trim());
+    const trimmed = src.trim();
+    const m = /^\$\{image\.([^}]+)\}$/.exec(trimmed);
     if (m) {
       counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+      return;
+    }
+    for (const constants of constantSets) {
+      const resolved = resolveStudioConstant(trimmed, constants);
+      if (typeof resolved === 'string') {
+        const rm = /^\$\{image\.([^}]+)\}$/.exec(resolved.trim());
+        if (rm) {
+          counts.set(rm[1], (counts.get(rm[1]) ?? 0) + 1);
+          return;
+        }
+      }
     }
   };
   for (const asset of listAuthoredBundleAssets(bundle)) {
@@ -4390,11 +4526,42 @@ export function deleteImageAssetFromBundle(
   bundle: JsonUiPackageBundle,
   imageId: string,
 ): { bundle: JsonUiPackageBundle; error?: string } {
+  const scopes = listManifestScopes(bundle);
+  const constantSets = [
+    ...(scopes.length > 0
+      ? scopes.map((s) => s.constants)
+      : [getStudioConstants(bundle, { width: 480, height: 480, density: 1 })]),
+    ...collectRawConstantMaps(bundle),
+  ];
+  const matchesTargetId = (rawId: unknown): boolean => {
+    if (typeof rawId !== 'string') return false;
+    const trimmed = rawId.trim();
+    if (trimmed === imageId) return true;
+    for (const constants of constantSets) {
+      const resolved = resolveStudioString(trimmed, constants);
+      if (resolved === imageId) return true;
+      const rawResolved = resolveStudioConstant(trimmed, constants);
+      if (typeof rawResolved === 'string' && rawResolved.trim() === imageId) return true;
+    }
+    return false;
+  };
   const token = `\${image.${imageId}}`;
   const checkRef = (node: JsonUiNode): boolean => {
     let matched = false;
     visitImageUsageNodes(node, (src) => {
-      if (typeof src === 'string' && src.trim() === token) matched = true;
+      if (typeof src !== 'string') return;
+      const trimmed = src.trim();
+      if (trimmed === token) {
+        matched = true;
+        return;
+      }
+      for (const constants of constantSets) {
+        const resolved = resolveStudioConstant(trimmed, constants);
+        if (typeof resolved === 'string' && resolved.trim() === token) {
+          matched = true;
+          return;
+        }
+      }
     });
     return matched;
   };
@@ -4437,14 +4604,16 @@ export function deleteImageAssetFromBundle(
   const emptyStandaloneFiles = new Set<string>();
   const emptyInlineRefs: Array<{ container: unknown[]; imgSet: JsonUiImageSetAsset }> = [];
   for (const { dir, imgSet, filePath, inlineContainer } of collectEditableImageSets(nextFiles)) {
-    const target = imgSet.images.find((i) => i.id === imageId);
-    if (target) {
-      imgSet.images = imgSet.images.filter((i) => i.id !== imageId);
-      removedTargets.push({
-        dir,
-        rawSrc: target.src,
-        resolvedKey: resolveImageBinaryKey(dir, target.src),
-      });
+    const matchedItems = imgSet.images.filter((i) => matchesTargetId(i.id));
+    if (matchedItems.length > 0) {
+      imgSet.images = imgSet.images.filter((i) => !matchesTargetId(i.id));
+      for (const target of matchedItems) {
+        removedTargets.push({
+          dir,
+          rawSrc: target.src,
+          resolvedKey: resolveImageBinaryKey(dir, target.src),
+        });
+      }
       if (imgSet.images.length === 0) {
         if (filePath) emptyStandaloneFiles.add(filePath);
         else if (inlineContainer) emptyInlineRefs.push({ container: inlineContainer, imgSet });
@@ -5834,11 +6003,15 @@ export function resolveScreenFlowTransitionForSource(
   const cleanAction = action.trim();
   if (!cleanAction || !sourceScreenId) return undefined;
   const flowList = flows.map((item) => ('flow' in item ? item.flow : item));
+  // Only flows that own `sourceScreenId` (via `screens[]`) can govern transitions from it.
   const owningFlows = flowList.filter(
     (flow) => Array.isArray(flow.screens) && flow.screens.includes(sourceScreenId),
   );
-  const candidates = owningFlows.length > 0 ? owningFlows : flowList;
-  for (const flow of candidates) {
+  if (owningFlows.length === 0) return undefined;
+
+  // Global explicit-first precedence across owning flows: check explicit `from` in all owning flows
+  // before falling back to any wildcard (`from` omitted or empty).
+  for (const flow of owningFlows) {
     const transitions = Array.isArray(flow.transitions) ? flow.transitions : [];
     const explicitMatch = transitions.find(
       (tr) =>
@@ -5850,6 +6023,9 @@ export function resolveScreenFlowTransitionForSource(
         tr.from.includes(sourceScreenId),
     );
     if (explicitMatch) return explicitMatch;
+  }
+  for (const flow of owningFlows) {
+    const transitions = Array.isArray(flow.transitions) ? flow.transitions : [];
     const wildcardMatch = transitions.find(
       (tr) =>
         isFlowTransition(tr) &&
@@ -7719,6 +7895,14 @@ function diagnoseStaticActionConflicts(
         for (const child of Array.isArray(node.children) ? node.children : []) {
           visit(child, `${path}/${child?.id || 'unnamed'}`);
         }
+        if (isPropertyMap(node.slots)) {
+          for (const slotChildren of Object.values(node.slots)) {
+            if (!Array.isArray(slotChildren)) continue;
+            for (const child of slotChildren) {
+              visit(child, `${path}/${child?.id || 'unnamed'}`);
+            }
+          }
+        }
       };
       if (type === 'viewScreen') visit(asset.node ?? asset, `/${id}`);
       else visit(asset.node, `templates/${id}`);
@@ -7870,9 +8054,27 @@ export function diagnoseBundleCompatibility(
     'screenFlow',
   ]);
   const filesByPath = new Map<string, unknown>();
+  const rawKeyByNormalized = new Map<string, string>();
   for (const [filePath, asset] of Object.entries(bundle.files)) {
     const normalized = normalizeAssetPath(filePath);
-    if (normalized) filesByPath.set(normalized, asset);
+    if (!normalized) continue;
+    const folded = normalized.toLowerCase();
+    const prevKey = rawKeyByNormalized.get(folded);
+    if (prevKey !== undefined && prevKey !== filePath) {
+      diagnostics.push({
+        severity: 'error',
+        category: 'structure',
+        file: filePath,
+        path: filePath,
+        message: localize(
+          `工程包含归一化后重复的文件路径："${prevKey}" 与 "${filePath}"`,
+          `Bundle contains duplicate normalized file paths: "${prevKey}" and "${filePath}"`,
+        ),
+      });
+    } else {
+      rawKeyByNormalized.set(folded, filePath);
+    }
+    filesByPath.set(normalized, asset);
   }
   const reportAssetError = (path: string, message: string) => {
     diagnostics.push({

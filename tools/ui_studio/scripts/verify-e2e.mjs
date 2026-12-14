@@ -68,6 +68,7 @@ async function verifyAgentRegressions(browser) {
   const hub = createStudioAgentHub({ requirePairingCode: false, wsHeartbeatIntervalMs: 0 });
   const { server, url } = await startStaticServer(distDir, hub);
   const page = await browser.newPage({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
+  page.setDefaultTimeout(15000);
   const flowMessages = [];
   page.on('console', (msg) => {
     if (/\[studio_wasm\]|Screen flow transition:/.test(msg.text())) flowMessages.push(msg.text());
@@ -76,6 +77,7 @@ async function verifyAgentRegressions(browser) {
     const rpc = async (method, params = {}) => {
       const response = await page.request.post(`${url}__studio_agent/rpc`, {
         data: { method, params },
+        timeout: 20000,
       });
       const body = await response.json();
       assert.equal(response.status(), 200, JSON.stringify(body));
@@ -335,6 +337,7 @@ async function run() {
   try {
     await verifyAgentRegressions(browser);
     const page = await browser.newPage({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
+    page.setDefaultTimeout(15000);
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
     await page.goto(url, { waitUntil: 'networkidle' });
@@ -1158,12 +1161,32 @@ async function run() {
       ),
     );
   } finally {
-    await browser.close();
-    server.close();
+    await Promise.race([
+      browser.close().catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+    server.closeAllConnections?.();
+    await Promise.race([
+      new Promise((resolve) => server.close(() => resolve())),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]);
   }
 }
 
-run().catch((err) => {
-  console.error(err);
+const E2E_TIMEOUT_MS = Math.max(10_000, Number(process.env.E2E_TIMEOUT_MS) || 180_000);
+const watchdog = setTimeout(() => {
+  console.error(`[verify-e2e] Timed out after ${E2E_TIMEOUT_MS}ms`);
   process.exit(1);
-});
+}, E2E_TIMEOUT_MS);
+watchdog.unref?.();
+
+run()
+  .then(() => {
+    clearTimeout(watchdog);
+    process.exit(0);
+  })
+  .catch((err) => {
+    clearTimeout(watchdog);
+    console.error(err);
+    process.exit(1);
+  });

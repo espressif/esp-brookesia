@@ -3,17 +3,21 @@ import { createClimateHubBenchmarkBundle } from '../src/ir/benchmark-climate-hub
 import {
   allocateUniqueImageId,
   buildScreenLayerTree,
+  collectUsedActionsInBundle,
   convertContainerLayoutMode,
   countImageUsagesInBundle,
   deleteImageAssetFromBundle,
+  deleteNodesFromBundle,
   diagnoseBundleCompatibility,
   duplicateNodeInBundle,
   duplicateScreenInBundle,
+  findNodeInBundle,
   groupNodesIntoContainer,
   importJsonUiPayload,
   listImageAssetsInBundle,
   listScreensInBundle,
   registerImageAssetInBundle,
+  renameNodeInBundle,
   renameScreenInBundle,
   replaceImageAssetInBundle,
   resolveScreenFlowTransitionForSource,
@@ -603,4 +607,160 @@ describe('Brookesia UI Studio IR operations', () => {
       ]);
     },
   );
+
+  it('handles templateRef.slots traversal, constant screen/image refs, global explicit-first flow lookup, plain dot relativeTo, and normalized file collisions', () => {
+    // 1. templateRef.slots visibility across actions, duplication, rename, delete, and static-action diagnostics
+    const slotBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['templates/card.json', 'screens/home.json'],
+        },
+        'templates/card.json': {
+          type: 'viewTemplate',
+          id: 'card',
+          node: { type: 'container', children: [] },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            {
+              type: 'templateRef',
+              id: 'my_card',
+              templateId: 'card',
+              slots: {
+                content: [
+                  {
+                    type: 'button',
+                    id: 'goBtn',
+                    events: [{ type: 'clicked', action: 'go' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    };
+    expect(collectUsedActionsInBundle(slotBundle).has('go')).toBe(true);
+    expect(findNodeInBundle(slotBundle, '/home/my_card/goBtn')?.id).toBe('goBtn');
+
+    const dupSlots = duplicateScreenInBundle(slotBundle, 'home');
+    expect(dupSlots.newScreenId).toBe('home_2');
+    const dupSlotBtn = findNodeInBundle(dupSlots.bundle, '/home_2/my_card/goBtn');
+    expect(dupSlotBtn?.events?.[0].action).toBe('go_2');
+
+    const renamedSlot = renameNodeInBundle(slotBundle, '/home/my_card/goBtn', 'renamedBtn');
+    expect(renamedSlot.error).toBeUndefined();
+    expect(renamedSlot.newPath).toBe('/home/my_card/renamedBtn');
+    expect(findNodeInBundle(renamedSlot.bundle, '/home/my_card/renamedBtn')?.id).toBe('renamedBtn');
+    expect(findNodeInBundle(renamedSlot.bundle, '/home/my_card/goBtn')).toBeNull();
+
+    const deletedSlot = deleteNodesFromBundle(slotBundle, ['/home/my_card/goBtn']);
+    expect(findNodeInBundle(deletedSlot, '/home/my_card/goBtn')).toBeNull();
+
+    // 2. duplicateScreenInBundle avoids colliding with constant-resolved screen ID
+    const constIdBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            { type: 'constant', data: { ids: { b: 'home_2' } } },
+            'screens/home.json',
+            'screens/other.json',
+          ],
+        },
+        'screens/home.json': { type: 'viewScreen', id: 'home', children: [] },
+        'screens/other.json': { type: 'viewScreen', id: '${constant.ids.b}', children: [] },
+      },
+    };
+    expect(duplicateScreenInBundle(constIdBundle, 'home').newScreenId).toBe('home_3');
+
+    // 3. deleteImageAssetFromBundle detects constant-indirect image references
+    const constImgBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            { type: 'constant', data: { logoRef: '${image.logo}', logoId: 'logo' } },
+            {
+              type: 'imageSet',
+              images: [{ id: '${constant.logoId}', src: 'logo.png', width: 16, height: 16 }],
+            },
+            'screens/home.json',
+          ],
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [{ type: 'image', id: 'pic', imageProps: { src: '${constant.logoRef}' } }],
+        },
+      },
+      binaryAssets: { 'logo.png': new Uint8Array([1, 2, 3]) },
+    };
+    expect(deleteImageAssetFromBundle(constImgBundle, 'logo').error).toBeTruthy();
+
+    // 4. resolveScreenFlowTransitionForSource is globally explicit-first and respects owning flow
+    const flowA: JsonUiScreenFlow = {
+      type: 'screenFlow',
+      id: 'a',
+      initial: 'home',
+      screens: ['home', 'first'],
+      transitions: [{ from: [], action: 'go', to: 'first' }],
+    };
+    const flowB: JsonUiScreenFlow = {
+      type: 'screenFlow',
+      id: 'b',
+      initial: 'home',
+      screens: ['home', 'second'],
+      transitions: [{ from: ['home'], action: 'go', to: 'second' }],
+    };
+    expect(resolveScreenFlowTransitionForSource([flowA, flowB], 'home', 'go')?.to).toBe('second');
+    expect(resolveScreenFlowTransitionForSource([flowA], 'unowned_screen', 'go')).toBeUndefined();
+
+    // 5. renameNodeInBundle remaps plain dot-path placement.relativeTo
+    const relBundle = {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['screens/home.json'] },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            {
+              type: 'container',
+              id: 'panel',
+              children: [
+                { type: 'label', id: 'anchor', labelProps: { text: 'A' } },
+                {
+                  type: 'label',
+                  id: 'follower',
+                  labelProps: { text: 'B' },
+                  placement: { mode: 'relative', relativeTo: 'panel.anchor' },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const renamedAnchor = renameNodeInBundle(relBundle, '/home/panel/anchor', 'anchor2');
+    expect(findNodeInBundle(renamedAnchor.bundle, '/home/panel/follower')?.placement?.relativeTo).toBe(
+      'panel.anchor2',
+    );
+
+    // 6. Duplicate normalized file paths are reported as structure error
+    const dupNormPathBundle = {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['screens/home.json'] },
+        'screens/home.json': { type: 'viewScreen', id: 'home', children: [] },
+        './screens/home.json': { type: 'viewScreen', id: 'other', children: [] },
+      },
+    };
+    expect(
+      diagnoseBundleCompatibility(dupNormPathBundle).some(
+        (d) => d.severity === 'error' && /duplicate normalized|归一化后重复/i.test(d.message),
+      ),
+    ).toBe(true);
+  });
 });

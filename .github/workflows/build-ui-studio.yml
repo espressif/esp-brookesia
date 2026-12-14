@@ -31,6 +31,7 @@ jobs:
   build-frontend:
     name: Build shared UI Studio dist + WASM
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.meta.outputs.version }}
     steps:
@@ -92,6 +93,7 @@ jobs:
           pnpm --dir tools/ui_studio run build
           pnpm --dir tools/ui_studio exec playwright install --with-deps chromium
           pnpm --dir tools/ui_studio run test
+          E2E_TIMEOUT_MS=180000 pnpm --dir tools/ui_studio run test:e2e
 
       - name: Upload shared UI Studio dist artifact
         uses: actions/upload-artifact@v4
@@ -116,6 +118,7 @@ jobs:
           - target: linux-x64
             os: ubuntu-latest
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -190,21 +193,23 @@ jobs:
               const { pathToFileURL } = require("node:url");
               const { listLocalStudioAssets } = await import(pathToFileURL(process.argv[2]).href);
               const base = "http://127.0.0.1:15179/";
-              const index = await fetch(base);
+              const timedFetch = (url, init = {}) =>
+                fetch(url, { ...init, signal: AbortSignal.timeout(10000) });
+              const index = await timedFetch(base);
               if (index.status !== 200) throw new Error("Studio index returned HTTP " + index.status);
               const html = await index.text();
               if (!html.trim()) throw new Error("Studio index is empty");
               const assets = listLocalStudioAssets(html);
               await Promise.all(assets.map(async (asset) => {
                 const url = new URL(asset.split("/").map(encodeURIComponent).join("/"), base);
-                const response = await fetch(url);
+                const response = await timedFetch(url);
                 if (response.status !== 200 || (await response.arrayBuffer()).byteLength === 0) {
                   throw new Error("Missing or empty HTML-referenced Studio asset " + asset + " (HTTP " + response.status + ")");
                 }
               }));
-              const cfg = await (await fetch("http://127.0.0.1:15179/__studio_agent/config")).json();
+              const cfg = await (await timedFetch("http://127.0.0.1:15179/__studio_agent/config")).json();
               if (!cfg.ok || cfg.requirePairingCode !== true) throw new Error("Bad config: " + JSON.stringify(cfg));
-              const fsStatus = await (await fetch("http://127.0.0.1:15179/__studio_fs/status")).json();
+              const fsStatus = await (await timedFetch("http://127.0.0.1:15179/__studio_fs/status")).json();
               if (!fsStatus.ok || !fsStatus.available) throw new Error("Bad fs status: " + JSON.stringify(fsStatus));
               const ws = new WebSocket("ws://127.0.0.1:15179/__studio_agent/ws");
               const pairingCode = await new Promise((resolve, reject) => {
@@ -218,14 +223,14 @@ jobs:
                 });
                 ws.addEventListener("error", reject, { once: true });
               });
-              const initResp = await fetch("http://127.0.0.1:15179/mcp", {
+              const initResp = await timedFetch("http://127.0.0.1:15179/mcp", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "X-Studio-Pairing-Code": pairingCode },
                 body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ci", version: "1.0.0" } } }),
               });
               const sid = initResp.headers.get("mcp-session-id");
               if (initResp.status !== 200 || !sid) throw new Error("Paired MCP initialization failed");
-              const listResp = await fetch("http://127.0.0.1:15179/mcp", {
+              const listResp = await timedFetch("http://127.0.0.1:15179/mcp", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "Mcp-Session-Id": sid },
                 body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
@@ -235,8 +240,9 @@ jobs:
                 throw new Error("Unexpected MCP tools: " + JSON.stringify(parsed));
               }
               await new Promise((resolve, reject) => {
-                ws.addEventListener("close", resolve, { once: true });
-                ws.addEventListener("error", reject, { once: true });
+                const closeTimer = setTimeout(() => reject(new Error("WebSocket close timed out")), 5000);
+                ws.addEventListener("close", () => { clearTimeout(closeTimer); resolve(); }, { once: true });
+                ws.addEventListener("error", (err) => { clearTimeout(closeTimer); reject(err); }, { once: true });
                 ws.close();
               });
               console.log("Smoke test passed:", parsed.result.tools.map((t) => t.name).join(", "));

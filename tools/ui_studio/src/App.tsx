@@ -136,6 +136,7 @@ import {
   deriveCompanionTextBindingKey,
   detachTemplateInstanceInBundle,
   diagnoseBundleCompatibility,
+  resolveScreenFlowTransitionForSource,
   type ProjectBindingEntry,
   duplicateNodeInBundle,
   duplicateScreenInBundle,
@@ -8377,15 +8378,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (
         nextScreenId === activeScreenIdRef.current &&
         !st.activeFlowId &&
-        targetFlowEntry &&
+        availableFlows.length > 0 &&
         events.length > 0
       ) {
         for (const ev of events) {
-          const matchedTr = (targetFlowEntry.flow.transitions ?? []).find(
-            (tr) =>
-              tr.action === ev.action &&
-              Boolean(tr.to) &&
-              (!tr.from || tr.from.length === 0 || tr.from.includes(activeScreenIdRef.current)),
+          const matchedTr = resolveScreenFlowTransitionForSource(
+            availableFlows,
+            activeScreenIdRef.current,
+            ev.action,
           );
           if (matchedTr && matchedTr.to) {
             await bridge.mountScreen(matchedTr.to);
@@ -12351,7 +12351,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 typeof rawRes.density === 'number' &&
                 Number.isFinite(rawRes.density) &&
                 rawRes.density > 0
-                  ? Number(rawRes.density.toFixed(2)).toString()
+                  ? String(rawRes.density)
                   : '1.0';
               const aotCmd = `PYTHONPATH=tools/jsonui_codegen python3 -m jsonui_codegen export --doc './runtime/root.json' --out 'build/export/${appSlug}' --name '${appSlug}' --board '${exportTargetBoard}' --env 'width=${safeW},height=${safeH},density=${safeD},font_scale=1.0,language=zh_CN,theme=default'`;
               return (

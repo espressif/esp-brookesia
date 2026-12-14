@@ -5,6 +5,7 @@
   "studio_wasm_update_package",
   "studio_wasm_mount_screen",
   "studio_wasm_set_binding",
+  "studio_wasm_set_theme",
   "studio_wasm_set_debug_outlines",
   "studio_wasm_pump",
   "studio_wasm_capture_rgba",

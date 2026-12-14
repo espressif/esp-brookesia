@@ -193,5 +193,67 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
       );
       await expect(parseZipArchive(badLenZip)).rejects.toThrow(/screens\/climate_hub\.json/);
     }
+
+    // 4. DEFLATE zip-bomb with spoofed tiny uncompressedSize in CD aborts during streaming inflation
+    const bombData = new Uint8Array(256 * 1024); // compresses to < 300 bytes
+    const bombZip = buildTestZip([{ path: 'bomb.json', data: bombData, method: 8 }], (view, cdOff) => {
+      view.setUint32(cdOff + 24, 10, true); // lie that uncompressedSize is 10 bytes
+    });
+    await expect(parseZipArchive(bombZip)).rejects.toThrow(/bomb\.json/);
+
+    // 5. EOCD count tampering (2 -> 1) and fake EOCD signature inside ZIP comment must be rejected
+    const twoFileZip = buildTestZip([
+      { path: 'a.json', data: encoder.encode('{}'), method: 0 },
+      { path: 'b.json', data: encoder.encode('{}'), method: 0 },
+    ]);
+    const tamperedCountZip = new Uint8Array(twoFileZip);
+    const tcView = new DataView(tamperedCountZip.buffer);
+    tcView.setUint16(tamperedCountZip.length - 12, 1, true); // total entries = 1 while CD has 2
+    tcView.setUint16(tamperedCountZip.length - 14, 1, true); // disk entries = 1
+    await expect(parseZipArchive(tamperedCountZip)).rejects.toThrow(/Central Directory/);
+
+    const fakeEocdComment = new Uint8Array(22);
+    new DataView(fakeEocdComment.buffer).setUint32(0, 0x06054b50, true);
+    const withFakeComment = new Uint8Array(twoFileZip.length + fakeEocdComment.length);
+    withFakeComment.set(twoFileZip, 0);
+    withFakeComment.set(fakeEocdComment, twoFileZip.length);
+    new DataView(withFakeComment.buffer).setUint16(twoFileZip.length - 2, fakeEocdComment.length, true);
+    // Genuine EOCD still matches because fake comment EOCD fails cdOffset + cdSize === pos
+    const parsedWithFakeComment = await parseZipArchive(withFakeComment);
+    expect(parsedWithFakeComment.map((e) => e.path)).toEqual(['a.json', 'b.json']);
+
+    // 6. Duplicate entries rejected by archiveEntriesToBundle and buildZipArchive
+    expect(() =>
+      archiveEntriesToBundle([
+        { path: 'root.json', data: encoder.encode('{"version":"0.1.1","assets":[]}') },
+        { path: 'root.json', data: encoder.encode('{"version":"0.1.1","assets":[]}') },
+      ]),
+    ).toThrow(/duplicate|重复/i);
+    expect(() =>
+      buildZipArchive([
+        { path: 'a.json', data: encoder.encode('{}') },
+        { path: 'a.json', data: encoder.encode('{}') },
+      ]),
+    ).toThrow(/Duplicate|重复/i);
+
+    // 7. Non-UTF-8 (GBK) filename with EFS bit unset & invalid UTF-8 JSON content are rejected
+    const gbkNameZip = buildTestZip([{ path: 'screens/xxxx.json', data: encoder.encode('{}'), method: 0 }]);
+    const gbkView = new DataView(gbkNameZip.buffer);
+    const gbkCdOff = gbkView.getUint32(gbkNameZip.length - 6, true);
+    // Clear bit 11 (EFS) and write GBK bytes for "屏幕" (0xc6 0xc1 0xc4 0xbb) over "xxxx"
+    gbkView.setUint16(gbkCdOff + 8, 0, true);
+    gbkNameZip.set([0xc6, 0xc1, 0xc4, 0xbb], gbkCdOff + 46 + 'screens/'.length);
+    await expect(parseZipArchive(gbkNameZip)).rejects.toThrow(/UTF-8/);
+
+    expect(() =>
+      archiveEntriesToBundle([
+        { path: 'root.json', data: new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]) },
+      ]),
+    ).toThrow(/UTF-8/);
+
+    // 8. buildZipArchive rejects oversized filenames (>65535 bytes)
+    expect(() =>
+      buildZipArchive([{ path: 'a'.repeat(65536), data: new Uint8Array([1]) }]),
+    ).toThrow(/65535/);
   });
 });

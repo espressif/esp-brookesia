@@ -39,8 +39,8 @@ it('gates the build on required WASM functions even when all three assets exist'
     copy(scriptPath);
     copy('src/wasm-bridge/studio-wasm-exports.json');
     const wasm = path.join(root, 'public/wasm/brookesia_gui_wasm');
-    fs.writeFileSync(`${wasm}.mjs`, 'export default () => {};');
-    fs.writeFileSync(`${wasm}.data`, '');
+    fs.writeFileSync(`${wasm}.mjs`, 'export default function createBrookesiaGuiWasm() {}');
+    fs.writeFileSync(`${wasm}.data`, 'non-empty-data');
     const check = () =>
       spawnSync(process.execPath, [path.join(root, scriptPath)], { encoding: 'utf8' });
 
@@ -54,7 +54,21 @@ it('gates the build on required WASM functions even when all three assets exist'
     expect(stale.stderr).toContain(`Missing exports: ${missing}`);
     expect(stale.stderr).toContain('run build:wasm');
 
+    // Empty .data must fail
     fs.writeFileSync(`${wasm}.wasm`, wasmWithExports(requiredFunctions));
+    fs.writeFileSync(`${wasm}.data`, '');
+    const emptyData = check();
+    expect(emptyData.status, emptyData.stderr).toBe(1);
+    expect(emptyData.stderr).toContain('Invalid or empty gui-wasm asset');
+    fs.writeFileSync(`${wasm}.data`, 'non-empty-data');
+
+    // Stub .mjs without createBrookesiaGuiWasm must fail
+    fs.writeFileSync(`${wasm}.mjs`, 'export default () => {};');
+    const badMjs = check();
+    expect(badMjs.status, badMjs.stderr).toBe(1);
+    expect(badMjs.stderr).toContain('createBrookesiaGuiWasm');
+    fs.writeFileSync(`${wasm}.mjs`, 'export default function createBrookesiaGuiWasm() {}');
+
     const compatible = check();
     expect(compatible.status, compatible.stderr).toBe(0);
   } finally {

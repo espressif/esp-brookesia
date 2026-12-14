@@ -37,7 +37,26 @@ export function buildExportArchiveFileName(
 }
 
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder('utf-8');
+const fatalTextDecoder = new TextDecoder('utf-8', { fatal: true });
+
+export const MAX_ZIP_ENTRY_COUNT = 500;
+export const MAX_ZIP_SINGLE_ENTRY_BYTES = 16 * 1024 * 1024;
+export const MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024;
+const MAX_ZIP32_UINT16 = 0xffff;
+const MAX_ZIP32_UINT32 = 0xffffffff;
+
+function decodeUtf8Strict(bytes: Uint8Array, label: string): string {
+  try {
+    return fatalTextDecoder.decode(bytes);
+  } catch {
+    throw new Error(
+      tr(
+        `检测到非 UTF-8 或已损坏的文本编码: ${label}`,
+        `Invalid or non-UTF-8 text encoding detected in: ${label}`,
+      ),
+    );
+  }
+}
 
 // Standard IEEE 802.3 CRC-32 table
 const CRC32_TABLE = (() => {
@@ -61,7 +80,7 @@ export function computeCrc32(bytes: Uint8Array): number {
 }
 
 function toDosTimeDate(date = new Date()): { dosTime: number; dosDate: number } {
-  const year = Math.max(1980, date.getFullYear());
+  const year = Math.min(2107, Math.max(1980, date.getFullYear()));
   const month = date.getMonth() + 1;
   const day = date.getDate();
   const hours = date.getHours();
@@ -85,6 +104,26 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
     .filter((e) => e.path.length > 0)
     .sort((a, b) => a.path.localeCompare(b.path));
 
+  if (normalized.length > MAX_ZIP32_UINT16) {
+    throw new Error(
+      tr(
+        `ZIP 条目数量超过标准 ZIP32 上限 (${MAX_ZIP32_UINT16}): ${normalized.length}`,
+        `ZIP entry count (${normalized.length}) exceeds standard ZIP32 limit (${MAX_ZIP32_UINT16}).`,
+      ),
+    );
+  }
+
+  const seenPaths = new Set<string>();
+  for (const entry of normalized) {
+    const key = entry.path.toLowerCase();
+    if (seenPaths.has(key)) {
+      throw new Error(
+        tr(`ZIP 中存在重复路径: ${entry.path}`, `Duplicate ZIP entry path: ${entry.path}`),
+      );
+    }
+    seenPaths.add(key);
+  }
+
   const { dosTime, dosDate } = toDosTimeDate();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
@@ -92,8 +131,32 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
 
   for (const entry of normalized) {
     const nameBytes = textEncoder.encode(entry.path);
+    if (nameBytes.length > MAX_ZIP32_UINT16) {
+      throw new Error(
+        tr(
+          `ZIP 文件名长度超过 65535 字节上限: ${entry.path}`,
+          `ZIP entry filename exceeds 65535-byte ZIP32 limit: ${entry.path}`,
+        ),
+      );
+    }
     const crc = computeCrc32(entry.data);
     const size = entry.data.length;
+    if (size > MAX_ZIP32_UINT32) {
+      throw new Error(
+        tr(
+          `ZIP 单文件体积超过 4 GiB ZIP32 上限: ${entry.path}`,
+          `ZIP entry exceeds 4 GiB ZIP32 size limit: ${entry.path}`,
+        ),
+      );
+    }
+    if (offset > MAX_ZIP32_UINT32 || offset + 30 + nameBytes.length + size > MAX_ZIP32_UINT32) {
+      throw new Error(
+        tr(
+          `ZIP 归档总偏移超过 4 GiB ZIP32 上限: ${entry.path}`,
+          `ZIP archive offset exceeds 4 GiB ZIP32 limit at: ${entry.path}`,
+        ),
+      );
+    }
 
     // Local File Header (30 bytes + filename)
     const localHeader = new Uint8Array(30 + nameBytes.length);
@@ -142,6 +205,18 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
   const centralOffset = offset;
   let centralSize = 0;
   for (const part of centralParts) centralSize += part.length;
+  if (
+    centralOffset > MAX_ZIP32_UINT32 ||
+    centralSize > MAX_ZIP32_UINT32 ||
+    centralOffset + centralSize + 22 > MAX_ZIP32_UINT32
+  ) {
+    throw new Error(
+      tr(
+        'ZIP 归档总大小超过 4 GiB ZIP32 上限',
+        'ZIP archive total size exceeds 4 GiB ZIP32 limit.',
+      ),
+    );
+  }
 
   // End of Central Directory Record (22 bytes)
   const eocd = new Uint8Array(22);
@@ -165,7 +240,11 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
   return output;
 }
 
-async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
+async function inflateRawBytes(
+  compressed: Uint8Array,
+  maxBytes: number,
+  fileName: string,
+): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error(
       tr(
@@ -179,44 +258,103 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([copy.buffer])
     .stream()
     .pipeThrough(new DecompressionStream('deflate-raw'));
-  const buf = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buf);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(
+          tr(
+            `ZIP 条目解压体积超过安全上限 (${maxBytes} 字节): ${fileName}`,
+            `ZIP entry decompressed size exceeds limit (${maxBytes} bytes): ${fileName}`,
+          ),
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, pos);
+    pos += chunk.byteLength;
+  }
+  return out;
 }
 
 /**
- * Standard PKZIP reader supporting both STORE (0) and DEFLATE (8) entries.
+ * Standard PKZIP reader supporting both STORE (0) and DEFLATE (8) entries,
+ * with strict EOCD/Central Directory cross-validation, streaming DEFLATE caps,
+ * strict UTF-8 filename checking, duplicate rejection, and CRC32 checks.
  */
 export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntry[]> {
-  const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
   if (zipBytes.length < 22) {
     throw new Error(tr('ZIP 文件过小或损坏', 'ZIP archive is too small or corrupted.'));
   }
+  const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
 
-  // Locate EOCD signature 0x06054b50 from the end (max 64KB comment)
+  // Locate EOCD signature 0x06054b50 from the end whose comment length reaches EOF cleanly
+  // AND whose Central Directory bounds match `cdOffset + cdSize === eocdOffset`.
   const searchMin = Math.max(0, zipBytes.length - 22 - 65535);
   let eocdOffset = -1;
   for (let pos = zipBytes.length - 22; pos >= searchMin; pos--) {
-    if (view.getUint32(pos, true) === 0x06054b50) {
-      eocdOffset = pos;
-      break;
-    }
+    if (view.getUint32(pos, true) !== 0x06054b50) continue;
+    const commentLen = view.getUint16(pos + 20, true);
+    if (pos + 22 + commentLen !== zipBytes.length) continue;
+    const cdSize = view.getUint32(pos + 12, true);
+    const cdOffset = view.getUint32(pos + 16, true);
+    if (cdOffset + cdSize !== pos) continue;
+    eocdOffset = pos;
+    break;
   }
   if (eocdOffset < 0) {
     throw new Error(
       tr(
-        '未找到有效的 ZIP End-of-Central-Directory 记录',
-        'Valid ZIP End-of-Central-Directory record not found.',
+        '未找到有效的 ZIP End-of-Central-Directory 记录（目录边界或注释长度不合法）',
+        'Valid ZIP End-of-Central-Directory record not found (invalid central directory bounds or comment length).',
       ),
     );
   }
 
+  const diskNumber = view.getUint16(eocdOffset + 4, true);
+  const cdStartDisk = view.getUint16(eocdOffset + 6, true);
+  const diskEntryCount = view.getUint16(eocdOffset + 8, true);
   const entryCount = view.getUint16(eocdOffset + 10, true);
+  const cdSize = view.getUint32(eocdOffset + 12, true);
   const cdOffset = view.getUint32(eocdOffset + 16, true);
+  if (diskNumber !== 0 || cdStartDisk !== 0 || diskEntryCount !== entryCount) {
+    throw new Error(
+      tr(
+        '不支持多卷 ZIP 或中央目录条目数不一致',
+        'Multi-disk ZIP archives or mismatched central directory entry counts are not supported.',
+      ),
+    );
+  }
+  if (entryCount > MAX_ZIP_ENTRY_COUNT) {
+    throw new Error(
+      tr(
+        `ZIP 条目数量 (${entryCount}) 超过安全上限 (${MAX_ZIP_ENTRY_COUNT})`,
+        `ZIP entry count (${entryCount}) exceeds limit (${MAX_ZIP_ENTRY_COUNT}).`,
+      ),
+    );
+  }
+
+  const cdEnd = cdOffset + cdSize;
   let cursor = cdOffset;
+  let totalUncompressedBytes = 0;
   const entries: ArchiveEntry[] = [];
+  const seenPaths = new Set<string>();
 
   for (let i = 0; i < entryCount; i++) {
-    if (cursor + 46 > zipBytes.length || view.getUint32(cursor, true) !== 0x02014b50) {
+    if (cursor + 46 > cdEnd || view.getUint32(cursor, true) !== 0x02014b50) {
       throw new Error(
         tr(
           `ZIP Central Directory 第 ${i} 项解析失败`,
@@ -224,6 +362,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
         ),
       );
     }
+    const flags = view.getUint16(cursor + 8, true);
     const method = view.getUint16(cursor + 10, true);
     const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
@@ -233,15 +372,75 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     const commentLen = view.getUint16(cursor + 32, true);
     const localHeaderOffset = view.getUint32(cursor + 42, true);
 
-    const fileName = textDecoder.decode(zipBytes.subarray(cursor + 46, cursor + 46 + nameLen));
-    cursor += 46 + nameLen + extraLen + commentLen;
+    const recordEnd = cursor + 46 + nameLen + extraLen + commentLen;
+    if (recordEnd > cdEnd) {
+      throw new Error(
+        tr(
+          `ZIP Central Directory 第 ${i} 项长度越界`,
+          `ZIP Central Directory entry #${i} exceeds central directory bounds.`,
+        ),
+      );
+    }
+
+    const nameBytes = zipBytes.subarray(cursor + 46, cursor + 46 + nameLen);
+    const hasUtf8Flag = (flags & 0x0800) !== 0;
+    const hasNonAscii = nameBytes.some((b) => b >= 0x80);
+    let fileName: string;
+    try {
+      fileName = fatalTextDecoder.decode(nameBytes);
+    } catch {
+      throw new Error(
+        tr(
+          `ZIP 第 ${i} 项文件名不是有效的 UTF-8 编码${hasUtf8Flag ? '' : '（缺少 EFS/UTF-8 标志位，可能为旧式 GBK/本地编码）'}`,
+          `ZIP entry #${i} filename is not valid UTF-8${hasUtf8Flag ? '' : ' (UTF-8 flag unset; archive may use legacy local encoding)'}.`,
+        ),
+      );
+    }
+    if (!hasUtf8Flag && hasNonAscii && fileName.includes('\uFFFD')) {
+      throw new Error(
+        tr(
+          `ZIP 第 ${i} 项文件名编码异常`,
+          `ZIP entry #${i} has invalid non-UTF-8 filename encoding.`,
+        ),
+      );
+    }
+    cursor = recordEnd;
 
     if (fileName.endsWith('/')) {
       continue;
     }
 
+    const normalizedPath = fileName.replace(/\\/g, '/').replace(/^\/+/, '');
+    const foldedPath = normalizedPath.toLowerCase();
+    if (seenPaths.has(foldedPath)) {
+      throw new Error(
+        tr(
+          `ZIP 中存在重复条目路径: ${normalizedPath}`,
+          `Duplicate entry path in ZIP archive: ${normalizedPath}`,
+        ),
+      );
+    }
+    seenPaths.add(foldedPath);
+
+    if (uncompressedSize > MAX_ZIP_SINGLE_ENTRY_BYTES) {
+      throw new Error(
+        tr(
+          `ZIP 条目体积超过单文件上限 (${MAX_ZIP_SINGLE_ENTRY_BYTES} 字节): ${fileName}`,
+          `ZIP entry exceeds single-file limit (${MAX_ZIP_SINGLE_ENTRY_BYTES} bytes): ${fileName}`,
+        ),
+      );
+    }
+    if (totalUncompressedBytes + uncompressedSize > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error(
+        tr(
+          `ZIP 解压总体积超过安全上限 (${MAX_ZIP_TOTAL_BYTES} 字节): ${fileName}`,
+          `ZIP total uncompressed size exceeds limit (${MAX_ZIP_TOTAL_BYTES} bytes) at: ${fileName}`,
+        ),
+      );
+    }
+
     if (
-      localHeaderOffset + 30 > zipBytes.length ||
+      localHeaderOffset + 30 > cdOffset ||
       view.getUint32(localHeaderOffset, true) !== 0x04034b50
     ) {
       throw new Error(
@@ -251,7 +450,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     const lNameLen = view.getUint16(localHeaderOffset + 26, true);
     const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
     const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
-    if (dataStart > zipBytes.length || dataStart + compressedSize > zipBytes.length) {
+    if (dataStart > cdOffset || dataStart + compressedSize > cdOffset) {
       throw new Error(
         tr(
           `ZIP 条目数据超出文件边界（可能已截断）: ${fileName}`,
@@ -269,11 +468,16 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     }
     const rawSlice = zipBytes.subarray(dataStart, dataStart + compressedSize);
 
+    const remainingBudget = Math.min(
+      MAX_ZIP_SINGLE_ENTRY_BYTES,
+      MAX_ZIP_TOTAL_BYTES - totalUncompressedBytes,
+      uncompressedSize,
+    );
     let data: Uint8Array;
     if (method === 0) {
       data = new Uint8Array(rawSlice);
     } else if (method === 8) {
-      data = await inflateRawBytes(rawSlice);
+      data = await inflateRawBytes(rawSlice, remainingBudget, fileName);
     } else {
       throw new Error(
         tr(
@@ -301,7 +505,17 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
       );
     }
 
-    entries.push({ path: fileName.replace(/\\/g, '/'), data });
+    totalUncompressedBytes += data.length;
+    entries.push({ path: normalizedPath, data });
+  }
+
+  if (cursor !== cdEnd) {
+    throw new Error(
+      tr(
+        'ZIP Central Directory 条目数与目录总大小不匹配（可能存在截断或伪造目录项）',
+        'ZIP Central Directory entry count does not match central directory size.',
+      ),
+    );
   }
 
   return entries;
@@ -425,6 +639,21 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
     data: e.data,
   }));
 
+  const seenArchivePaths = new Set<string>();
+  for (const entry of normalized) {
+    if (!entry.path) continue;
+    const key = entry.path.toLowerCase();
+    if (seenArchivePaths.has(key)) {
+      throw new Error(
+        tr(
+          `归档中包含重复的文件路径: ${entry.path}`,
+          `Archive contains duplicate entry path: ${entry.path}`,
+        ),
+      );
+    }
+    seenArchivePaths.add(key);
+  }
+
   // Locate `root.json` to determine runtime root prefix
   const rootJsonEntry =
     normalized.find((e) => e.path === 'runtime/root.json') ??
@@ -447,9 +676,10 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
     : runtimePrefix;
 
   let studioMeta: StudioSidecarMeta | undefined;
-  const metaEntry = normalized.find((e) => e.path === `${studioOuterPrefix}studio.meta.json`);
+  const metaPath = `${studioOuterPrefix}studio.meta.json`;
+  const metaEntry = normalized.find((e) => e.path === metaPath);
   if (metaEntry) {
-    studioMeta = decodeStudioSidecar(JSON.parse(textDecoder.decode(metaEntry.data)));
+    studioMeta = decodeStudioSidecar(JSON.parse(decodeUtf8Strict(metaEntry.data, metaEntry.path)));
   }
 
   const files: Record<string, unknown> = {};
@@ -458,10 +688,10 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
   for (const entry of normalized) {
     if (!entry.path.startsWith(runtimePrefix)) continue;
     const relPath = entry.path.slice(runtimePrefix.length);
-    if (!relPath || relPath.startsWith('.') || entry === metaEntry) continue;
+    if (!relPath || relPath.startsWith('.') || entry.path === metaPath) continue;
 
     if (relPath.toLowerCase().endsWith('.json')) {
-      const text = textDecoder.decode(entry.data);
+      const text = decodeUtf8Strict(entry.data, entry.path);
       files[relPath] = JSON.parse(text);
     } else {
       binaryAssets[relPath] = entry.data;
