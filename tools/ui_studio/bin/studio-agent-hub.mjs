@@ -895,9 +895,9 @@ export function createStudioAgentHub(hubOpts = {}) {
     const all = Array.from(sessions.values());
     if (all.length === 0) return null;
     all.sort((a, b) => {
-      const aReady = a.kernelStatus === 'ready' ? 1 : 0;
-      const bReady = b.kernelStatus === 'ready' ? 1 : 0;
-      if (aReady !== bReady) return bReady - aReady;
+      const leftReady = a.kernelStatus === 'ready' ? 1 : 0;
+      const rightReady = b.kernelStatus === 'ready' ? 1 : 0;
+      if (leftReady !== rightReady) return rightReady - leftReady;
       if (b.lastFocusedAt !== a.lastFocusedAt) return b.lastFocusedAt - a.lastFocusedAt;
       return b.connectedAt - a.connectedAt;
     });

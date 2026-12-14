@@ -279,23 +279,23 @@ export function computeResizedRect(params: {
     snapThresholdPx = 5,
   } = params;
 
-  const hasW = handle.includes('w');
-  const hasE = handle.includes('e');
-  const hasN = handle.includes('n');
-  const hasS = handle.includes('s');
+  const hasWest = handle.includes('w');
+  const hasEast = handle.includes('e');
+  const hasNorth = handle.includes('n');
+  const hasSouth = handle.includes('s');
 
   let left = startRect.x;
   let right = startRect.x + startRect.width;
   let top = startRect.y;
   let bottom = startRect.y + startRect.height;
 
-  if (hasW) {
+  if (hasWest) {
     left = Math.min(right - minWidth, startRect.x + dx);
     if (fromCenter) {
       const actualDelta = startRect.x - left;
       right = Math.max(left + minWidth, startRect.x + startRect.width + actualDelta);
     }
-  } else if (hasE) {
+  } else if (hasEast) {
     right = Math.max(left + minWidth, startRect.x + startRect.width + dx);
     if (fromCenter) {
       const actualDelta = right - (startRect.x + startRect.width);
@@ -303,13 +303,13 @@ export function computeResizedRect(params: {
     }
   }
 
-  if (hasN) {
+  if (hasNorth) {
     top = Math.min(bottom - minHeight, startRect.y + dy);
     if (fromCenter) {
       const actualDelta = startRect.y - top;
       bottom = Math.max(top + minHeight, startRect.y + startRect.height + actualDelta);
     }
-  } else if (hasS) {
+  } else if (hasSouth) {
     bottom = Math.max(top + minHeight, startRect.y + startRect.height + dy);
     if (fromCenter) {
       const actualDelta = bottom - (startRect.y + startRect.height);
@@ -321,8 +321,8 @@ export function computeResizedRect(params: {
   if (snapThresholdPx > 0 && (parentFrame || siblingFrames.length > 0 || customGuides.length > 0)) {
     const { vertical, horizontal } = buildSnapCandidates(parentFrame, siblingFrames, customGuides);
 
-    if (hasW || hasE) {
-      const movingX = hasW ? left : right;
+    if (hasWest || hasEast) {
+      const movingX = hasWest ? left : right;
       let bestCand: CandidateSnapLine | null = null;
       let bestDist = snapThresholdPx + 0.001;
       for (const cand of vertical) {
@@ -333,9 +333,9 @@ export function computeResizedRect(params: {
         }
       }
       if (bestCand) {
-        if (hasW && right - bestCand.position >= minWidth) {
+        if (hasWest && right - bestCand.position >= minWidth) {
           left = bestCand.position;
-        } else if (hasE && bestCand.position - left >= minWidth) {
+        } else if (hasEast && bestCand.position - left >= minWidth) {
           right = bestCand.position;
         }
         guides.push({
@@ -348,8 +348,8 @@ export function computeResizedRect(params: {
       }
     }
 
-    if (hasN || hasS) {
-      const movingY = hasN ? top : bottom;
+    if (hasNorth || hasSouth) {
+      const movingY = hasNorth ? top : bottom;
       let bestCand: CandidateSnapLine | null = null;
       let bestDist = snapThresholdPx + 0.001;
       for (const cand of horizontal) {
@@ -360,9 +360,9 @@ export function computeResizedRect(params: {
         }
       }
       if (bestCand) {
-        if (hasN && bottom - bestCand.position >= minHeight) {
+        if (hasNorth && bottom - bestCand.position >= minHeight) {
           top = bestCand.position;
-        } else if (hasS && bestCand.position - top >= minHeight) {
+        } else if (hasSouth && bestCand.position - top >= minHeight) {
           bottom = bestCand.position;
         }
         guides.push({
@@ -381,20 +381,20 @@ export function computeResizedRect(params: {
 
   if (lockAspectRatio && startRect.width > 0 && startRect.height > 0) {
     const ratio = startRect.width / startRect.height;
-    if ((hasW || hasE) && !(hasN || hasS)) {
+    if ((hasWest || hasEast) && !(hasNorth || hasSouth)) {
       height = Math.max(minHeight, Math.round(width / ratio));
       bottom = top + height;
-    } else if ((hasN || hasS) && !(hasW || hasE)) {
+    } else if ((hasNorth || hasSouth) && !(hasWest || hasEast)) {
       width = Math.max(minWidth, Math.round(height * ratio));
       right = left + width;
     } else {
       if (Math.abs(dx) >= Math.abs(dy)) {
         height = Math.max(minHeight, Math.round(width / ratio));
-        if (hasN) top = bottom - height;
+        if (hasNorth) top = bottom - height;
         else bottom = top + height;
       } else {
         width = Math.max(minWidth, Math.round(height * ratio));
-        if (hasW) left = right - width;
+        if (hasWest) left = right - width;
         else right = left + width;
       }
     }
@@ -408,10 +408,10 @@ export function computeResizedRect(params: {
       height: Math.round(bottom - top),
     },
     guides,
-    changeX: hasW || (fromCenter && hasE),
-    changeY: hasN || (fromCenter && hasS),
-    changeWidth: hasW || hasE || lockAspectRatio,
-    changeHeight: hasN || hasS || lockAspectRatio,
+    changeX: hasWest || (fromCenter && hasEast),
+    changeY: hasNorth || (fromCenter && hasSouth),
+    changeWidth: hasWest || hasEast || lockAspectRatio,
+    changeHeight: hasNorth || hasSouth || lockAspectRatio,
   };
 }
 
