@@ -6465,7 +6465,7 @@ describe('Studio Agent editing and delivery regressions', () => {
     expect(action()).toBe('nav_home_to_detail');
   });
 
-  it('preserves an explicit star route in the authored bundle when changing the widget destination', () => {
+  it('preserves an explicit star route in the authored bundle when overriding the widget destination for one screen', () => {
     const seed = seedHome([
       { op: 'upsert_screen', screenId: 'first', activate: false },
       { op: 'upsert_screen', screenId: 'second', activate: false },
@@ -6485,16 +6485,17 @@ describe('Studio Agent editing and delivery regressions', () => {
       sourcePath: '/home/open',
       targetScreenId: 'second',
     };
-    expect(() =>
-      applyStudioOpsBatch(seed, { ops: [{ ...wire, action: 'go', strictAction: true }] }),
-    ).toThrow(/retained route.*E060/);
-    const { bundle } = applyStudioOpsBatch(seed, { ops: [wire] });
-    expect(bundle.files['flows/main.json']).toMatchObject({
-      transitions: [original, { action: 'nav_home_to_second', from: ['home'], to: 'second' }],
+    // Explicit `from: ['home']` cleanly overrides wildcard `from: ['*']` in the same flow (no E060)
+    const { bundle } = applyStudioOpsBatch(seed, {
+      ops: [{ ...wire, action: 'go', strictAction: true }],
     });
-    expect(findNodeInBundle(bundle, '/home/open')?.events).toMatchObject([
-      { action: 'nav_home_to_second' },
-    ]);
+    expect(bundle.files['flows/main.json']).toMatchObject({
+      transitions: [original, { action: 'go', from: ['home'], to: 'second' }],
+    });
+    expect(findNodeInBundle(bundle, '/home/open')?.events).toMatchObject([{ action: 'go' }]);
+    expect(
+      diagnoseBundleCompatibility(bundle).filter(({ message }) => message.includes('E060')),
+    ).toEqual([]);
   });
 
   it('protects the base screen when coupled dp and density samples miss an uncovered canvas', () => {
@@ -9725,9 +9726,9 @@ describe('Studio Agent editing and delivery regressions', () => {
     const flow = (id: string): JsonUiScreenFlow => ({
       type: 'screenFlow',
       id,
-      initial: id,
-      screens: [id],
-      transitions: [{ from: [id], action: 'open', to: id }],
+      initial: 'home',
+      screens: id === 'home' ? ['home'] : ['home', id],
+      transitions: [{ from: ['home'], action: 'open', to: id }],
     });
     const variantOnly = [wide, compact, 'flows/main.json'];
     manifest.assets = manifest.assets.filter((entry) => !variantOnly.includes(String(entry)));
@@ -9918,8 +9919,12 @@ describe('Studio Agent editing and delivery regressions', () => {
         }).bundle;
       expect(rewire('detail').files['flows/main.json']).toMatchObject({ transitions: [original] });
       const updated = rewire('settings');
+      const expectedRemainingFrom = sourceFormat === 'list' ? ['${constant.other}'] : ['detail'];
       expect(updated.files['flows/main.json']).toMatchObject({
-        transitions: [original, { from: ['home'], action: 'nav_home_to_settings', to: 'settings' }],
+        transitions: [
+          { from: expectedRemainingFrom, action: '${constant.action}', to: '${constant.target}' },
+          { from: ['home'], action: 'go', to: 'settings' },
+        ],
       });
       expect(
         diagnoseBundleCompatibility(updated).filter(
@@ -10656,7 +10661,7 @@ describe('Studio Agent editing and delivery regressions', () => {
             id: 'tall_flow',
             screens: ['tall', 'tall_detail', '${constant.member}'],
             initial: 'tall',
-            transitions: [{ from: ['tall'], action: '${constant.action}', to: 'tall_detail' }],
+            transitions: [{ from: ['wide'], action: '${constant.action}', to: 'tall_detail' }],
           },
         ],
       },
@@ -12842,19 +12847,14 @@ describe('Studio Agent browser regressions', () => {
         sourcePath: '/home/open',
         targetScreenId: 'second',
       };
-      expect(await apply([{ ...wire, action: 'go' }])).toMatchObject({
-        ok: false,
-        error: expect.stringMatching(/retained route.*first.*second.*E060/),
-      });
-      expect((await rpc('get_context')).flows[0].transitions).toEqual([original]);
-      expect(await apply([wire])).toMatchObject({ ok: true });
-      const action = 'nav_home_to_second';
+      // Explicit `from: ['home']` overrides the wildcard route in the same flow without E060
+      expect(await apply([{ ...wire, action: 'go' }])).toMatchObject({ ok: true });
       expect((await rpc('get_context')).flows[0].transitions).toEqual([
         original,
-        { action, from: ['home'], to: 'second' },
+        { action: 'go', from: ['home'], to: 'second' },
       ]);
       expect((await rpc('inspect_screen', { targetPath: '/home/open' })).tree.events).toMatchObject(
-        [{ action }],
+        [{ action: 'go' }],
       );
       expect(
         await rpc('export_project', { includeZipBase64: false, includeScreenshots: false }),
@@ -13245,9 +13245,23 @@ describe('Studio Agent browser regressions', () => {
         includeZipBase64: false,
         includeScreenshots: false,
       });
+      // Runtime-only bindings (style.opacity, rangeProps.step) remain valid at runtime,
+      // but AOT preflight flags them as E030 blockers and sets readyForDelivery: false.
       expect(preflight).toMatchObject({
-        readyForDelivery: true,
-        deliveryCheck: { aotBlockerCount: 0, diagnostics: [] },
+        readyForDelivery: false,
+        deliveryCheck: {
+          aotBlockerCount: 2,
+          aotBlockers: expect.arrayContaining([
+            expect.objectContaining({
+              path: '/home/input.bindings.style.opacity',
+              message: expect.stringContaining('E030'),
+            }),
+            expect.objectContaining({
+              path: '/home/slider.bindings.rangeProps.step',
+              message: expect.stringContaining('E030'),
+            }),
+          ]),
+        },
       });
       expect(await apply([{ op: 'auto_repair', fixes: ['incompatible_bindings'] }])).toMatchObject({
         ok: true,
@@ -16765,11 +16779,11 @@ describe('Studio Agent browser regressions', () => {
   );
 
   browserTest.for(['inline', 'constant'])(
-    'blocks export for E060 %s routes in distinct variants that match the same canvas',
+    'allows cross-source same-action routes in distinct variants and blocks same-source E060 %s routes',
     async (routeFormat, ctx) => {
       const studio = await openStudio();
       if (!studio) return ctx.skip();
-      const { page, rpc, apply } = studio;
+      const { page, rpc } = studio;
       const { bundle, meta } = createFixture([
         blankHome,
         ...['wide_detail', 'tall_home', 'tall_detail'].map(
@@ -16802,6 +16816,11 @@ describe('Studio Agent browser regressions', () => {
                 from: ['tall_home'],
                 to: '${constant.destinations.tall}',
               },
+              conflictRoute: {
+                action: '${constant.action}',
+                from: ['home'],
+                to: '${constant.destinations.tall}',
+              },
             },
           },
         );
@@ -16829,6 +16848,36 @@ describe('Studio Agent browser regressions', () => {
         'wide',
         'tall',
       ]);
+      // Cross-source same-action routes (`home` vs `tall_home`) are valid in emit_flow.py (no E060)
+      expect(await exportProject()).toMatchObject({
+        readyForDelivery: true,
+        deliveryCheck: { aotBlockerCount: 0, aotBlockers: [] },
+      });
+
+      // Same-source (`home`) same-action (`open`) across two co-loadable variants (at widthPx >= 600)
+      // imports cleanly at 480x480 and blocks export with E060
+      manifest.variants = [
+        {
+          when: '${expr(${env.widthPx} >= 400)}',
+          assets: [flow('wide', 'home', 'wide_detail')],
+        },
+        {
+          when: '${expr(${env.widthPx} >= 600)}',
+          assets: [
+            {
+              type: 'screenFlow',
+              id: 'tall',
+              initial: 'home',
+              screens: ['home', 'tall_detail'],
+              transitions:
+                routeFormat === 'constant'
+                  ? ['${constant.conflictRoute}']
+                  : [{ action: 'open', from: ['home'], to: 'tall_detail' }],
+            },
+          ],
+        },
+      ];
+      await importFixture(page, bundle, meta);
       expect(await exportProject()).toMatchObject({
         readyForDelivery: false,
         deliveryCheck: {
@@ -16837,11 +16886,6 @@ describe('Studio Agent browser regressions', () => {
             { message: expect.stringMatching(/E060.*"open".*\/wide_detail.*\/tall_detail/) },
           ],
         },
-      });
-      expect(await apply([{ op: 'set_canvas_spec', height: 320 }])).toMatchObject({ ok: true });
-      expect(await exportProject()).toMatchObject({
-        readyForDelivery: false,
-        deliveryCheck: { aotBlockerCount: 1 },
       });
     },
   );

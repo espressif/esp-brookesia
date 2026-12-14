@@ -1650,14 +1650,52 @@ function saveToProjectRoot({
 
     const relativeToRoot = (file) => path.relative(realRoot, file).split(path.sep).join('/');
 
+    if (!baselineDigests) {
+      // Creating a project into a directory without an existing project baseline must never
+      // silently overwrite pre-existing user files at any target path (e.g. runtime/screens/*.json).
+      const checkNewTargetCollision = (relative) => {
+        let cursor = realRoot;
+        const segments = relative.split('/');
+        for (let i = 0; i < segments.length; i++) {
+          const segment = segments[i];
+          const isLeaf = i === segments.length - 1;
+          const siblings = fs.readdirSync(cursor);
+          const match =
+            siblings.find((name) => name === segment) ??
+            siblings.find((name) => name.toLowerCase() === segment.toLowerCase());
+          if (!match) return;
+          const existingPath = path.join(cursor, match);
+          const st = lstat(existingPath);
+          if (!st) return;
+          if (isLeaf || !st.isDirectory()) {
+            throw Object.assign(
+              new Error(
+                `Target directory already contains conflicting file or entry: ${relative}`,
+              ),
+              { statusCode: 409, code: 'DISK_CONFLICT' },
+            );
+          }
+          cursor = existingPath;
+        }
+      };
+      for (const { relPath } of normalizedEntries) {
+        checkNewTargetCollision(relPath);
+      }
+      if (!managed.digest) {
+        checkNewTargetCollision(MANAGED_OUTPUTS_FILE);
+      }
+    }
+
     function expectedDigest(file, stat, siblings) {
       const relative = relativeToRoot(file);
       if (relative === MANAGED_OUTPUTS_FILE) {
         if (Boolean(stat) !== Boolean(managed.digest)) throw diskFileChanged(relative);
         return managed.digest;
       }
-      if (!baselineDigests)
-        return stat ? digestRegularFile(file, fileIdentity(stat), relative) : '';
+      if (!baselineDigests) {
+        if (stat) throw diskFileChanged(relative);
+        return '';
+      }
       const basename = path.basename(file);
       const actualName =
         stat && !siblings.includes(basename)

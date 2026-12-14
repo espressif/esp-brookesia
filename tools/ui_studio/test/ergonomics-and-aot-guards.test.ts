@@ -1474,8 +1474,9 @@ describe('Review Remediation Guards: 2D Grid Align, Screen/Asset Lifecycle, Them
       diagnoseBundleCompatibility(tplFixed).some((d) => d.fixKind === 'split-aot-binding-key'),
     ).toBe(false);
 
-    // Cross-flow E060 detection flags same action mapping to different targets across 2 flows
-    const crossFlowBundle = {
+    // E060 matches emit_flow.py::action_bindings: scoped by (sourceScreen, action)
+    // 1. Different source screens sharing the same action name are valid (no E060)
+    const crossSourceBundle = {
       files: {
         'root.json': {
           version: '0.1.1',
@@ -1509,7 +1510,78 @@ describe('Review Remediation Guards: 2D Grid Align, Screen/Asset Lifecycle, Them
       },
     };
     expect(
-      diagnoseBundleCompatibility(crossFlowBundle).some((d) => d.message.includes('E060')),
+      diagnoseBundleCompatibility(crossSourceBundle).some((d) => d.message.includes('E060')),
+    ).toBe(false);
+
+    // 2. Explicit `from` overriding a wildcard transition in the same flow is valid (no E060)
+    const wildcardOverrideBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['screens/a.json', 'screens/b.json', 'screens/c.json', 'flows/main.json'],
+        },
+        'screens/a.json': { type: 'viewScreen', id: 'a', children: [] },
+        'screens/b.json': { type: 'viewScreen', id: 'b', children: [] },
+        'screens/c.json': { type: 'viewScreen', id: 'c', children: [] },
+        'flows/main.json': {
+          type: 'screenFlow',
+          id: 'main',
+          initial: 'a',
+          screens: ['a', 'b', 'c'],
+          transitions: [
+            { from: [], action: 'go', to: 'b' },
+            { from: ['a'], action: 'go', to: 'c' },
+          ],
+        },
+      },
+    };
+    expect(
+      diagnoseBundleCompatibility(wildcardOverrideBundle).some((d) => d.message.includes('E060')),
+    ).toBe(false);
+
+    // 3. Same source screen + same action mapping to two different targets triggers E060
+    const sameSourceConflictBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['screens/a.json', 'screens/b.json', 'screens/c.json', 'flows/main.json'],
+        },
+        'screens/a.json': { type: 'viewScreen', id: 'a', children: [] },
+        'screens/b.json': { type: 'viewScreen', id: 'b', children: [] },
+        'screens/c.json': { type: 'viewScreen', id: 'c', children: [] },
+        'flows/main.json': {
+          type: 'screenFlow',
+          id: 'main',
+          initial: 'a',
+          screens: ['a', 'b', 'c'],
+          transitions: [
+            { from: ['a'], action: 'go', to: 'b' },
+            { from: ['a'], action: 'go', to: 'c' },
+          ],
+        },
+      },
+    };
+    expect(
+      diagnoseBundleCompatibility(sameSourceConflictBundle).some((d) =>
+        d.message.includes('E060'),
+      ),
+    ).toBe(true);
+
+    // 4. E030 flags runtime-only binding fields unsupported by jsonui_codegen (e.g. style.textColor)
+    const withUnsupportedAotBinding = updateNodeInBundle(
+      bundle,
+      '/climate_hub/top_bar/room_title_group/room_name',
+      (n) => ({
+        ...n,
+        bindings: { ...n.bindings, 'style.textColor': 'roomColor' },
+      }),
+    );
+    expect(
+      diagnoseBundleCompatibility(withUnsupportedAotBinding).some(
+        (d) =>
+          d.message.includes('E030') &&
+          d.path === '/climate_hub/top_bar/room_title_group/room_name.bindings.style.textColor',
+      ),
     ).toBe(true);
 
     // Auto fontSet recomputes referenced fonts even when an unreferenced sibling fontSet.json was re-imported

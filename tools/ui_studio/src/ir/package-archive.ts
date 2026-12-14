@@ -225,7 +225,9 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
       );
     }
     const method = view.getUint16(cursor + 10, true);
+    const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
     const nameLen = view.getUint16(cursor + 28, true);
     const extraLen = view.getUint16(cursor + 30, true);
     const commentLen = view.getUint16(cursor + 32, true);
@@ -249,6 +251,22 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     const lNameLen = view.getUint16(localHeaderOffset + 26, true);
     const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
     const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart > zipBytes.length || dataStart + compressedSize > zipBytes.length) {
+      throw new Error(
+        tr(
+          `ZIP 条目数据超出文件边界（可能已截断）: ${fileName}`,
+          `ZIP entry data exceeds archive bounds (archive may be truncated): ${fileName}`,
+        ),
+      );
+    }
+    if (method === 0 && compressedSize !== uncompressedSize) {
+      throw new Error(
+        tr(
+          `ZIP 条目长度不一致（文件可能已损坏）: ${fileName}`,
+          `ZIP entry size mismatch (archive may be corrupted): ${fileName}`,
+        ),
+      );
+    }
     const rawSlice = zipBytes.subarray(dataStart, dataStart + compressedSize);
 
     let data: Uint8Array;
@@ -261,6 +279,24 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
         tr(
           `不支持的 ZIP 压缩算法 (${method}): ${fileName}`,
           `Unsupported ZIP compression method (${method}): ${fileName}`,
+        ),
+      );
+    }
+
+    if (data.length !== uncompressedSize) {
+      throw new Error(
+        tr(
+          `ZIP 条目解压长度不匹配（预期 ${uncompressedSize} 字节，实际 ${data.length} 字节）: ${fileName}`,
+          `ZIP entry uncompressed size mismatch (expected ${uncompressedSize} bytes, got ${data.length} bytes): ${fileName}`,
+        ),
+      );
+    }
+    const actualCrc = computeCrc32(data);
+    if (actualCrc !== expectedCrc) {
+      throw new Error(
+        tr(
+          `ZIP 条目 CRC32 校验失败（文件可能已损坏）: ${fileName}`,
+          `ZIP entry CRC32 mismatch (archive may be corrupted): ${fileName}`,
         ),
       );
     }

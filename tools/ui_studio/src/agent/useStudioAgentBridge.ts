@@ -1580,7 +1580,7 @@ export function useStudioAgentBridge(
             d.severity === 'warning' &&
             (d.fixKind === 'split-aot-binding-key' ||
               d.fixKind === 'fix-binding-field' ||
-              /\bE031\b|\bE060\b/.test(d.message)),
+              /\bE030\b|\bE031\b|\bE060\b/.test(d.message)),
         );
         const diagnosticWarningCount = diagnostics.filter((d) => d.severity === 'warning').length;
         const {

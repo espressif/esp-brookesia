@@ -6563,6 +6563,7 @@ export function wireWidgetNavigateToScreen(
   const registeredRoutes = routeScopes.flatMap(({ entries, constants }) =>
     entries.flatMap(({ asset, location }) => {
       if (!isPropertyMap(asset) || asset.type !== 'screenFlow') return [];
+      const flowScreens = resolveFlowScreenIds(asset.screens, constants);
       return (resolveFlowTransitions(asset.transitions, constants) ?? []).flatMap(
         (route, index) => {
           if (!isFlowTransition(route)) return [];
@@ -6573,6 +6574,7 @@ export function wireWidgetNavigateToScreen(
                   action,
                   to: resolveStudioString(route.to, constants),
                   from: resolveFlowTransitionSources(route.from, constants),
+                  flowScreens,
                   selected: !!resolvedFlow && sameAssetDefinition(location, resolvedFlow.location),
                   index,
                 },
@@ -6582,18 +6584,27 @@ export function wireWidgetNavigateToScreen(
       );
     }),
   );
+  const routeAppliesToSource = (route: {
+    from?: string[];
+    flowScreens: string[];
+    selected: boolean;
+  }) => {
+    const from = route.from;
+    if (!from || from.length === 0 || from.includes('*')) {
+      // Within one flow, an explicit `from: [sourceScreenId]` overrides a wildcard route (emit_flow.py).
+      if (route.selected) return false;
+      return route.flowScreens.length === 0 || route.flowScreens.includes(sourceScreenId);
+    }
+    return from.includes(sourceScreenId);
+  };
   const retainedDestinationConflict = (action: string) => {
     const editableIndex = findSourceTransition(action);
     return registeredRoutes.find(
       (route) =>
         route.action === action &&
         route.to !== targetScreenId &&
-        !(
-          route.selected &&
-          route.index === editableIndex &&
-          route.from?.length === 1 &&
-          route.from[0] === sourceScreenId
-        ),
+        routeAppliesToSource(route) &&
+        !(route.selected && route.index === editableIndex),
     );
   };
   const usedActions = new Set([
@@ -6681,15 +6692,19 @@ export function wireWidgetNavigateToScreen(
           )
             return false;
           const updated = getStudioAssetAtLocation(next, location);
-          return (
-            isPropertyMap(updated) &&
-            (resolveFlowTransitions(updated.transitions, constants) ?? []).some(
-              (tr) =>
-                isFlowTransition(tr) &&
-                resolveStudioString(tr.action, constants) === actionName &&
-                resolveStudioString(tr.to, constants) !== targetScreenId,
-            )
-          );
+          if (!isPropertyMap(updated)) return false;
+          const updatedScreens = resolveFlowScreenIds(updated.screens, constants);
+          return (resolveFlowTransitions(updated.transitions, constants) ?? []).some((tr) => {
+            if (
+              !isFlowTransition(tr) ||
+              resolveStudioString(tr.action, constants) !== actionName ||
+              resolveStudioString(tr.to, constants) === targetScreenId
+            ) {
+              return false;
+            }
+            const from = resolveFlowTransitionSources(tr.from, constants);
+            return routeAppliesToSource({ from, flowScreens: updatedScreens, selected: false });
+          });
         }),
       )
     ) {
@@ -8820,20 +8835,60 @@ export function diagnoseBundleCompatibility(
           );
         }
       }
-      for (const tr of resolveFlowTransitions(authoredFlow.transitions, scope.constants) ?? []) {
+      // Mirror tools/jsonui_codegen/jsonui_codegen/emit_flow.py::action_bindings:
+      // expand wildcard `from` across the flow's screens, let explicit `from` win within the same flow,
+      // and check E060 conflicts per (sourceScreen, action).
+      const resolvedTransitions =
+        resolveFlowTransitions(authoredFlow.transitions, scope.constants) ?? [];
+      const effectiveFlowScreens: string[] = [];
+      if (screenIds.length > 0) {
+        for (const sid of screenIds) {
+          if (sid && !effectiveFlowScreens.includes(sid)) effectiveFlowScreens.push(sid);
+        }
+      } else {
+        const addFlowScreen = (sid: string | undefined) => {
+          if (sid && sid !== '*' && !effectiveFlowScreens.includes(sid)) {
+            effectiveFlowScreens.push(sid);
+          }
+        };
+        addFlowScreen(resolveStudioString(authoredFlow.initial, scope.constants, scopeResolution));
+        for (const tr of resolvedTransitions) {
+          if (!isFlowTransition(tr)) continue;
+          const sources = resolveFlowTransitionSources(tr.from, scope.constants);
+          if (sources) {
+            for (const s of sources) addFlowScreen(s);
+          }
+          addFlowScreen(resolveStudioString(tr.to, scope.constants, scopeResolution));
+        }
+      }
+      const explicitRoutes: Array<{ source: string; action: string; target: string }> = [];
+      const wildcardRoutes: Array<{ action: string; target: string }> = [];
+      for (const tr of resolvedTransitions) {
         if (!isFlowTransition(tr)) continue;
         const action = resolveStudioString(tr.action, scope.constants, scopeResolution);
         const target = resolveStudioString(tr.to, scope.constants, scopeResolution);
         if (!action || !target) continue;
-        const previous = actionTargets.get(action);
+        const sources = resolveFlowTransitionSources(tr.from, scope.constants);
+        if (!sources || sources.length === 0 || sources.includes('*')) {
+          wildcardRoutes.push({ action, target });
+        } else {
+          for (const source of sources) {
+            explicitRoutes.push({ source, action, target });
+          }
+        }
+      }
+      const recordFlowActionBinding = (source: string, action: string, target: string) => {
+        const key = JSON.stringify([source, action]);
+        const previous = actionTargets.get(key);
         if (!previous) {
-          actionTargets.set(action, target);
+          actionTargets.set(key, target);
         } else if (previous !== target) {
+          const sourceLabel = source ? `/${source}` : '*';
           const message = localize(
-            `AOT 转 C 约束 (E060)：动作 "${action}" 同时指向 /${previous} 与 /${target}，建议拆分为不同动作名`,
-            `AOT C-codegen constraint (E060): action "${action}" targets both /${previous} and /${target}; split into distinct action names`,
+            `AOT 转 C 约束 (E060)：来源屏 ${sourceLabel} 的动作 "${action}" 同时指向 /${previous} 与 /${target}，建议拆分为不同动作名`,
+            `AOT C-codegen constraint (E060): action "${action}" from ${sourceLabel} targets both /${previous} and /${target}; split into distinct action names`,
           );
-          if (reportedActionConflicts.has(message)) continue;
+          if (reportedActionConflicts.has(message)) return;
           reportedActionConflicts.add(message);
           diagnostics.push({
             severity: 'warning',
@@ -8842,6 +8897,20 @@ export function diagnoseBundleCompatibility(
             path: `screenFlow.${flowId}.transitions`,
             message,
           });
+        }
+      };
+      const claimedInFlow = new Set<string>();
+      for (const { source, action, target } of explicitRoutes) {
+        recordFlowActionBinding(source, action, target);
+        claimedInFlow.add(JSON.stringify([source, action]));
+      }
+      const wildcardSources = effectiveFlowScreens.length > 0 ? effectiveFlowScreens : [''];
+      for (const { action, target } of wildcardRoutes) {
+        for (const source of wildcardSources) {
+          const key = JSON.stringify([source, action]);
+          if (claimedInFlow.has(key)) continue;
+          recordFlowActionBinding(source, action, target);
+          claimedInFlow.add(key);
         }
       }
     }
@@ -8871,6 +8940,10 @@ export function diagnoseBundleCompatibility(
           ),
     });
   }
+  const incompatibleBindingPaths = new Set(
+    diagnostics.filter((d) => d.fixKind === 'fix-binding-field').map((d) => d.path),
+  );
+  const reportedUnsupportedAotBindings = new Set<string>();
   const reportedBindings = new Set<string>();
   for (const { bindings, scope } of bindingGroups) {
     const integerKeys = new Set(
@@ -8879,6 +8952,29 @@ export function diagnoseBundleCompatibility(
         .map((b) => b.storeKey),
     );
     for (const b of bindings) {
+      if (getAotBindingSubjectType(b.fieldPath) === null) {
+        const diagPath = `${b.nodePath}.bindings.${b.fieldPath}`;
+        const unsupportedId = JSON.stringify([b.nodePath, b.fieldPath]);
+        if (
+          !incompatibleBindingPaths.has(diagPath) &&
+          !reportedUnsupportedAotBindings.has(unsupportedId)
+        ) {
+          reportedUnsupportedAotBindings.add(unsupportedId);
+          diagnostics.push({
+            severity: 'warning',
+            category: 'compatibility',
+            file: `screens/${b.screenId}.json`,
+            path: diagPath,
+            screenId: b.screenId,
+            nodePath: b.nodePath,
+            message: localize(
+              `AOT 转 C 约束 (E030)${scope ? ` [${scope}]` : ''}：节点 "${b.nodeId}" 的绑定字段 "${b.fieldPath}" 仅在运行时可用，原生代码生成器 (jsonui_codegen) 暂不支持该字段`,
+              `AOT C-codegen constraint (E030)${scope ? ` [${scope}]` : ''}: binding field "${b.fieldPath}" on node "${b.nodeId}" works at runtime, but native codegen (jsonui_codegen) does not support it`,
+            ),
+          });
+        }
+        continue;
+      }
       if (!integerKeys.has(b.storeKey) || getAotBindingSubjectType(b.fieldPath) !== 'string')
         continue;
       const identity = JSON.stringify([b.nodePath, b.fieldPath, b.storeKey]);

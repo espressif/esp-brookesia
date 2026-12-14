@@ -3960,4 +3960,68 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       }
     }
   });
+
+  it('refuses Full Studio save without baseline when target directory already contains a colliding file', () => {
+    const dirWithUserFile = makeTempDir('brookesia-full-save-collision-');
+    const existingScreenPath = path.join(dirWithUserFile, 'runtime', 'screens', 'climate_hub.json');
+    fs.mkdirSync(path.dirname(existingScreenPath), { recursive: true });
+    const originalContent = JSON.stringify({ type: 'viewScreen', id: 'user_copy', children: [] });
+    fs.writeFileSync(existingScreenPath, originalContent, 'utf8');
+
+    const entries = [
+      {
+        path: 'studio.meta.json',
+        base64: Buffer.from(
+          JSON.stringify({
+            schemaVersion: '0.1.0',
+            projectName: 'Climate Hub',
+            canvasResolution: { width: 480, height: 480, density: 1 },
+          }),
+        ).toString('base64'),
+      },
+      {
+        path: 'runtime/root.json',
+        base64: Buffer.from(
+          JSON.stringify({ version: '0.1.1', assets: ['screens/climate_hub.json'] }),
+        ).toString('base64'),
+      },
+      {
+        path: 'runtime/screens/climate_hub.json',
+        base64: Buffer.from(
+          JSON.stringify({ type: 'viewScreen', id: 'climate_hub', children: [] }),
+        ).toString('base64'),
+      },
+    ];
+
+    expect(() =>
+      saveLocalProjectDirectory({
+        dirPath: dirWithUserFile,
+        layout: 'full-studio',
+        entries,
+        createIfMissing: true,
+      }),
+    ).toThrow(expect.objectContaining({ statusCode: 409, code: 'DISK_CONFLICT' }));
+    expect(fs.readFileSync(existingScreenPath, 'utf8')).toBe(originalContent);
+    expect(fs.existsSync(path.join(dirWithUserFile, 'studio.meta.json'))).toBe(false);
+
+    // Empty directory creation succeeds, and updating with matching revision also succeeds
+    const emptyDir = makeTempDir('brookesia-full-save-empty-');
+    const created = saveLocalProjectDirectory({
+      dirPath: emptyDir,
+      layout: 'full-studio',
+      entries,
+      createIfMissing: true,
+    });
+    expect(created.ok).toBe(true);
+    expect(created.revision).toBeTruthy();
+
+    const updated = saveLocalProjectDirectory({
+      dirPath: emptyDir,
+      layout: 'full-studio',
+      entries,
+      createIfMissing: false,
+      expectedRevision: created.revision,
+    });
+    expect(updated.ok).toBe(true);
+  });
 });
