@@ -2075,20 +2075,16 @@ export function duplicateNodeInBundle(
 
   const skippedFlowRoutes: SkippedCopiedFlowRoute[] = [];
   if (actionRemap.size > 0) {
-    for (const { flow } of listScreenFlowsInBundle(bundle)) {
-      if (!Array.isArray(flow.transitions)) continue;
-      for (const tr of flow.transitions) {
-        const fromMatches = !tr.from || tr.from.length === 0 || tr.from.includes(sourceScreenId);
-        if (!fromMatches) continue;
-        const mappedNew = actionRemap.get(tr.action);
-        if (mappedNew) {
-          skippedFlowRoutes.push({
-            sourceScreenId,
-            oldAction: tr.action,
-            newAction: mappedNew,
-            targetScreenId: tr.to,
-          });
-        }
+    const flows = listScreenFlowsInBundle(bundle);
+    for (const [oldAction, mappedNew] of actionRemap.entries()) {
+      const effective = resolveScreenFlowTransitionForSource(flows, sourceScreenId, oldAction);
+      if (effective) {
+        skippedFlowRoutes.push({
+          sourceScreenId,
+          oldAction,
+          newAction: mappedNew,
+          targetScreenId: effective.to,
+        });
       }
     }
   }
@@ -3648,20 +3644,14 @@ export function duplicateScreenInBundle(
     }
     const extraTransitions: JsonUiScreenFlowTransition[] = [];
     const transitions = Array.isArray(flowCopy.transitions) ? flowCopy.transitions : [];
-    for (const tr of transitions) {
-      if (!isFlowTransition(tr)) continue;
-      const fromMatches =
-        tr.from === undefined ||
-        (Array.isArray(tr.from) && (!tr.from.length || tr.from.includes(sourceScreenId)));
-      if (!fromMatches) continue;
-      const mappedAction = actionRemap.get(tr.action);
-      if (mappedAction) {
-        extraTransitions.push({
-          from: [newScreenId],
-          action: mappedAction,
-          to: tr.to,
-        });
-      }
+    for (const [oldAction, mappedAction] of actionRemap.entries()) {
+      const effective = resolveScreenFlowTransitionForSource([flowCopy], sourceScreenId, oldAction);
+      if (!effective) continue;
+      extraTransitions.push({
+        from: [newScreenId],
+        action: mappedAction,
+        to: effective.to,
+      });
     }
     if (extraTransitions.length > 0) {
       flowCopy.transitions = [...transitions, ...extraTransitions];
@@ -5834,6 +5824,41 @@ function listAuthoredScreenFlowsInBundle(
     for (const [filePath, raw] of Object.entries(bundle.files)) add(raw, { filePath });
   }
   return entries;
+}
+
+export function resolveScreenFlowTransitionForSource(
+  flows: readonly { flow: JsonUiScreenFlow }[] | readonly JsonUiScreenFlow[],
+  sourceScreenId: string,
+  action: string,
+): JsonUiScreenFlowTransition | undefined {
+  const cleanAction = action.trim();
+  if (!cleanAction || !sourceScreenId) return undefined;
+  const flowList = flows.map((item) => ('flow' in item ? item.flow : item));
+  const owningFlows = flowList.filter(
+    (flow) => Array.isArray(flow.screens) && flow.screens.includes(sourceScreenId),
+  );
+  const candidates = owningFlows.length > 0 ? owningFlows : flowList;
+  for (const flow of candidates) {
+    const transitions = Array.isArray(flow.transitions) ? flow.transitions : [];
+    const explicitMatch = transitions.find(
+      (tr) =>
+        isFlowTransition(tr) &&
+        tr.action === cleanAction &&
+        Array.isArray(tr.from) &&
+        tr.from.length > 0 &&
+        !tr.from.includes('*') &&
+        tr.from.includes(sourceScreenId),
+    );
+    if (explicitMatch) return explicitMatch;
+    const wildcardMatch = transitions.find(
+      (tr) =>
+        isFlowTransition(tr) &&
+        tr.action === cleanAction &&
+        (!Array.isArray(tr.from) || tr.from.length === 0 || tr.from.includes('*')),
+    );
+    if (wildcardMatch) return wildcardMatch;
+  }
+  return undefined;
 }
 
 export function listScreenFlowsInBundle(

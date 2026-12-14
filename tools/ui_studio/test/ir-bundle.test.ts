@@ -7,6 +7,7 @@ import {
   countImageUsagesInBundle,
   deleteImageAssetFromBundle,
   diagnoseBundleCompatibility,
+  duplicateNodeInBundle,
   duplicateScreenInBundle,
   groupNodesIntoContainer,
   importJsonUiPayload,
@@ -15,10 +16,11 @@ import {
   registerImageAssetInBundle,
   renameScreenInBundle,
   replaceImageAssetInBundle,
+  resolveScreenFlowTransitionForSource,
   ungroupContainerNode,
   updateNodeInBundle,
 } from '../src/ir/bundle-ops.ts';
-import type { JsonUiScreenAsset, WasmResolvedFrame } from '../src/ir/types.ts';
+import type { JsonUiScreenAsset, JsonUiScreenFlow, WasmResolvedFrame } from '../src/ir/types.ts';
 
 describe('Brookesia UI Studio IR operations', () => {
   it('validates the Climate Hub complex benchmark with 0 compatibility issues', () => {
@@ -529,4 +531,76 @@ describe('Brookesia UI Studio IR operations', () => {
     expect(nextRoot.assets).not.toContain('images/index.json');
     expect(listImageAssetsInBundle(deleted.bundle).map((img) => img.id)).toEqual(['root_logo']);
   });
+
+  it.each(['missing from', 'empty from'] as const)(
+    'prefers explicit screenFlow route over wildcard (%s) in resolution and screen/node duplication',
+    (wildcardKind) => {
+      const wildcardTr =
+        wildcardKind === 'empty from'
+          ? { from: [] as string[], action: 'go', to: 'first' }
+          : { action: 'go', to: 'first' };
+      const flow: JsonUiScreenFlow = {
+        type: 'screenFlow',
+        id: 'main',
+        initial: 'home',
+        screens: ['home', 'first', 'second'],
+        transitions: [wildcardTr, { from: ['home'], action: 'go', to: 'second' }],
+      };
+      const bundle = {
+        files: {
+          'root.json': {
+            version: '0.1.1',
+            assets: [
+              'screens/home.json',
+              'screens/first.json',
+              'screens/second.json',
+              'flows/main.json',
+            ],
+          },
+          'screens/home.json': {
+            type: 'viewScreen',
+            id: 'home',
+            children: [
+              {
+                type: 'button',
+                id: 'open',
+                events: [{ type: 'clicked', action: 'go' }],
+              },
+            ],
+          },
+          'screens/first.json': { type: 'viewScreen', id: 'first', children: [] },
+          'screens/second.json': { type: 'viewScreen', id: 'second', children: [] },
+          'flows/main.json': flow,
+        },
+      };
+
+      // Explicit `home -> second` wins for `home`; other screens still resolve wildcard `-> first`
+      expect(resolveScreenFlowTransitionForSource([flow], 'home', 'go')?.to).toBe('second');
+      expect(resolveScreenFlowTransitionForSource([flow], 'first', 'go')?.to).toBe('first');
+      expect(resolveScreenFlowTransitionForSource([flow], 'second', 'go')?.to).toBe('first');
+
+      // Duplicating `home` must emit ONLY ONE transition for the remapped action pointing to `second`
+      const dupScreen = duplicateScreenInBundle(bundle, 'home');
+      expect(dupScreen.newScreenId).toBe('home_2');
+      const dupFlow = dupScreen.bundle.files['flows/main.json'] as JsonUiScreenFlow;
+      const home2Routes = (dupFlow.transitions ?? []).filter(
+        (tr) => Array.isArray(tr.from) && tr.from.includes('home_2'),
+      );
+      expect(home2Routes).toEqual([{ from: ['home_2'], action: 'go_2', to: 'second' }]);
+      // Wildcard route remains intact for other screens
+      expect(resolveScreenFlowTransitionForSource([dupFlow], 'first', 'go')?.to).toBe('first');
+      expect(diagnoseBundleCompatibility(dupScreen.bundle)).toEqual([]);
+
+      // Duplicating `/home/open` reports only the effective target `second`
+      const dupNode = duplicateNodeInBundle(bundle, '/home/open');
+      expect(dupNode.skippedFlowRoutes).toEqual([
+        {
+          sourceScreenId: 'home',
+          oldAction: 'go',
+          newAction: 'go_2',
+          targetScreenId: 'second',
+        },
+      ]);
+    },
+  );
 });

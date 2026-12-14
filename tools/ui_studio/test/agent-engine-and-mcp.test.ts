@@ -12860,6 +12860,35 @@ describe('Studio Agent browser regressions', () => {
         await rpc('export_project', { includeZipBase64: false, includeScreenshots: false }),
       ).toMatchObject({ readyForDelivery: true, deliveryCheck: { aotBlockerCount: 0 } });
 
+      // Interaction inspector must display the overriding explicit destination `/second` and jump to it
+      await page.getByTestId('layer-row-/home/open').click();
+      await page.getByTestId('right-tab-interaction').click();
+      const inspector = page.getByTestId('interaction-inspector');
+      const hintBox = inspector.locator('.inspector-hint-box', { hasText: '点击 open' });
+      await hintBox.waitFor();
+      expect(await hintBox.innerText()).toContain('/second');
+      expect(await hintBox.innerText()).not.toContain('/first');
+      await inspector.getByText('已关联页面跳转 → /second').waitFor();
+      await hintBox.getByRole('button', { name: '去目标页' }).click();
+      await page.getByTestId('layer-row-/second').waitFor();
+
+      // Duplicating `home` must produce a single non-conflicting transition `home_2/go_2 -> second` that loads cleanly in WASM
+      await page.getByTestId('screen-tab-home').click();
+      await page.getByTestId('btn-duplicate-screen-home').click();
+      await page.getByTestId('layer-row-/home_2').waitFor();
+      await page
+        .getByTestId('studio-statusbar')
+        .filter({ hasText: /Kernel Ready|内核就绪/ })
+        .waitFor();
+      const afterDup = await rpc('get_context');
+      expect(afterDup.project.kernelStatus).toBe('ready');
+      expect(
+        afterDup.flows[0].transitions.filter(
+          (tr: { from?: string[] }) => Array.isArray(tr.from) && tr.from.includes('home_2'),
+        ),
+      ).toEqual([{ action: 'go_2', from: ['home_2'], to: 'second' }]);
+
+      await page.getByTestId('screen-tab-home').click();
       await page.getByTestId('btn-mode-interactive').click();
       await waitForLiveScreen('home');
       await clickWidget('/home/open');

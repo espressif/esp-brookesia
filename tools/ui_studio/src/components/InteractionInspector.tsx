@@ -18,6 +18,7 @@ import {
   getRecommendedBindingField,
   isBindingFieldCompatible,
   isCompanionTextBindingKey,
+  resolveScreenFlowTransitionForSource,
   type ProjectBindingEntry,
   type ScreenAnimationEntry,
   type ScreenStaggerPresetStyle,
@@ -843,15 +844,11 @@ export function InteractionInspector({
   };
 
   const currentScreenId = screenRootPath.replace(/^\//, '');
-  const mainTransitions = flows[0]?.flow?.transitions ?? [];
   const wiredNavigations = events
     .map((ev) => {
       const act = typeof ev.action === 'string' ? ev.action.trim() : '';
       if (!act) return null;
-      const matchedTransition = mainTransitions.find(
-        (t) =>
-          t.action === act && (!t.from || t.from.length === 0 || t.from.includes(currentScreenId)),
-      );
+      const matchedTransition = resolveScreenFlowTransitionForSource(flows, currentScreenId, act);
       return matchedTransition
         ? { action: act, toScreen: matchedTransition.to, eventType: ev.type }
         : null;
@@ -1104,7 +1101,8 @@ export function InteractionInspector({
                     type='button'
                     className='layer-icon-btn'
                     title={
-                      ev.action && mainTransitions.some((t) => t.action === ev.action)
+                      ev.action &&
+                      resolveScreenFlowTransitionForSource(flows, currentScreenId, ev.action)
                         ? tr(
                             '删除事件（将同步清理关联的页面流转规则）',
                             'Delete event (also cleans up linked flow transitions)',
@@ -1128,9 +1126,13 @@ export function InteractionInspector({
 
                 {ev.action &&
                   (() => {
-                    const linked = mainTransitions.filter((t) => t.action === ev.action);
-                    if (linked.length === 0) return null;
-                    const targets = linked.map((l) => `/${l.to}`).join(', ');
+                    const effective = resolveScreenFlowTransitionForSource(
+                      flows,
+                      currentScreenId,
+                      ev.action,
+                    );
+                    if (!effective) return null;
+                    const targets = `/${effective.to}`;
                     return (
                       <div
                         style={{
