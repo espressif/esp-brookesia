@@ -1,15 +1,15 @@
 import { Check, Compass, Download, MousePointerClick, Play, Sparkles, X, Zap } from 'lucide-react';
-import { useI18n } from '../i18n/index.ts';
+import { type LocalizedText, useI18n } from '../i18n/index.ts';
 
 export interface QuickstartProgress {
   placedWidget: boolean;
-  placedWidgetReason?: string;
+  placedWidgetReason?: LocalizedText | string;
   styledOrTextEdited: boolean;
-  styledOrTextEditedReason?: string;
+  styledOrTextEditedReason?: LocalizedText | string;
   wiredInteraction: boolean;
-  wiredInteractionReason?: string;
+  wiredInteractionReason?: LocalizedText | string;
   testedAndExported: boolean;
-  testedAndExportedReason?: string;
+  testedAndExportedReason?: LocalizedText | string;
 }
 
 interface QuickstartBannerProps {
@@ -33,8 +33,17 @@ export function QuickstartBanner({
   onEnterInteractive,
   onOpenExport,
 }: QuickstartBannerProps) {
-  const { tr } = useI18n();
+  const { tr, pick } = useI18n();
   if (!visible) return null;
+
+  const placedReason = progress.placedWidgetReason ? pick(progress.placedWidgetReason) : '';
+  const editedReason = progress.styledOrTextEditedReason
+    ? pick(progress.styledOrTextEditedReason)
+    : '';
+  const wiredReason = progress.wiredInteractionReason ? pick(progress.wiredInteractionReason) : '';
+  const testedReason = progress.testedAndExportedReason
+    ? pick(progress.testedAndExportedReason)
+    : '';
 
   const doneCount = [
     progress.placedWidget,
@@ -106,8 +115,8 @@ export function QuickstartBanner({
           title={
             progress.placedWidget
               ? tr(
-                  `已完成：${progress.placedWidgetReason || '已放入新控件到画布'}`,
-                  `Completed: ${progress.placedWidgetReason || 'Placed a widget on canvas'}`,
+                  `已完成：${placedReason || '已放入新控件到画布'}`,
+                  `Completed: ${placedReason || 'Placed a widget on canvas'}`,
                 )
               : tr(
                   '完成条件：从左侧「控件」或底部工具栏放入任意 1 个控件到画布',
@@ -122,9 +131,7 @@ export function QuickstartBanner({
           )}
           <span>
             {tr('1. 放控件/按钮', '1. Add Widget')}
-            {progress.placedWidget && progress.placedWidgetReason
-              ? ` (${progress.placedWidgetReason})`
-              : ''}
+            {progress.placedWidget && placedReason ? ` (${placedReason})` : ''}
           </span>
         </button>
 
@@ -136,8 +143,8 @@ export function QuickstartBanner({
           title={
             progress.styledOrTextEdited
               ? tr(
-                  `已完成：${progress.styledOrTextEditedReason || '已修改文字或外观样式'}`,
-                  `Completed: ${progress.styledOrTextEditedReason || 'Edited text or appearance'}`,
+                  `已完成：${editedReason || '已修改文字或外观样式'}`,
+                  `Completed: ${editedReason || 'Edited text or appearance'}`,
                 )
               : tr(
                   '完成条件：双击画布改文字，或在右侧「设计样式」调整文字/颜色/圆角',
@@ -152,9 +159,7 @@ export function QuickstartBanner({
           )}
           <span>
             {tr('2. 改文字/调配色', '2. Edit Text & Style')}
-            {progress.styledOrTextEdited && progress.styledOrTextEditedReason
-              ? ` (${progress.styledOrTextEditedReason})`
-              : ''}
+            {progress.styledOrTextEdited && editedReason ? ` (${editedReason})` : ''}
           </span>
         </button>
 
@@ -166,8 +171,8 @@ export function QuickstartBanner({
           title={
             progress.wiredInteraction
               ? tr(
-                  `已完成：${progress.wiredInteractionReason || '已配置交互动作或数据绑定'}`,
-                  `Completed: ${progress.wiredInteractionReason || 'Configured interaction or binding'}`,
+                  `已完成：${wiredReason || '已配置交互动作或数据绑定'}`,
+                  `Completed: ${wiredReason || 'Configured interaction or binding'}`,
                 )
               : tr(
                   '完成条件：在右侧「交互·动画·绑定」绑定页面跳转、动画或数据变量',
@@ -182,9 +187,7 @@ export function QuickstartBanner({
           )}
           <span>
             {tr('3. 绑动作/跳转', '3. Wire Action')}
-            {progress.wiredInteraction && progress.wiredInteractionReason
-              ? ` (${progress.wiredInteractionReason})`
-              : ''}
+            {progress.wiredInteraction && wiredReason ? ` (${wiredReason})` : ''}
           </span>
         </button>
 
@@ -196,8 +199,8 @@ export function QuickstartBanner({
           title={
             progress.testedAndExported
               ? tr(
-                  `已完成：${progress.testedAndExportedReason || '已体验实测交互或打开导出'}`,
-                  `Completed: ${progress.testedAndExportedReason || 'Tested interaction or opened export'}`,
+                  `已完成：${testedReason || '已体验实测交互或打开导出'}`,
+                  `Completed: ${testedReason || 'Tested interaction or opened export'}`,
                 )
               : tr(
                   '完成条件：点顶部「实测」在画布上操作控件，或点击「导出」检查工程包',
@@ -212,9 +215,7 @@ export function QuickstartBanner({
           )}
           <span>
             {tr('4. 交互试玩并导出', '4. Preview & Export')}
-            {progress.testedAndExported && progress.testedAndExportedReason
-              ? ` (${progress.testedAndExportedReason})`
-              : ''}
+            {progress.testedAndExported && testedReason ? ` (${testedReason})` : ''}
           </span>
         </button>
       </div>

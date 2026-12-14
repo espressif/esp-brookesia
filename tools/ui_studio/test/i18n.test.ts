@@ -205,7 +205,13 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
         expect(await zhPage.getByTestId('btn-open-export').innerText()).toContain('导出');
         expect(await zhPage.getByTestId('btn-studio-locale').innerText()).toContain('EN');
 
-        // Trigger overflow repairs + diagnostics on 320x480 before switching locale without editing the bundle
+        // Trigger overflow repairs + diagnostics AND record a history entry + quickstart step 1 in zh-CN before switching live to English
+        await zhPage.getByTestId('left-tab-widgets').click();
+        await zhPage.getByTestId('widget-insert-button').click();
+        await zhPage.getByTestId('quickstart-step-1').waitFor({ timeout: 10000 });
+        expect(await zhPage.getByTestId('quickstart-step-1').innerText()).toMatch(CJK_RE);
+        await zhPage.getByTestId('left-tab-layers').click();
+
         await zhPage.getByTestId('screen-tab-freeform_canvas').click();
         await zhPage.getByTestId('device-resolution-select').selectOption('320x480');
         await zhPage
@@ -222,6 +228,21 @@ describe('UI Studio browser bilingual auto-detection and switching', () => {
         expect(
           await zhPage.evaluate((k) => localStorage.getItem(k), STUDIO_LOCALE_STORAGE_KEY),
         ).toBe('en');
+
+        // Verify previously recorded History entries and Quickstart completed step also switched to English with zero CJK
+        const qsStep1Text = await zhPage.getByTestId('quickstart-step-1').innerText();
+        const qsStep1Title =
+          (await zhPage.getByTestId('quickstart-step-1').getAttribute('title')) ?? '';
+        expect(qsStep1Text).not.toMatch(CJK_RE);
+        expect(qsStep1Title).toContain('Completed:');
+        expect(qsStep1Title).not.toMatch(CJK_RE);
+
+        await zhPage.getByTestId('btn-history-popover').click();
+        const historyText = await collectUiChromeText(zhPage, '[data-testid="history-popover"]');
+        expect(historyText).toContain('Initial state');
+        expect(historyText).toContain('Insert Button');
+        expect(historyText).not.toMatch(CJK_RE);
+        await zhPage.getByTestId('btn-history-popover').click();
 
         // Verify memoized overflow repairs, theme diff preview, and export diagnostics all updated to English with zero CJK
         const repairTexts = await zhPage

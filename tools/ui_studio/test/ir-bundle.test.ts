@@ -10,6 +10,7 @@ import {
   duplicateScreenInBundle,
   groupNodesIntoContainer,
   importJsonUiPayload,
+  listImageAssetsInBundle,
   listScreensInBundle,
   registerImageAssetInBundle,
   renameScreenInBundle,
@@ -431,6 +432,11 @@ describe('Brookesia UI Studio IR operations', () => {
       },
     };
 
+    expect(listImageAssetsInBundle(bundle).map((img) => img.id)).toEqual([
+      'inline_logo',
+      'var_banner',
+    ]);
+
     const repRoot = replaceImageAssetInBundle(bundle, 'inline_logo', {
       fileName: 'logo_v2.png',
       bytes: newRootBytes,
@@ -455,17 +461,72 @@ describe('Brookesia UI Studio IR operations', () => {
     expect(delRoot.error).toBeUndefined();
     expect(delRoot.bundle.binaryAssets?.['logo_v2.png']).toBeUndefined();
     const rootAfter = delRoot.bundle.files['root.json'] as {
-      assets: Array<{ images: Array<{ id: string }> }>;
-      variants: Array<{ assets: Array<{ images: Array<{ id: string }> }> }>;
+      assets: Array<{ images?: Array<{ id: string }> }>;
+      variants: Array<{ assets: Array<{ images?: Array<{ id: string }> }> }>;
     };
-    expect(rootAfter.assets[0].images).toEqual([]);
+    // Removing the last image must drop the empty imageSet rather than leaving images: []
+    expect(rootAfter.assets).toEqual([]);
 
     const delVar = deleteImageAssetFromBundle(delRoot.bundle, 'var_banner');
     expect(delVar.error).toBeUndefined();
     expect(delVar.bundle.binaryAssets?.['banner_v2.png']).toBeUndefined();
     const rootFinal = delVar.bundle.files['root.json'] as {
-      variants: Array<{ assets: Array<{ images: Array<{ id: string }> }> }>;
+      variants: Array<{ assets: Array<{ images?: Array<{ id: string }> }> }>;
     };
-    expect(rootFinal.variants[0].assets[0].images).toEqual([]);
+    expect(rootFinal.variants[0].assets).toEqual([]);
+    expect(listImageAssetsInBundle(delVar.bundle)).toEqual([]);
+  });
+
+  it('preserves root image binary when replacing or deleting a same-named image in a subdirectory and removes empty standalone imageSets', () => {
+    const rootLogoBytes = new Uint8Array([10, 11, 12]);
+    const subLogoBytes = new Uint8Array([20, 21, 22]);
+    const replacementBytes = new Uint8Array([30, 31, 32]);
+    const bundle = {
+      files: {
+        'root.json': {
+          type: 'root',
+          version: '0.1.1',
+          assets: [
+            {
+              type: 'imageSet',
+              images: [{ id: 'root_logo', src: 'logo.png', width: 16, height: 16, preload: true }],
+            },
+            'images/index.json',
+          ],
+        },
+        'images/index.json': {
+          type: 'imageSet',
+          images: [{ id: 'sub_logo', src: 'logo.png', width: 32, height: 32, preload: true }],
+        },
+      },
+      binaryAssets: {
+        'logo.png': rootLogoBytes,
+        'images/logo.png': subLogoBytes,
+      },
+    };
+
+    expect(listImageAssetsInBundle(bundle).map((img) => img.id)).toEqual(['sub_logo', 'root_logo']);
+
+    // Replacing sub_logo with new.png must NOT delete root 'logo.png'
+    const replaced = replaceImageAssetInBundle(bundle, 'sub_logo', {
+      fileName: 'new.png',
+      bytes: replacementBytes,
+      width: 48,
+      height: 48,
+    });
+    expect(replaced.error).toBeUndefined();
+    expect(replaced.bundle.binaryAssets?.['logo.png']).toEqual(rootLogoBytes);
+    expect(replaced.bundle.binaryAssets?.['images/logo.png']).toBeUndefined();
+    expect(replaced.bundle.binaryAssets?.['images/new.png']).toEqual(replacementBytes);
+
+    // Deleting sub_logo (original bundle) must preserve root 'logo.png' AND drop empty images/index.json + root registration
+    const deleted = deleteImageAssetFromBundle(bundle, 'sub_logo');
+    expect(deleted.error).toBeUndefined();
+    expect(deleted.bundle.binaryAssets?.['logo.png']).toEqual(rootLogoBytes);
+    expect(deleted.bundle.binaryAssets?.['images/logo.png']).toBeUndefined();
+    expect(deleted.bundle.files['images/index.json']).toBeUndefined();
+    const nextRoot = deleted.bundle.files['root.json'] as { assets: unknown[] };
+    expect(nextRoot.assets).not.toContain('images/index.json');
+    expect(listImageAssetsInBundle(deleted.bundle).map((img) => img.id)).toEqual(['root_logo']);
   });
 });

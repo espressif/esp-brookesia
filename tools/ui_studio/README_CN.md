@@ -30,7 +30,7 @@
 
 关闭网页后，服务继续运行，重新打开同一地址即可继续使用。退出时，在启动窗口按 `Ctrl+C` 或关闭窗口。
 
-在本地已有 `esp-brookesia` 仓库与 Node.js（>= 20）时，也可直接按 [开发者文档](./DEVELOPMENT.md#从源码构建) 在 `tools/ui_studio` 下构建并启动（`pnpm run build:wasm && pnpm run build && pnpm start`），或加载 Actions 产物中的跨平台 `ui-studio-dist` 启动。其他命令行选项见 [其他启动方式](#其他启动方式)。
+在本地已有 `esp-brookesia` 仓库与 Node.js（>= 22，与锁定的 `pnpm@11.7.0` 对应）时，也可直接按 [开发者文档](./DEVELOPMENT.md#从源码构建) 在 `tools/ui_studio` 下构建并启动（`pnpm run build:wasm && pnpm run build && pnpm start`）；若仅加载 Actions 产物中的跨平台 `ui-studio-dist` 启动，Node.js >= 20 即可。其他命令行选项见 [其他启动方式](#其他启动方式)。
 
 ## 做出第一个可交互界面
 

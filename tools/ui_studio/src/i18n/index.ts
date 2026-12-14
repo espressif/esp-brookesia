@@ -128,6 +128,23 @@ export function tr(zh: string, en: string, locale?: StudioLocale): string {
   return (locale ?? currentLocale) === 'zh-CN' ? zh : en;
 }
 
+export function bi(zh: string, en: string): LocalizedText {
+  return { zh, en };
+}
+
+export function biFrom(fn: (locale: StudioLocale) => string): LocalizedText {
+  const prev = currentLocale;
+  try {
+    currentLocale = 'zh-CN';
+    const zh = fn('zh-CN');
+    currentLocale = 'en';
+    const en = fn('en');
+    return { zh, en };
+  } finally {
+    currentLocale = prev;
+  }
+}
+
 export function pickLocalized(text: LocalizedText | string, locale?: StudioLocale): string {
   if (typeof text === 'string') return text;
   return (locale ?? currentLocale) === 'zh-CN' ? text.zh : text.en;

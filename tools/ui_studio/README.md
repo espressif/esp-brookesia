@@ -30,7 +30,7 @@ Your browser normally opens automatically, or you can open the URL printed in th
 
 Closing the browser tab keeps the local server running; reopen the same URL to resume. Press `Ctrl+C` or close the launcher terminal to stop it.
 
-If you already have a local `esp-brookesia` repository and Node.js (>= 20), you can also build and launch directly from `tools/ui_studio` (`pnpm run build:wasm && pnpm run build && pnpm start`) as described in [Developer Guide](./DEVELOPMENT.md#从源码构建), or load the cross-platform `ui-studio-dist` artifact. See [Other Launch Options](#other-launch-options) for CLI flags.
+If you already have a local `esp-brookesia` repository and Node.js (>= 22, required by the pinned `pnpm@11.7.0`), you can also build and launch directly from `tools/ui_studio` (`pnpm run build:wasm && pnpm run build && pnpm start`) as described in [Developer Guide](./DEVELOPMENT.md#从源码构建), or load the cross-platform `ui-studio-dist` artifact with Node.js (>= 20). See [Other Launch Options](#other-launch-options) for CLI flags.
 
 ## Build Your First Interactive UI
 

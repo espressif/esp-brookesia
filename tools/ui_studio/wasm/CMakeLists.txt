@@ -230,5 +230,6 @@ target_link_options(brookesia_gui_wasm
         -sEXIT_RUNTIME=0
         "SHELL:-sEXPORTED_RUNTIME_METHODS=['FS','UTF8ToString','stringToUTF8','lengthBytesUTF8','HEAPU8','ccall','cwrap']"
         "SHELL:-sEXPORTED_FUNCTIONS=['_malloc','_free','_studio_wasm_init','_studio_wasm_shutdown','_studio_wasm_load_package_file','_studio_wasm_mount_screen','_studio_wasm_update_package','_studio_wasm_set_binding','_studio_wasm_set_theme','_studio_wasm_set_debug_outlines','_studio_wasm_pump','_studio_wasm_capture_rgba','_studio_wasm_query_frames_json','_studio_wasm_visual_document_json','_studio_wasm_start_screen_flow','_studio_wasm_trigger_screen_flow','_studio_wasm_stop_screen_flow','_studio_wasm_play_animation','_studio_wasm_poll_runtime_events_json','_studio_wasm_last_error','_brookesia_wasm_display_snapshot_width','_brookesia_wasm_display_snapshot_height','_brookesia_wasm_display_snapshot_copy_rgba']"
-        "SHELL:--preload-file ${STUDIO_FONTS_SRC_DIR}@/brookesia/fs/littlefs/system/fonts"
+        --preload-file
+        "${STUDIO_FONTS_SRC_DIR}@/brookesia/fs/littlefs/system/fonts"
 )

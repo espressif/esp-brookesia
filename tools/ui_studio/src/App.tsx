@@ -81,7 +81,14 @@ import {
   StarterTemplatesModal,
 } from './components/StarterTemplatesModal.tsx';
 import { type ContextMenuState, StudioContextMenu } from './components/StudioContextMenu.tsx';
-import { tr, useI18n } from './i18n/index.ts';
+import {
+  bi,
+  biFrom,
+  type LocalizedText,
+  pickLocalized,
+  tr,
+  useI18n,
+} from './i18n/index.ts';
 import { createClimateHubBenchmarkBundle } from './ir/benchmark-climate-hub.ts';
 import { STARTER_TEMPLATES, type StarterTemplatePreset } from './ir/starter-templates.ts';
 import {
@@ -469,7 +476,7 @@ interface HistoryEntry {
   bundle: JsonUiPackageBundle;
   meta: StudioSidecarMeta;
   activeScreenId: string;
-  label: string;
+  label: LocalizedText | string;
   timestamp: number;
   coalesceKey?: string;
   renamedProject?: boolean;
@@ -794,7 +801,7 @@ export function App() {
 }
 
 function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus }) {
-  const { locale, toggleLocale } = useI18n();
+  const { locale, pick, toggleLocale } = useI18n();
   const appProjectRoot = localFsStatus.appProjectRoot;
   const initialStartup = useMemo(() => {
     const saved = loadSavedWorkspace(appProjectRoot);
@@ -842,7 +849,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         bundle: initialStartup.bundle,
         meta: initialStartup.meta,
         activeScreenId: initialStartup.activeScreenId,
-        label: tr('初始状态', 'Initial state'),
+        label: bi('初始状态', 'Initial state'),
         timestamp: Date.now(),
       },
     ],
@@ -1132,11 +1139,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     }
   }, []);
   const [stepPlacedWidget, setStepPlacedWidget] = useState(false);
-  const [stepPlacedReason, setStepPlacedReason] = useState('');
+  const [stepPlacedReason, setStepPlacedReason] = useState<LocalizedText | string>('');
   const [stepEditedContent, setStepEditedContent] = useState(false);
-  const [stepEditedReason, setStepEditedReason] = useState('');
+  const [stepEditedReason, setStepEditedReason] = useState<LocalizedText | string>('');
   const [stepWiredInteraction, setStepWiredInteraction] = useState(false);
-  const [stepWiredReason, setStepWiredReason] = useState('');
+  const [stepWiredReason, setStepWiredReason] = useState<LocalizedText | string>('');
   const [testedInteractive, setTestedInteractive] = useState(false);
   const [openedExport, setOpenedExport] = useState(false);
   const [resolutionNotice, setResolutionNotice] = useState<string>('');
@@ -1970,7 +1977,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       transform: (latestBundle: JsonUiPackageBundle) => JsonUiPackageBundle,
       targetScreenId?: string,
       metaUpdater?: (latestMeta: StudioSidecarMeta) => StudioSidecarMeta,
-      options?: { label?: string; coalesceKey?: string },
+      options?: { label?: LocalizedText | string; coalesceKey?: string },
     ) => {
       if (workspaceLoadInProgress()) return;
       if (crashRecoveryBackupRef.current) {
@@ -2011,7 +2018,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         bundle: nextBundle,
         meta: nextMeta,
         activeScreenId: nextScreenId,
-        label: options?.label ?? latestEntry.label ?? tr('修改属性', 'Edit property'),
+        label: options?.label ?? latestEntry.label ?? bi('修改属性', 'Edit property'),
         timestamp: now,
         coalesceKey: options?.coalesceKey,
       };
@@ -2048,7 +2055,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       nextBundle: JsonUiPackageBundle,
       targetScreenId?: string,
       metaUpdater?: (latestMeta: StudioSidecarMeta) => StudioSidecarMeta,
-      options?: { label?: string; coalesceKey?: string },
+      options?: { label?: LocalizedText | string; coalesceKey?: string },
     ) => {
       commitBundleTransform(() => nextBundle, targetScreenId, metaUpdater, options);
     },
@@ -2084,7 +2091,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       path: string,
       transform: (screenBundle: JsonUiPackageBundle) => JsonUiPackageBundle,
       metaUpdater?: (latestMeta: StudioSidecarMeta) => StudioSidecarMeta,
-      options?: { label?: string; coalesceKey?: string },
+      options?: { label?: LocalizedText | string; coalesceKey?: string },
     ) => {
       const resolution = sidecarMetaRef.current.canvasResolution;
       const key = options?.coalesceKey;
@@ -2118,7 +2125,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       nextBundle: JsonUiPackageBundle,
       nextMeta: StudioSidecarMeta,
       nextScreenId: string,
-      label = tr('打开/重置工程', 'Open / Reset Project'),
+      label: LocalizedText | string = bi('打开/重置工程', 'Open / Reset Project'),
     ) => {
       clearSimVariablesState();
       const nextState = {
@@ -2866,18 +2873,15 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         if (!result.ok)
           throw new Error(result.error || 'Failed to restore history entry in LVGL WASM');
         if (action === 'undo') {
-          showUndoFeedback(
-            tr(`已撤销：${stack[index].label}`, `Undone: ${stack[index].label}`),
-            'redo',
-          );
+          const undoneLabel = pickLocalized(stack[index].label);
+          showUndoFeedback(tr(`已撤销：${undoneLabel}`, `Undone: ${undoneLabel}`), 'redo');
         } else if (action === 'redo') {
-          showUndoFeedback(
-            tr(`已重做：${stack[targetIndex].label}`, `Redone: ${stack[targetIndex].label}`),
-            'undo',
-          );
+          const redoneLabel = pickLocalized(stack[targetIndex].label);
+          showUndoFeedback(tr(`已重做：${redoneLabel}`, `Redone: ${redoneLabel}`), 'undo');
         } else {
+          const jumpedLabel = pickLocalized(stack[targetIndex].label);
           showUndoFeedback(
-            tr(`已跳转到：${stack[targetIndex].label}`, `Jumped to: ${stack[targetIndex].label}`),
+            tr(`已跳转到：${jumpedLabel}`, `Jumped to: ${jumpedLabel}`),
             targetIndex > 0 ? 'undo' : 'redo',
           );
         }
@@ -2909,7 +2913,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         if (res.action) {
           setStepWiredInteraction(true);
           commitBundleChange(res.bundle, undefined, undefined, {
-            label: tr(`绑定跳转至 /${targetId}`, `Bind navigation to /${targetId}`),
+            label: bi(`绑定跳转至 /${targetId}`, `Bind navigation to /${targetId}`),
           });
         }
       } catch (err) {
@@ -2988,7 +2992,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           ),
           historyIndex: hist.index,
           historyTotal: hist.stack.length,
-          historyLabel: cur.label,
+          historyLabel: pickLocalized(cur.label),
         };
       },
       getBridge: () => bridgeRef.current,
@@ -3268,7 +3272,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const id = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       setSelectedPaths([dupRes.newPath]);
       commitBundleChange(dupRes.bundle, undefined, undefined, {
-        label: tr(`复制 ${id}`, `Duplicate ${id}`),
+        label: bi(`复制 ${id}`, `Duplicate ${id}`),
       });
       if (dupRes.skippedFlowRoutes.length > 0) {
         const firstRoute = dupRes.skippedFlowRoutes[0];
@@ -3309,7 +3313,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   undefined,
                   undefined,
                   {
-                    label: tr(
+                    label: bi(
                       `为副本复制跳转至 /${firstRoute.targetScreenId}`,
                       `Copy navigation to /${firstRoute.targetScreenId} for duplicate`,
                     ),
@@ -3438,12 +3442,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (result?.newPath) {
         const { bundle: nextBundle, newPath } = result;
         setStepPlacedWidget(true);
-        setStepPlacedReason(tr(`放入 ${preset.label}`, `Placed ${preset.label}`));
+        setStepPlacedReason(biFrom(() => tr(`放入 ${preset.label}`, `Placed ${preset.label}`)));
         setSelectedPaths([newPath]);
         layerSelectionAnchorRef.current = newPath;
         setActiveDrawPreset(null);
         commitBundleChange(nextBundle, undefined, undefined, {
-          label: tr(`插入 ${preset.label}`, `Insert ${preset.label}`),
+          label: biFrom(() => tr(`插入 ${preset.label}`, `Insert ${preset.label}`)),
         });
         const parentName = targetParentPath.split('/').filter(Boolean).pop() ?? targetParentPath;
         showUndoFeedback(
@@ -3511,10 +3515,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (result?.newPath) {
         const { bundle: nextBundle, newPath } = result;
         setStepPlacedWidget(true);
+        setStepPlacedReason(biFrom(() => tr(`绘制 ${preset.label}`, `Drew ${preset.label}`)));
         setSelectedPaths([newPath]);
         setActiveDrawPreset(null);
         commitBundleChange(nextBundle, undefined, undefined, {
-          label: tr(`绘制 ${preset.label}`, `Draw ${preset.label}`),
+          label: biFrom(() => tr(`绘制 ${preset.label}`, `Draw ${preset.label}`)),
         });
       }
     },
@@ -3540,7 +3545,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
       setSelectedPaths([`/${screenId}`]);
       commitBundleChange(nextBundle, screenId, undefined, {
-        label: tr(`新建页面 /${screenId}`, `Create screen /${screenId}`),
+        label: bi(`新建页面 /${screenId}`, `Create screen /${screenId}`),
       });
       if (skeleton === 'detail' || skeleton === 'cards') {
         showUndoFeedback(
@@ -3579,7 +3584,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           };
         },
         {
-          label: tr(
+          label: bi(
             `复制页面 /${sourceScreenId} → /${newId}`,
             `Duplicate screen /${sourceScreenId} → /${newId}`,
           ),
@@ -3640,7 +3645,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           }
           return { ...prevMeta, nodes: nextNodes, bindingFormats: nextFormats };
         },
-        { label: tr(`重命名页面 /${oldId} → /${nextId}`, `Rename screen /${oldId} → /${nextId}`) },
+        { label: bi(`重命名页面 /${oldId} → /${nextId}`, `Rename screen /${oldId} → /${nextId}`) },
       );
       showUndoFeedback(
         tr(`已将页面 /${oldId} 重命名为 /${nextId}`, `Renamed screen /${oldId} to /${nextId}`),
@@ -3684,7 +3689,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           }
           return { ...prevMeta, nodes: nextNodes, bindingFormats: nextFormats };
         },
-        { label: tr(`删除页面 /${screenId}`, `Delete screen /${screenId}`) },
+        { label: bi(`删除页面 /${screenId}`, `Delete screen /${screenId}`) },
       );
       showUndoFeedback(
         res.removedTransitionsCount > 0
@@ -3707,7 +3712,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
       if (res.error) return { error: res.error };
       commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-        label: tr(`删除组件模板 ${templateId}`, `Delete component template ${templateId}`),
+        label: bi(`删除组件模板 ${templateId}`, `Delete component template ${templateId}`),
       });
       showUndoFeedback(
         tr(`已删除复用组件模板 ${templateId}`, `Deleted reusable component template ${templateId}`),
@@ -3722,7 +3727,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const res = deleteImageAssetFromBundle(bundle, imageId);
       if (res.error) return { error: res.error };
       commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-        label: tr(`删除图片 ${imageId}`, `Delete image ${imageId}`),
+        label: bi(`删除图片 ${imageId}`, `Delete image ${imageId}`),
       });
       showUndoFeedback(tr(`已删除图片资源 ${imageId}`, `Deleted image asset ${imageId}`));
       return {};
@@ -3790,7 +3795,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         }
       }
       commitBundleChange(nextBundle, curScreen, undefined, {
-        label: tr(`抽离组件 ${templateId}`, `Extract component ${templateId}`),
+        label: bi(`抽离组件 ${templateId}`, `Extract component ${templateId}`),
       });
       showUndoFeedback(
         liftedActionCount > 0
@@ -3824,7 +3829,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             ? tr('文字色', 'text color')
             : tr('边框色', 'border color');
       commitBundleChange(res.bundle, undefined, undefined, {
-        label: tr(
+        label: bi(
           `批量设置 ${res.updatedCount} 个控件${propLabel}`,
           `Batch set ${propLabel} on ${res.updatedCount} widget(s)`,
         ),
@@ -3847,7 +3852,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         (latest) => repairNodeFontToZhInBundle(latest, nodePath),
         undefined,
         {
-          label: tr(
+          label: bi(
             `将 ${id} 字体切换为中英混排 (Noto)`,
             `Switch ${id} font to CJK + Latin (Noto)`,
           ),
@@ -3870,7 +3875,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         nodePath,
         (latest) => repairIncompatibleBindingFieldInBundle(latest, nodePath, badFieldPath),
         undefined,
-        { label: tr(`修正 ${id} 绑定字段`, `Fix binding field on ${id}`) },
+        { label: bi(`修正 ${id} 绑定字段`, `Fix binding field on ${id}`) },
       );
       showUndoFeedback(
         tr(
@@ -3912,7 +3917,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           return next;
         },
         undefined,
-        { label: tr(`拆分 ${id} 的 AOT 文字绑定键`, `Split AOT text binding key for ${id}`) },
+        { label: bi(`拆分 ${id} 的 AOT 文字绑定键`, `Split AOT text binding key for ${id}`) },
       );
       if (repairedOk) {
         showUndoFeedback(
@@ -4025,10 +4030,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
               },
             })
           : undefined,
-        { label: tr(`将 ${id} 联动到 ${storeKey}`, `Link ${id} to ${storeKey}`) },
+        { label: bi(`将 ${id} 联动到 ${storeKey}`, `Link ${id} to ${storeKey}`) },
       );
       setStepWiredInteraction(true);
-      setStepWiredReason(tr(`联动 ${storeKey}`, `Linked ${storeKey}`));
+      setStepWiredReason(bi(`联动 ${storeKey}`, `Linked ${storeKey}`));
       showUndoFeedback(
         extractedFmt
           ? tr(
@@ -4078,10 +4083,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           });
         },
         undefined,
-        { label: tr(`为 ${nodeId} 启用实测拖动回写`, `Enable live drag writeback for ${nodeId}`) },
+        { label: bi(`为 ${nodeId} 启用实测拖动回写`, `Enable live drag writeback for ${nodeId}`) },
       );
       setStepWiredInteraction(true);
-      setStepWiredReason(tr(`启用 ${nodeId} 回写`, `Writeback on ${nodeId}`));
+      setStepWiredReason(bi(`启用 ${nodeId} 回写`, `Writeback on ${nodeId}`));
       showUndoFeedback(
         tr(
           `已为 ${nodeId} 启用实测交互回写动作`,
@@ -4155,7 +4160,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         setSelectedPaths([newPath]);
         layerSelectionAnchorRef.current = newPath;
         commitBundleChange(nextBundle, undefined, undefined, {
-          label: tr(`插入组件 ${templateId}`, `Insert component ${templateId}`),
+          label: bi(`插入组件 ${templateId}`, `Insert component ${templateId}`),
         });
         const parentName = targetParentPath.split('/').filter(Boolean).pop() ?? targetParentPath;
         showUndoFeedback(
@@ -4213,7 +4218,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         undefined,
         undefined,
         {
-          label: tr(`修改组件母版 ${templateId}`, `Edit component master ${templateId}`),
+          label: bi(`修改组件母版 ${templateId}`, `Edit component master ${templateId}`),
           coalesceKey: `tpl-master:${templateId}:${relPath}:${patchKeys}`,
         },
       );
@@ -4317,7 +4322,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           };
         },
         {
-          label: tr(
+          label: bi(
             `将数值拆分为 数值+${unitText} 行`,
             `Split value into Value + ${unitText} row`,
           ),
@@ -4355,7 +4360,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMetaRef.current.canvasResolution,
           ),
         undefined,
-        { label: actionLabel ?? tr(`修改组件实例 ${id}`, `Edit component instance ${id}`), coalesceKey },
+        { label: actionLabel ?? bi(`修改组件实例 ${id}`, `Edit component instance ${id}`), coalesceKey },
       );
     },
     [commitScreenTransform],
@@ -4368,7 +4373,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         instancePath,
         (latest) => resetTemplateOverrideInBundle(latest, instancePath, relPath),
         undefined,
-        { label: tr(`重置组件实例 ${id}`, `Reset component instance ${id}`) },
+        { label: bi(`重置组件实例 ${id}`, `Reset component instance ${id}`) },
       );
     },
     [commitScreenTransform],
@@ -4386,7 +4391,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMetaRef.current.canvasResolution,
           ),
         undefined,
-        { label: tr(`脱离组件模板 ${id}`, `Detach component template ${id}`) },
+        { label: bi(`脱离组件模板 ${id}`, `Detach component template ${id}`) },
       );
     },
     [commitScreenTransform],
@@ -4407,7 +4412,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       }
       if (res.templateId && res.instanceCount > 0) {
         commitBundleChange(res.bundle, activeScreenIdRef.current, undefined, {
-          label: tr(`同步样式到模板 ${res.templateId}`, `Push style to template ${res.templateId}`),
+          label: bi(`同步样式到模板 ${res.templateId}`, `Push style to template ${res.templateId}`),
         });
         showUndoFeedback(
           tr(
@@ -4456,7 +4461,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         },
         undefined,
         undefined,
-        { label: tr(`上传图片 ${uploadedId}`, `Upload image ${uploadedId}`) },
+        { label: bi(`上传图片 ${uploadedId}`, `Upload image ${uploadedId}`) },
       );
     },
     [commitBundleTransform, editScreen],
@@ -4486,7 +4491,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         },
         undefined,
         undefined,
-        { label: tr(`替换图片资源 ${imageId}`, `Replace image asset ${imageId}`) },
+        { label: bi(`替换图片资源 ${imageId}`, `Replace image asset ${imageId}`) },
       );
       if (replaceError) {
         setKernelError(replaceError);
@@ -4530,7 +4535,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const { bundle: nextBundle, pastedPaths } = result;
       setSelectedPaths(pastedPaths);
       commitBundleChange(nextBundle, undefined, undefined, {
-        label: tr(`粘贴 ${pastedPaths.length} 个控件`, `Paste ${pastedPaths.length} widget(s)`),
+        label: bi(`粘贴 ${pastedPaths.length} 个控件`, `Paste ${pastedPaths.length} widget(s)`),
       });
     }
   }, [
@@ -4566,7 +4571,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             prevMeta,
           ),
         {
-          label: tr(
+          label: bi(
             `编组为 ${groupPath.split('/').pop() ?? 'group'}`,
             `Group as ${groupPath.split('/').pop() ?? 'group'}`,
           ),
@@ -4606,7 +4611,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             prevMeta,
           ),
         {
-          label: tr(
+          label: bi(
             `解组 ${primarySelectedPath.split('/').pop() ?? '容器'}`,
             `Ungroup ${primarySelectedPath.split('/').pop() ?? 'container'}`,
           ),
@@ -4663,7 +4668,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             return { ...prevMeta, nodes: nextNodes, bindingFormats: nextFormats };
           },
           {
-            label: tr(
+            label: bi(
               `重命名 ${targetPath.split('/').pop() ?? ''} → ${nextId}`,
               `Rename ${targetPath.split('/').pop() ?? ''} → ${nextId}`,
             ),
@@ -4714,7 +4719,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             },
           })),
         undefined,
-        { label: tr(`切换 ${id} 显隐`, `Toggle visibility of ${id}`) },
+        { label: bi(`切换 ${id} 显隐`, `Toggle visibility of ${id}`) },
       );
     },
     [commitScreenTransform],
@@ -4741,7 +4746,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           undefined,
           (prevMeta) => remapSidecarPathMetadata(nextBundle, prevMeta, sourcePath, nextPath),
           {
-            label: tr(
+            label: bi(
               `调整 ${sourcePath.split('/').pop() ?? '控件'} 层级`,
               `Move ${sourcePath.split('/').pop() ?? 'widget'} in tree`,
             ),
@@ -4760,7 +4765,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         primarySelectedPath,
         (latest) => reorderLayerZIndex(latest, primarySelectedPath, direction),
         undefined,
-        { label: tr(`调整 ${id} 叠放顺序`, `Reorder z-index of ${id}`) },
+        { label: bi(`调整 ${id} 叠放顺序`, `Reorder z-index of ${id}`) },
       );
     },
     [commitScreenTransform, primarySelectedPath, screenRootPath],
@@ -4780,7 +4785,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           labelProps: { ...node.labelProps, text },
         })),
       undefined,
-      { label: tr(`修改 ${id} 文字内容`, `Edit text of ${id}`) },
+      { label: bi(`修改 ${id} 文字内容`, `Edit text of ${id}`) },
     );
   }, [commitScreenTransform, inlineTextEdit]);
 
@@ -4807,7 +4812,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMeta.canvasResolution.density,
           ),
         undefined,
-        { label: tr('对齐控件', 'Align widgets') },
+        { label: bi('对齐控件', 'Align widgets') },
       );
     },
     [
@@ -4836,7 +4841,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             sidecarMeta.canvasResolution.density,
           ),
         undefined,
-        { label: tr('九宫格对齐控件', 'Grid-align widgets') },
+        { label: bi('九宫格对齐控件', 'Grid-align widgets') },
       );
       showUndoFeedback(tr('已对齐控件位置', 'Aligned widget position'));
     },
@@ -4855,7 +4860,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     (preset: SemanticThemePreset) => {
       const res = applySemanticThemeToBundle(bundle, preset);
       commitBundleChange(res.bundle, undefined, undefined, {
-        label: tr(`切换主题：${preset.name}`, `Apply theme: ${preset.name}`),
+        label: biFrom(() => tr(`切换主题：${preset.name}`, `Apply theme: ${preset.name}`)),
       });
       setShowThemeBar(false);
       showUndoFeedback(
@@ -4872,7 +4877,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     (ov: OverflowFrameInfo, option: OverflowRepairOption) => {
       setRepairPreviewBox(null);
       commitScreenTransform(ov.path, option.apply, undefined, {
-        label: tr(`修复 ${ov.id} 越界：${option.label}`, `Fix overflow on ${ov.id}: ${option.label}`),
+        label: bi(`修复 ${ov.id} 越界：${option.label}`, `Fix overflow on ${ov.id}: ${option.label}`),
       });
       showUndoFeedback(
         tr(`已修复 ${ov.id} 越界：${option.label}`, `Fixed overflow on ${ov.id}: ${option.label}`),
@@ -5170,7 +5175,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 applyFreeMoveToBundle(latest, moves, sidecarMeta.canvasResolution.density),
               undefined,
               {
-                label: tr('微调控件位置', 'Nudge widgets'),
+                label: bi('微调控件位置', 'Nudge widgets'),
                 coalesceKey: `nudge:${selectedPaths.join(',')}`,
               },
             );
@@ -5893,7 +5898,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           if (sess.lastDeltaX !== 0 || sess.lastDeltaY !== 0) {
             const id = sess.primaryPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
             commitBundleChange(sess.previewBundle, undefined, undefined, {
-              label: tr(`移动 ${id}`, `Move ${id}`),
+              label: bi(`移动 ${id}`, `Move ${id}`),
             });
           } else {
             setTransientBoxes(new Map());
@@ -5908,7 +5913,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             parentPath,
             (latest) => reorderChildInBundle(latest, parentPath, draggedId, insertIndex),
             undefined,
-            { label: tr(`调整 ${draggedId} 顺序`, `Reorder ${draggedId}`) },
+            { label: bi(`调整 ${draggedId} 顺序`, `Reorder ${draggedId}`) },
           );
         } else {
           setTransientBoxes(new Map());
@@ -5919,7 +5924,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (sess.kind === 'resize' && sess.previewBundle) {
         const id = sess.targetPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
         commitBundleChange(sess.previewBundle, undefined, undefined, {
-          label: tr(`调整 ${id} 尺寸`, `Resize ${id}`),
+          label: bi(`调整 ${id} 尺寸`, `Resize ${id}`),
         });
       } else {
         setTransientBoxes(new Map());
@@ -6538,7 +6543,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         undefined,
         undefined,
         {
-          label: tr(`修改 ${nodeId} 动作标识`, `Rename action ID on ${nodeId}`),
+          label: bi(`修改 ${nodeId} 动作标识`, `Rename action ID on ${nodeId}`),
           coalesceKey: `rename-action:${primarySelectedPath}:${eventIdx}`,
         },
       );
@@ -6559,7 +6564,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (!edited) return;
       const cleaned = cleanupOrphanedFlowTransitions(edited.bundle, undefined, bundle);
       commitBundleChange(cleaned.bundle, undefined, undefined, {
-        label: tr(`移除 ${nodeId} 事件`, `Remove event on ${nodeId}`),
+        label: bi(`移除 ${nodeId} 事件`, `Remove event on ${nodeId}`),
       });
       if (cleaned.removedCount > 0) {
         showUndoFeedback(
@@ -6577,7 +6582,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const cleaned = cleanupOrphanedFlowTransitions(bundle);
     if (cleaned.removedCount > 0) {
       commitBundleChange(cleaned.bundle, undefined, undefined, {
-        label: tr(
+        label: bi(
           `清理 ${cleaned.removedCount} 条孤立页面流转`,
           `Clean up ${cleaned.removedCount} orphaned screen transition(s)`,
         ),
@@ -6608,14 +6613,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     if (markContentEdited) {
       setStepEditedContent(true);
       setStepEditedReason(
-        actionLabel ? actionLabel.slice(0, 14) : tr(`修改 ${nodeId}`, `Edit ${nodeId}`),
+        actionLabel ? actionLabel.slice(0, 14) : bi(`修改 ${nodeId}`, `Edit ${nodeId}`),
       );
     }
     commitScreenTransform(
       primarySelectedPath,
       (latest) => updateNodeInBundle(latest, primarySelectedPath, mutator),
       undefined,
-      { label: actionLabel ?? tr(`编辑 ${nodeId}`, `Edit ${nodeId}`), coalesceKey },
+      { label: actionLabel ?? bi(`编辑 ${nodeId}`, `Edit ${nodeId}`), coalesceKey },
     );
   };
 
@@ -6921,17 +6926,18 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         );
         return;
       }
-      const styleName =
+      const styleNameBi =
         style === 'fade'
-          ? tr('顺次淡入', 'Stagger Fade')
+          ? bi('顺次淡入', 'Stagger Fade')
           : style === 'pop'
-            ? tr('顺次弹出', 'Stagger Pop')
-            : tr('顺次上滑', 'Stagger Slide');
+            ? bi('顺次弹出', 'Stagger Pop')
+            : bi('顺次上滑', 'Stagger Slide');
+      const styleName = pick(styleNameBi);
       setStepWiredInteraction(true);
       commitBundleChange(res.bundle, sid, undefined, {
-        label: tr(
-          `整页${styleName} (${res.animatedCount} 个控件)`,
-          `Whole-screen ${styleName} (${res.animatedCount} widget(s))`,
+        label: bi(
+          `整页${styleNameBi.zh} (${res.animatedCount} 个控件)`,
+          `Whole-screen ${styleNameBi.en} (${res.animatedCount} widget(s))`,
         ),
       });
       showUndoFeedback(
@@ -8967,8 +8973,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             title={
               historyIndex > 0
                 ? tr(
-                    `撤销：${history[historyIndex].label} (Ctrl+Z)`,
-                    `Undo: ${history[historyIndex].label} (Ctrl+Z)`,
+                    `撤销：${pick(history[historyIndex].label)} (Ctrl+Z)`,
+                    `Undo: ${pick(history[historyIndex].label)} (Ctrl+Z)`,
                   )
                 : tr('暂无可撤销操作 (Ctrl+Z)', 'Nothing to undo (Ctrl+Z)')
             }
@@ -8984,8 +8990,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             title={
               historyIndex < history.length - 1
                 ? tr(
-                    `重做：${history[historyIndex + 1].label} (Ctrl+Y)`,
-                    `Redo: ${history[historyIndex + 1].label} (Ctrl+Y)`,
+                    `重做：${pick(history[historyIndex + 1].label)} (Ctrl+Y)`,
+                    `Redo: ${pick(history[historyIndex + 1].label)} (Ctrl+Y)`,
                   )
                 : tr('暂无可重做操作 (Ctrl+Y)', 'Nothing to redo (Ctrl+Y)')
             }
@@ -9010,8 +9016,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             title={
               historyIndex > 0
                 ? tr(
-                    `最近操作：${history[historyIndex].label}（点击查看历史列表）`,
-                    `Latest action: ${history[historyIndex].label} (click to view history)`,
+                    `最近操作：${pick(history[historyIndex].label)}（点击查看历史列表）`,
+                    `Latest action: ${pick(history[historyIndex].label)} (click to view history)`,
                   )
                 : tr('查看操作历史列表', 'View edit history')
             }
@@ -10876,7 +10882,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                         onClick={() => handleJumpToHistoryIndex(idx)}
                       >
                         <span className='history-step-idx'>#{idx}</span>
-                        <span className='history-step-label'>{entry.label}</span>
+                        <span className='history-step-label'>{pick(entry.label)}</span>
                         <span className='history-step-tag'>
                           {isCurrent
                             ? tr('当前', 'Current')
@@ -11457,7 +11463,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 onDetachTemplate={handleDetachTemplate}
                 onMutateSelectedNode={(mut, label) => {
                   setStepWiredInteraction(true);
-                  setStepWiredReason(label ? label.slice(0, 14) : tr('配置交互', 'Edit interaction'));
+                  setStepWiredReason(label ? label.slice(0, 14) : bi('配置交互', 'Edit interaction'));
                   mutateSelectedNode(mut, label, undefined, false);
                 }}
                 onRenameEventAction={handleRenameEventAction}
@@ -11536,12 +11542,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                 whiteSpace: 'nowrap',
               }}
               title={tr(
-                `按 Ctrl+Z 将撤销：${history[historyIndex].label}`,
-                `Press Ctrl+Z to undo: ${history[historyIndex].label}`,
+                `按 Ctrl+Z 将撤销：${pick(history[historyIndex].label)}`,
+                `Press Ctrl+Z to undo: ${pick(history[historyIndex].label)}`,
               )}
             >
               {tr('可撤销: ', 'Undo: ')}
-              {history[historyIndex].label}
+              {pick(history[historyIndex].label)}
             </span>
           )}
           <span>

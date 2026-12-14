@@ -29,7 +29,7 @@
 
 ## 从源码构建
 
-准备 Node.js（>= 20）和 Corepack，并使用 `tools/ui_studio/package.json` 中 `packageManager` 声明的 pnpm 版本。WASM 构建还需要 Ninja、CMake 和 Emscripten `6.0.1`。
+准备 Node.js（>= 22，与 `tools/ui_studio/package.json` 中 `packageManager` 声明的 `pnpm@11.7.0` 对应；仅运行已构建 `dist/` 的本地启动器支持 Node.js >= 20）和 Corepack。WASM 构建还需要 Ninja、CMake 和 Emscripten `6.0.1`。
 
 准备 Emscripten。已安装该版本时，可设置 `EMSDK_ROOT` 或 `EMSDK` 指向安装目录。
 
