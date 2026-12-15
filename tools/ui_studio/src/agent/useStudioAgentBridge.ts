@@ -1752,7 +1752,7 @@ export function useStudioAgentBridge(
 
     const scheduleReconnect = () => {
       if (disposed) return;
-      const delayMs = Math.min(15000, Math.round(1500 * 1.5 ** Math.min(retryAttempt, 6)));
+      const delayMs = Math.min(30000, Math.round(1500 * 2 ** Math.min(retryAttempt, 5)));
       retryAttempt += 1;
       reconnectTimer = window.setTimeout(() => {
         void connect();
@@ -1821,11 +1821,20 @@ export function useStudioAgentBridge(
                 mode: 'same-origin',
                 credentials: 'same-origin',
               });
+              if (pageRes.status === 401 || pageRes.status === 403 || pageRes.status === 429) {
+                break;
+              }
               if (!pageRes.ok) continue;
               const html = await pageRes.text();
               const match = /<meta\s+name="studio-ws-bootstrap"\s+content="([^"]+)"/i.exec(html);
               if (match?.[1]) {
                 bootstrapToken = match[1].trim();
+                break;
+              }
+              // Already received an HTML document without a ticket (e.g. unauthorized or quota-limited);
+              // do not double-fetch index.html and accelerate quota exhaustion.
+              const contentType = pageRes.headers.get('content-type') || '';
+              if (contentType.includes('text/html') || /<!doctype\s+html|<html[\s>]/i.test(html)) {
                 break;
               }
             } catch {
@@ -1984,11 +1993,11 @@ export function useStudioAgentBridge(
                   },
                 });
                 const reply = result as
-                  | { ok?: boolean; completedSteps?: number; error?: string }
+                  | { ok?: boolean; changed?: boolean; completedSteps?: number; error?: string }
                   | undefined;
                 const alreadyCommitted =
                   committed !== undefined ||
-                  (method === 'apply_ops' && reply?.ok === true) ||
+                  (method === 'apply_ops' && reply?.ok === true && reply?.changed === true) ||
                   (method === 'undo_redo' && (reply?.completedSteps ?? 0) > 0);
                 if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
                   if ((alreadyCommitted && reply?.ok === false) || (!alreadyCommitted && isCancelledOrExpired())) {

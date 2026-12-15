@@ -11817,33 +11817,81 @@ describe('Studio Agent Hub regressions', () => {
     expect(await launch('[2001:db8::11]:8443')).toEqual({ status: 200, ticket: undefined });
   });
 
-  it('reserves bootstrap space per source beyond the old global ticket cap', () => {
-    const hub = createStudioAgentHub();
-    const issue = (source: string) =>
-      Boolean(hub.issueWsBootstrapToken({ headers: {}, socket: { remoteAddress: source } }));
-    try {
-      for (let i = 0; i < 600; i++) expect(issue(`source-${i}`)).toBe(true);
-      for (let i = 0; i < 8; i++) expect(issue('another-source')).toBe(true);
-      expect(issue('another-source')).toBe(false);
-      expect(issue('source-0')).toBe(true);
-    } finally {
-      hub.closeAll();
+  it('reserves bootstrap space per source, rotates per-client tickets, and rejects wildcard issuances', async () => {
+    const { hub, port } = await openHub({ requireWsBootstrap: true });
+    const reqFor = (source: string) => ({
+      headers: { host: `127.0.0.1:${port}` },
+      socket: { remoteAddress: source },
+    });
+    const issue = (source: string) => hub.issueWsBootstrapToken(reqFor(source));
+    // Missing request/client context must never issue a wildcard ticket.
+    expect(hub.issueWsBootstrapToken()).toBeNull();
+    expect(hub.issueWsBootstrapToken({ headers: {} })).toBeNull();
+
+    for (let i = 0; i < 600; i++) expect(Boolean(issue(`source-${i}`))).toBe(true);
+    // Repeated failed handshakes rotate the client's own oldest unused ticket instead of self-locking for TTL.
+    const tickets: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      const tok = issue('127.0.0.1');
+      expect(Boolean(tok)).toBe(true);
+      tickets.push(tok!);
     }
+    // Ticket #0 was rotated out while #8 remains usable and other sources stay unaffected.
+    await expect(
+      connectRawWsClient(port, undefined, undefined, undefined, {
+        'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${tickets[0]}`,
+      }),
+    ).rejects.toThrow(/403/);
+    const tab = await connectRawWsClient(port, undefined, undefined, undefined, {
+      'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${tickets[8]}`,
+    });
+    await tab.waitForMessage((m) => m.type === 'welcome');
+    expect(Boolean(issue('source-0'))).toBe(true);
   });
 
-  it('charges only successful issuances to the per-client minute window', async () => {
+  it('charges only successful issuances to the per-client minute window and reclaims consumed partition slots', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(10_000);
     const { hub, port } = await openHub({ requireWsBootstrap: true });
-    const issue = () => hub.issueWsBootstrapToken({
-      socket: { remoteAddress: '127.0.0.1' },
-      headers: { host: `127.0.0.1:${port}` },
-    });
-    const ticket = issue();
-    for (let i = 1; i < 8; i++) expect(Boolean(issue())).toBe(true);
-    for (let i = 0; i < 20; i++) expect(issue()).toBeNull();
-    await connectRawWsClient(port, undefined, undefined, undefined, {
-      'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${ticket}`,
-    });
-    expect(Boolean(issue())).toBe(true);
+    try {
+      const issue = (source = '127.0.0.1') =>
+        hub.issueWsBootstrapToken({
+          socket: { remoteAddress: source },
+          headers: { host: `127.0.0.1:${port}` },
+        });
+      // Exhaust the 20/min issuance budget; rejected 21st+ calls must not extend or recharge the window.
+      for (let i = 0; i < 20; i++) expect(Boolean(issue())).toBe(true);
+      for (let i = 0; i < 25; i++) expect(issue()).toBeNull();
+      clock.mockReturnValue(70_001);
+      const fresh = issue();
+      expect(Boolean(fresh)).toBe(true);
+      const tab = await connectRawWsClient(port, undefined, undefined, undefined, {
+        'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${fresh}`,
+      });
+      await tab.waitForMessage((m) => m.type === 'welcome');
+      tab.socket.destroy();
+
+      // Now hold one unconsumed ticket for '127.0.0.1', fill the table until a new source in
+      // '127.0.0.1''s partition is rejected, then consume '127.0.0.1''s ticket and confirm that
+      // the same rejected source can immediately reclaim the consumed slot.
+      const held = issue('127.0.0.1');
+      expect(Boolean(held)).toBe(true);
+      const rejectedSources: string[] = [];
+      for (let i = 0; i < 4000; i++) {
+        const src = `client-${i}`;
+        if (!issue(src)) {
+          rejectedSources.push(src);
+        }
+      }
+      expect(rejectedSources.length).toBeGreaterThan(0);
+      const tab2 = await connectRawWsClient(port, undefined, undefined, undefined, {
+        'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${held}`,
+      });
+      await tab2.waitForMessage((m) => m.type === 'welcome');
+      tab2.socket.destroy();
+      expect(rejectedSources.some((src) => Boolean(issue(src)))).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('keeps active pairing limits until their own time window expires', async () => {
@@ -11863,6 +11911,61 @@ describe('Studio Agent Hub regressions', () => {
       clock.mockRestore();
       hub.closeAll();
     }
+  });
+
+  it('preserves alreadyCommitted:false on inner ok:false apply_ops results over RPC and HTTP MCP', async () => {
+    const { port, url } = await openHub({ requirePairingCode: false });
+    const tab = await connectRawWsClient(port);
+    await tab.waitForMessage((m) => m.type === 'welcome');
+
+    const rpcReq = fetch(`${url}/__studio_agent/rpc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method: 'apply_ops', params: { ops: [] } }),
+    }).then((r) => r.json());
+    const req1 = await tab.waitForMessage((m) => m.type === 'rpc_request');
+    tab.sendJson({
+      type: 'rpc_result',
+      requestId: req1.requestId,
+      ok: true,
+      alreadyCommitted: false,
+      result: { ok: false, stage: 'validation', error: 'Invalid op' },
+    });
+    expect(await rpcReq).toMatchObject({
+      ok: true,
+      result: {
+        ok: false,
+        alreadyCommitted: false,
+        commitStatus: 'not_committed',
+      },
+    });
+
+    const mcpReq = fetch(`${url}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'studio_apply_ops', arguments: { ops: [] } },
+      }),
+    }).then((r) => r.json());
+    const req2 = await tab.waitForMessage(
+      (m) => m.type === 'rpc_request' && m.requestId !== req1.requestId,
+    );
+    tab.sendJson({
+      type: 'rpc_result',
+      requestId: req2.requestId,
+      ok: true,
+      alreadyCommitted: false,
+      result: { ok: false, stage: 'validation', error: 'Invalid op' },
+    });
+    const mcpBody = await mcpReq;
+    expect(JSON.parse(mcpBody.result.content[0].text)).toMatchObject({
+      ok: false,
+      alreadyCommitted: false,
+      commitStatus: 'not_committed',
+    });
   });
 
   it('retains the commit result when cancellation arrives during timeout grace', async () => {
@@ -12960,12 +13063,19 @@ describe('Studio Agent Hub regressions', () => {
       expect(spoofedOriginSock.written.join('')).toContain('403 Forbidden');
 
       // 2. Direct remote client WITH bootstrap token but bypassing trusted proxy (non-loopback socket) is rejected (403)
-      const directBypassToken = hub.issueWsBootstrapToken();
+      const directBypassToken = hub.issueWsBootstrapToken({
+        headers: {
+          host: 'allowed.example',
+          'x-forwarded-for': '203.0.113.11',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      });
+      expect(Boolean(directBypassToken)).toBe(true);
       const bypassSock = makeSock('203.0.113.11');
       server.emit(
         'upgrade',
         {
-          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(directBypassToken)}`,
+          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(directBypassToken!)}`,
           headers: {
             'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
             host: 'allowed.example',
@@ -12980,12 +13090,19 @@ describe('Studio Agent Hub regressions', () => {
       expect(bypassSock.written.join('')).toContain('403 Forbidden');
 
       // 3. Legitimate first tab arriving via local trusted proxy with single-use wsToken succeeds (101), replay fails (403)
-      const legitToken = hub.issueWsBootstrapToken();
+      const legitToken = hub.issueWsBootstrapToken({
+        headers: {
+          host: 'allowed.example',
+          'x-forwarded-for': '198.51.100.7',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      });
+      expect(Boolean(legitToken)).toBe(true);
       const legitSock = makeSock('127.0.0.1');
       server.emit(
         'upgrade',
         {
-          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(legitToken)}`,
+          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(legitToken!)}`,
           headers: {
             'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
             host: 'allowed.example',
@@ -13003,7 +13120,7 @@ describe('Studio Agent Hub regressions', () => {
       server.emit(
         'upgrade',
         {
-          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(legitToken)}`,
+          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(legitToken!)}`,
           headers: {
             'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
             host: 'allowed.example',

@@ -1,5 +1,10 @@
 import { tr } from '../i18n/index.ts';
-import { base64ToUint8Array, uint8ArrayToBase64 } from './bundle-ops.ts';
+import {
+  base64ToUint8Array,
+  buildAutoFontSetForBundle,
+  mergeMissingBuiltinFonts,
+  uint8ArrayToBase64,
+} from './bundle-ops.ts';
 import {
   archiveEntriesToBundle,
   bundleToArchiveEntries,
@@ -359,7 +364,134 @@ export type ProjectDelta = {
   deletePaths: string[];
 };
 
+export const KEEPALIVE_SAFE_LIMIT_BYTES = 60 * 1024;
+const deltaTextEncoder = new TextEncoder();
+
+type BaseEntrySource =
+  | { kind: 'file'; relPath: string; isSiblingFontSet: boolean }
+  | { kind: 'binary'; relPath: string }
+  | { kind: 'autoFontSet' }
+  | { kind: 'meta' };
+
+type BaseArchiveIndex = {
+  pathsByLower: Map<string, string>;
+  sourcesByLower: Map<string, BaseEntrySource>;
+  bytesByLower: Map<string, Uint8Array>;
+  autoFontSet: ReturnType<typeof buildAutoFontSetForBundle>;
+  hasCaseCollision: boolean;
+};
+
 const baseArchives = new WeakMap<LocalProjectSnapshot, ArchiveEntry[]>();
+const baseArchiveIndices = new WeakMap<LocalProjectSnapshot, BaseArchiveIndex>();
+
+function cleanRelativeArchivePath(relPath: string): string {
+  return relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+function encodeSidecarMetaBytes(meta: StudioSidecarMeta, projectName?: string): Uint8Array {
+  const effectiveMeta = projectName === undefined ? meta : { ...meta, projectName };
+  const cleanedMeta: Record<string, unknown> = { ...effectiveMeta };
+  if (
+    cleanedMeta.nodes &&
+    typeof cleanedMeta.nodes === 'object' &&
+    !Array.isArray(cleanedMeta.nodes) &&
+    Object.keys(cleanedMeta.nodes as Record<string, unknown>).length === 0
+  ) {
+    delete cleanedMeta.nodes;
+  }
+  if (
+    cleanedMeta.bindingFormats &&
+    typeof cleanedMeta.bindingFormats === 'object' &&
+    !Array.isArray(cleanedMeta.bindingFormats) &&
+    Object.keys(cleanedMeta.bindingFormats as Record<string, unknown>).length === 0
+  ) {
+    delete cleanedMeta.bindingFormats;
+  }
+  return deltaTextEncoder.encode(`${JSON.stringify(cleanedMeta, null, 2)}\n`);
+}
+
+function encodeJsonFileBytes(
+  jsonContent: unknown,
+  isSiblingFontSet: boolean,
+  autoFontSet: ReturnType<typeof buildAutoFontSetForBundle>,
+): Uint8Array {
+  const content =
+    isSiblingFontSet && autoFontSet
+      ? mergeMissingBuiltinFonts(jsonContent, autoFontSet)
+      : jsonContent;
+  const serialized =
+    typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`;
+  return deltaTextEncoder.encode(serialized);
+}
+
+function getBaseArchiveIndex(base: LocalProjectSnapshot): BaseArchiveIndex {
+  const cached = baseArchiveIndices.get(base);
+  if (cached) return cached;
+  const pathsByLower = new Map<string, string>();
+  const sourcesByLower = new Map<string, BaseEntrySource>();
+  let hasCaseCollision = false;
+  const register = (archivePath: string, source: BaseEntrySource) => {
+    const key = archivePath.toLowerCase();
+    if (pathsByLower.has(key)) hasCaseCollision = true;
+    pathsByLower.set(key, archivePath);
+    sourcesByLower.set(key, source);
+  };
+  let hasSiblingFontSet = false;
+  for (const relPath of Object.keys(base.bundle.files)) {
+    const clean = cleanRelativeArchivePath(relPath);
+    const isSiblingFontSet = clean === 'fontSet.json';
+    if (isSiblingFontSet) hasSiblingFontSet = true;
+    register(`runtime/${clean}`, { kind: 'file', relPath, isSiblingFontSet });
+  }
+  if (base.bundle.binaryAssets) {
+    for (const relPath of Object.keys(base.bundle.binaryAssets)) {
+      const clean = cleanRelativeArchivePath(relPath);
+      register(`runtime/${clean}`, { kind: 'binary', relPath });
+    }
+  }
+  const autoFontSet = buildAutoFontSetForBundle(base.bundle);
+  if (autoFontSet && !hasSiblingFontSet) {
+    register('runtime/fontSet.json', { kind: 'autoFontSet' });
+  }
+  register('studio.meta.json', { kind: 'meta' });
+  const index: BaseArchiveIndex = {
+    pathsByLower,
+    sourcesByLower,
+    bytesByLower: new Map(),
+    autoFontSet,
+    hasCaseCollision,
+  };
+  baseArchiveIndices.set(base, index);
+  return index;
+}
+
+function getBaseEntryBytes(
+  base: LocalProjectSnapshot,
+  index: BaseArchiveIndex,
+  key: string,
+): Uint8Array | undefined {
+  const cached = index.bytesByLower.get(key);
+  if (cached) return cached;
+  const source = index.sourcesByLower.get(key);
+  if (!source) return undefined;
+  let bytes: Uint8Array;
+  if (source.kind === 'file') {
+    bytes = encodeJsonFileBytes(
+      base.bundle.files[source.relPath],
+      source.isSiblingFontSet,
+      index.autoFontSet,
+    );
+  } else if (source.kind === 'binary') {
+    const raw = base.bundle.binaryAssets?.[source.relPath];
+    bytes = typeof raw === 'string' ? base64ToUint8Array(raw) : raw || new Uint8Array(0);
+  } else if (source.kind === 'autoFontSet') {
+    bytes = deltaTextEncoder.encode(`${JSON.stringify(index.autoFontSet, null, 2)}\n`);
+  } else {
+    bytes = encodeSidecarMetaBytes(base.meta, base.projectName);
+  }
+  index.bytesByLower.set(key, bytes);
+  return bytes;
+}
 
 function snapshotEntries(snapshot: LocalProjectSnapshot) {
   const { bundle, meta, projectName } = snapshot;
@@ -370,7 +502,7 @@ function snapshotEntries(snapshot: LocalProjectSnapshot) {
   );
 }
 
-export function prepareProjectDelta(
+function prepareProjectDeltaFull(
   base: LocalProjectSnapshot,
   next: LocalProjectSnapshot,
   inFlight?: ProjectDelta,
@@ -399,6 +531,149 @@ export function prepareProjectDelta(
       upsertEntries.push({ path: entry.path, base64: uint8ArrayToBase64(entry.data) });
     }
   }
+  return { upsertEntries, deletePaths: [...remaining.values()] };
+}
+
+export function prepareProjectDelta(
+  base: LocalProjectSnapshot,
+  next: LocalProjectSnapshot,
+  inFlight?: ProjectDelta,
+): ProjectDelta {
+  const baseIndex = getBaseArchiveIndex(base);
+  if (baseIndex.hasCaseCollision) {
+    return prepareProjectDeltaFull(base, next, inFlight);
+  }
+
+  // Detect any case-insensitive path collision in `next` up front; fall back if present.
+  const nextKeys = new Set<string>();
+  let hasNextSiblingFontSet = false;
+  for (const relPath of Object.keys(next.bundle.files)) {
+    const clean = cleanRelativeArchivePath(relPath);
+    if (clean === 'fontSet.json') hasNextSiblingFontSet = true;
+    const key = `runtime/${clean}`.toLowerCase();
+    if (nextKeys.has(key)) return prepareProjectDeltaFull(base, next, inFlight);
+    nextKeys.add(key);
+  }
+  if (next.bundle.binaryAssets) {
+    for (const relPath of Object.keys(next.bundle.binaryAssets)) {
+      const key = `runtime/${cleanRelativeArchivePath(relPath)}`.toLowerCase();
+      if (nextKeys.has(key)) return prepareProjectDeltaFull(base, next, inFlight);
+      nextKeys.add(key);
+    }
+  }
+
+  const remaining = new Map(baseIndex.pathsByLower);
+  const inFlightKeys = new Set<string>();
+  if (inFlight) {
+    for (const p of [...inFlight.deletePaths, ...inFlight.upsertEntries.map((e) => e.path)]) {
+      const key = p.toLowerCase();
+      remaining.set(key, p);
+      inFlightKeys.add(key);
+    }
+  }
+
+  const nextAutoFontSet =
+    next.bundle.files === base.bundle.files
+      ? baseIndex.autoFontSet
+      : buildAutoFontSetForBundle(next.bundle);
+  const upsertEntries: ProjectDelta['upsertEntries'] = [];
+
+  for (const [relPath, jsonContent] of Object.entries(next.bundle.files)) {
+    const clean = cleanRelativeArchivePath(relPath);
+    const archivePath = `runtime/${clean}`;
+    const key = archivePath.toLowerCase();
+    const isSiblingFontSet = clean === 'fontSet.json';
+    remaining.delete(key);
+    const touchedByInFlight = inFlightKeys.has(key);
+    if (
+      !touchedByInFlight &&
+      !isSiblingFontSet &&
+      base.bundle.files[relPath] === jsonContent &&
+      baseIndex.pathsByLower.get(key) === archivePath
+    ) {
+      continue;
+    }
+    const nextBytes = encodeJsonFileBytes(jsonContent, isSiblingFontSet, nextAutoFontSet);
+    const prevBytes = touchedByInFlight ? undefined : getBaseEntryBytes(base, baseIndex, key);
+    if (
+      !prevBytes ||
+      baseIndex.pathsByLower.get(key) !== archivePath ||
+      !sameUint8Array(prevBytes, nextBytes)
+    ) {
+      upsertEntries.push({ path: archivePath, base64: uint8ArrayToBase64(nextBytes) });
+    }
+  }
+
+  if (next.bundle.binaryAssets) {
+    for (const [relPath, rawBinary] of Object.entries(next.bundle.binaryAssets)) {
+      const clean = cleanRelativeArchivePath(relPath);
+      const archivePath = `runtime/${clean}`;
+      const key = archivePath.toLowerCase();
+      remaining.delete(key);
+      const touchedByInFlight = inFlightKeys.has(key);
+      if (
+        !touchedByInFlight &&
+        base.bundle.binaryAssets?.[relPath] === rawBinary &&
+        baseIndex.pathsByLower.get(key) === archivePath
+      ) {
+        continue;
+      }
+      const nextBytes =
+        typeof rawBinary === 'string' ? base64ToUint8Array(rawBinary) : rawBinary;
+      const prevBytes = touchedByInFlight ? undefined : getBaseEntryBytes(base, baseIndex, key);
+      if (
+        !prevBytes ||
+        baseIndex.pathsByLower.get(key) !== archivePath ||
+        !sameUint8Array(prevBytes, nextBytes)
+      ) {
+        upsertEntries.push({ path: archivePath, base64: uint8ArrayToBase64(nextBytes) });
+      }
+    }
+  }
+
+  if (nextAutoFontSet && !hasNextSiblingFontSet) {
+    const archivePath = 'runtime/fontSet.json';
+    const key = archivePath.toLowerCase();
+    remaining.delete(key);
+    const touchedByInFlight = inFlightKeys.has(key);
+    if (
+      touchedByInFlight ||
+      next.bundle.files !== base.bundle.files ||
+      baseIndex.pathsByLower.get(key) !== archivePath
+    ) {
+      const nextBytes = deltaTextEncoder.encode(`${JSON.stringify(nextAutoFontSet, null, 2)}\n`);
+      const prevBytes = touchedByInFlight ? undefined : getBaseEntryBytes(base, baseIndex, key);
+      if (
+        !prevBytes ||
+        baseIndex.pathsByLower.get(key) !== archivePath ||
+        !sameUint8Array(prevBytes, nextBytes)
+      ) {
+        upsertEntries.push({ path: archivePath, base64: uint8ArrayToBase64(nextBytes) });
+      }
+    }
+  }
+
+  {
+    const archivePath = 'studio.meta.json';
+    const key = archivePath;
+    remaining.delete(key);
+    const touchedByInFlight = inFlightKeys.has(key);
+    const sameMetaRef =
+      base.meta === next.meta &&
+      (base.projectName ?? base.meta.projectName) === (next.projectName ?? next.meta.projectName);
+    if (touchedByInFlight || !sameMetaRef || baseIndex.pathsByLower.get(key) !== archivePath) {
+      const nextBytes = encodeSidecarMetaBytes(next.meta, next.projectName);
+      const prevBytes = touchedByInFlight ? undefined : getBaseEntryBytes(base, baseIndex, key);
+      if (
+        !prevBytes ||
+        baseIndex.pathsByLower.get(key) !== archivePath ||
+        !sameUint8Array(prevBytes, nextBytes)
+      ) {
+        upsertEntries.push({ path: archivePath, base64: uint8ArrayToBase64(nextBytes) });
+      }
+    }
+  }
+
   return { upsertEntries, deletePaths: [...remaining.values()] };
 }
 
@@ -454,7 +729,8 @@ async function postSave(
   keepalive: boolean,
 ) {
   const body = JSON.stringify(request);
-  const keepaliveUsed = keepalive && new TextEncoder().encode(body).byteLength <= 60 * 1024;
+  const keepaliveUsed =
+    keepalive && deltaTextEncoder.encode(body).byteLength <= KEEPALIVE_SAFE_LIMIT_BYTES;
   const res = await fetch(apiUrl(endpoint), {
     method: 'POST',
     keepalive: keepaliveUsed,
@@ -470,6 +746,19 @@ async function postSave(
 }
 
 let saveRegistration: ServiceWorkerRegistration | undefined;
+
+export function isBackgroundSaveWorkerActive(): boolean {
+  const worker = saveRegistration?.active;
+  return Boolean(worker && worker.state !== 'redundant');
+}
+
+export function measureProjectDeltaRequestBytes(
+  dirPath: string,
+  expectedRevision: string,
+  delta: ProjectDelta,
+): number {
+  return deltaTextEncoder.encode(JSON.stringify({ dirPath, expectedRevision, ...delta })).byteLength;
+}
 
 export async function startLocalSaveWorker() {
   try {
@@ -487,20 +776,35 @@ export function submitProjectDelta(
   expectedRevision: string,
   delta: ProjectDelta,
   previous?: MessagePort,
-): { saved: Promise<ReturnType<typeof savedProject>>; receipt?: MessagePort } {
+  chainDepth = 1,
+): {
+  saved: Promise<ReturnType<typeof savedProject>>;
+  receipt?: MessagePort;
+  usedWorker: boolean;
+  keepaliveEligible: boolean;
+} {
   const request = { dirPath, expectedRevision, ...delta };
+  const keepaliveEligible =
+    deltaTextEncoder.encode(JSON.stringify(request)).byteLength <= KEEPALIVE_SAFE_LIMIT_BYTES;
   const worker = saveRegistration?.active;
   if (!worker || worker.state === 'redundant') {
     if (previous) throw new Error('The background save worker stopped during a write.');
-    return { saved: postSave('/__studio_fs/save-delta', request, 'full-studio', true) };
+    return {
+      saved: postSave('/__studio_fs/save-delta', request, 'full-studio', true),
+      usedWorker: false,
+      keepaliveEligible,
+    };
   }
 
   // Pass the preceding revision directly between worker jobs. It must not depend on a
   // continuation in a tab which may have closed or been put into the back/forward cache.
+  const depth = Math.max(1, Math.floor(chainDepth));
+  const priorWaitMs = Math.max(30000, Math.max(0, depth - 1) * 30000);
+  const initialReplyTimeoutMs = Math.max(60000, depth * 30000 + 10000);
   const reply = new MessageChannel();
   const receipt = new MessageChannel();
   try {
-    worker.postMessage({ type: 'save-delta', request }, [
+    worker.postMessage({ type: 'save-delta', request, priorWaitMs }, [
       reply.port2,
       receipt.port2,
       ...(previous ? [previous] : []),
@@ -509,20 +813,31 @@ export function submitProjectDelta(
     reply.port1.close();
     receipt.port1.close();
     if (previous) throw error;
-    return { saved: postSave('/__studio_fs/save-delta', request, 'full-studio', true) };
+    return {
+      saved: postSave('/__studio_fs/save-delta', request, 'full-studio', true),
+      usedWorker: false,
+      keepaliveEligible,
+    };
   }
   const saved = new Promise<SaveResponse>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      reply.port1.close();
-      reject(new Error('Timed out waiting for background save.'));
-    }, 60000);
+    const scheduleTimeout = (ms: number) =>
+      window.setTimeout(() => {
+        reply.port1.close();
+        reject(new Error('Timed out waiting for background save.'));
+      }, ms);
+    let timeout = scheduleTimeout(initialReplyTimeoutMs);
     reply.port1.onmessage = ({ data }) => {
+      if (data && typeof data === 'object' && data.type === 'started') {
+        window.clearTimeout(timeout);
+        timeout = scheduleTimeout(35000);
+        return;
+      }
       window.clearTimeout(timeout);
       reply.port1.close();
-      resolve(data);
+      resolve(data && typeof data === 'object' && data.type === 'result' ? data.result : data);
     };
   }).then((response) => savedProject(response, dirPath, 'full-studio'));
-  return { saved, receipt: receipt.port1 };
+  return { saved, receipt: receipt.port1, usedWorker: true, keepaliveEligible };
 }
 
 export async function saveLocalProjectViaServer(opts: {

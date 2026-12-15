@@ -91,7 +91,7 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 
 HTTP 请求竞争同一工程锁时会异步等待，最长 10 秒，超时返回 `423 PROJECT_LOCKED`。直接调用同步目录 API 时，锁被占用会立即抛出 `PROJECT_BUSY`。遇到 `409 DISK_CONFLICT` 或 `PROJECT_LOCK_LOST`，先重新读取磁盘状态，勿用旧修订覆盖。
 
-本地自动保存使用 `dist/studio-save-worker.js` 在关页后继续提交增量。浏览器禁用 Service Worker 时，小请求使用 `keepalive`，超过 60 KiB 的请求只能在前台完成。退出浏览器或停止服务可能中断保存。
+本地自动保存使用 `dist/studio-save-worker.js` 在关页后继续提交增量。浏览器禁用 Service Worker 或处于非安全上下文时，小请求使用 `keepalive`；超过 60 KiB 的增量无法在关页后继续，会在页面显示提示、触发 `beforeunload` 离开提醒，并写入带修订标记的浏览器恢复快照供下次打开校验。退出浏览器或停止服务仍可能中断保存。
 
 `studio_apply_ops` 和 `studio_undo_redo` 超时或取消后，Hub 最多再等 5 秒确认画布是否已修改。HTTP 和 stdio 工具错误中的 `commitStatus` 为 `committed`、`not_committed` 或 `unknown`。若为 `committed`，先检查 `partialResult` 中已完成的操作；若为 `unknown`，先用 `studio_get_context` 核对画布，避免重复执行。提交状态指画布历史，不代表已写入磁盘。
 
@@ -138,6 +138,12 @@ HTTP 请求竞争同一工程锁时会异步等待，最长 10 秒，超时返�
 3. 用 HTTPS 访问代理站点，首次打开时保留启动链接的 `?accessToken=…` 参数。浏览器通过验证后可用同站 Cookie 刷新页面。代理地址头只用于识别来源，不能代替访问令牌。不要在访问日志中记录该参数。
 4. 将 `/mcp` 转发到同一后端实例（保持 `POST` / `DELETE` / `OPTIONS` 与 `Mcp-Session-Id` / `MCP-Protocol-Version` 请求/响应头）。
 5. 强制配对模式下，`/mcp` 初始化、工具调用和 `/__studio_agent/status` 共享配对限流，超过阈值后返回 `429` 和 `Retry-After`。未携带有效 6 位配对码的工具调用返回 `401`。`/__studio_agent/status` 只返回匹配配对码的会话详情。
+
+### 回环与对外监听信任边界
+
+- **默认本机回环模式**（`127.0.0.1` / `localhost` 且未设置 `--access-token` 或可信反代）：假定本机进程可信。回环来源的 WebSocket 连接只需通过 `Origin` 校验，无需启动访问令牌或一次性票据。
+- **对外或反代发布模式**（监听 `0.0.0.0` / 非回环地址、启用 `BROOKESIA_STUDIO_TRUST_PROXY` 或显式设置 `--access-token`）：Node 启动器强制开启 `requireWsBootstrap`，包括本机回环 socket 在内的所有 WebSocket 连接都必须凭启动访问令牌换取一次性票据。
+- **直接嵌入 `createStudioAgentHub()`**：默认按本机可信模型工作；若自行绑定到非回环监听地址，调用方需显式传入 `requireWsBootstrap: true`，且 `issueWsBootstrapToken(req)` 必须传入带客户端来源信息的请求对象。
 
 ## 测试与质量门禁
 

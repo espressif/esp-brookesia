@@ -7,7 +7,10 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { prepareProjectDelta } from '../src/ir/local-directory-workspace.ts';
+import { bundleToArchiveEntries } from '../src/ir/package-archive.ts';
 import { createStudioAgentHub } from '../bin/studio-agent-hub.mjs';
 import {
   formatHttpUrl,
@@ -1011,6 +1014,184 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       )).toBe(false);
     });
   });
+
+  it('does not poison the Service Worker revision chain on pre-fetch or transport failure and allows long chains', async () => {
+    const workerCode = fs.readFileSync(
+      path.resolve(process.cwd(), 'public', 'studio-save-worker.js'),
+      'utf8',
+    );
+    const runWorkerHarness = (fetchImpl: (url: string, init: RequestInit) => Promise<unknown>) => {
+      let messageListener: ((ev: unknown) => void) | undefined;
+      const waits: Promise<unknown>[] = [];
+      const selfObj = {
+        location: { origin: 'http://127.0.0.1:5178' },
+        addEventListener: (type: string, fn: (ev: unknown) => void) => {
+          if (type === 'message') messageListener = fn;
+        },
+      };
+      vm.runInNewContext(workerCode, {
+        self: selfObj,
+        fetch: fetchImpl,
+        AbortSignal,
+        setTimeout,
+        clearTimeout,
+      });
+      const dispatch = (request: Record<string, unknown>, previous?: MessagePort, priorWaitMs?: number) => {
+        const reply = new MessageChannel();
+        const receipt = new MessageChannel();
+        const started = Promise.withResolvers<void>();
+        const result = Promise.withResolvers<{ status: number; data: Record<string, unknown> }>();
+        reply.port1.onmessage = ({ data }) => {
+          if (data?.type === 'started') {
+            started.resolve();
+            return;
+          }
+          reply.port1.close();
+          result.resolve(data?.type === 'result' ? data.result : data);
+        };
+        messageListener!({
+          origin: 'http://127.0.0.1:5178',
+          data: { type: 'save-delta', request, priorWaitMs },
+          ports: [reply.port2, receipt.port2, ...(previous ? [previous] : [])],
+          waitUntil: (p: Promise<unknown>) => waits.push(p),
+        });
+        return { started: started.promise, result: result.promise, receipt: receipt.port1 };
+      };
+      return { dispatch, flush: () => Promise.all(waits) };
+    };
+
+    // Case 1: Job 1 succeeds (R0 -> R1). Job 2 times out waiting on Job 1 (pre-fetch failure).
+    // Job 2 must NOT write back stale R0 to Job 3 and trigger a false 409 conflict.
+    const seenRevisions: string[] = [];
+    const releaseJob1 = Promise.withResolvers<void>();
+    const harness1 = runWorkerHarness(async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      seenRevisions.push(body.expectedRevision);
+      if (seenRevisions.length === 1) {
+        await releaseJob1.promise;
+        return { status: 200, ok: true, json: async () => ({ ok: true, revision: 'rev-1' }) };
+      }
+      return { status: 409, ok: false, json: async () => ({ ok: false, code: 'DISK_CONFLICT' }) };
+    });
+    const j1 = harness1.dispatch({ dirPath: '/proj', expectedRevision: 'rev-0', upsertEntries: [], deletePaths: [] });
+    const j2 = harness1.dispatch(
+      { dirPath: '/proj', expectedRevision: 'rev-0', upsertEntries: [], deletePaths: [] },
+      j1.receipt,
+      25,
+    );
+    const j3 = harness1.dispatch(
+      { dirPath: '/proj', expectedRevision: 'rev-0', upsertEntries: [], deletePaths: [] },
+      j2.receipt,
+      1000,
+    );
+    const r2 = await j2.result;
+    const r3 = await j3.result;
+    releaseJob1.resolve();
+    const r1 = await j1.result;
+    await harness1.flush();
+    expect(r1).toMatchObject({ status: 200, data: { ok: true, revision: 'rev-1' } });
+    expect(r2.status).toBe(503);
+    // Job 3 received retryable 503 instead of firing fetch with stale rev-0 and getting a false 409.
+    expect(r3.status).toBe(503);
+    expect(seenRevisions).toEqual(['rev-0']);
+
+    // Case 2: Explicit non-409 server rejection (500) preserves confirmed prior revision for Job 3.
+    const seen2: string[] = [];
+    const harness2 = runWorkerHarness(async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      seen2.push(body.expectedRevision);
+      if (seen2.length === 1) return { status: 200, ok: true, json: async () => ({ ok: true, revision: 'rev-1' }) };
+      if (seen2.length === 2) return { status: 500, ok: false, json: async () => ({ ok: false, error: 'Disk busy' }) };
+      return { status: 200, ok: true, json: async () => ({ ok: true, revision: 'rev-2' }) };
+    });
+    const a1 = harness2.dispatch({ dirPath: '/proj', expectedRevision: 'rev-0', upsertEntries: [], deletePaths: [] });
+    const a2 = harness2.dispatch({ dirPath: '/proj', expectedRevision: 'rev-0', upsertEntries: [], deletePaths: [] }, a1.receipt, 5000);
+    const a3 = harness2.dispatch({ dirPath: '/proj', expectedRevision: 'rev-0', upsertEntries: [], deletePaths: [] }, a2.receipt, 5000);
+    expect((await a1.result).status).toBe(200);
+    expect((await a2.result).status).toBe(500);
+    expect(await a3.result).toMatchObject({ status: 200, data: { ok: true, revision: 'rev-2' } });
+    await a3.started;
+    await harness2.flush();
+    expect(seen2).toEqual(['rev-0', 'rev-1', 'rev-1']);
+  });
+
+  it('computes reference-fast project deltas identical to full archive diffing', () => {
+    const sharedScreen = { version: '0.1.1', type: 'viewScreen', id: 'home', children: [] };
+    const editedBefore = { version: '0.1.1', type: 'viewScreen', id: 'detail', props: { text: 'a' } };
+    const editedAfter = { version: '0.1.1', type: 'viewScreen', id: 'detail', props: { text: 'b' } };
+    const bigPng = new Uint8Array(4096).fill(0x5a);
+    const meta = {
+      schemaVersion: '1.0',
+      projectName: 'FastDelta',
+      canvasResolution: { width: 480, height: 480, density: 1 },
+      screenShape: 'rect',
+    } as const;
+    const base = {
+      projectName: 'FastDelta',
+      meta: meta as never,
+      bundle: {
+        version: '0.1.1',
+        root: { version: '0.1.1', assets: ['screens/home.json', 'screens/detail.json'] },
+        files: {
+          'root.json': { version: '0.1.1', assets: ['screens/home.json', 'screens/detail.json'] },
+          'screens/home.json': sharedScreen,
+          'screens/detail.json': editedBefore,
+        },
+        binaryAssets: { 'images/bg.png': bigPng },
+      } as never,
+    };
+    const next = {
+      projectName: 'FastDelta',
+      meta: meta as never,
+      bundle: {
+        ...base.bundle,
+        files: {
+          ...base.bundle.files,
+          'screens/detail.json': editedAfter,
+        },
+      } as never,
+    };
+    const delta = prepareProjectDelta(base, next);
+    expect(delta.deletePaths).toEqual([]);
+    expect(delta.upsertEntries.map((e) => e.path)).toEqual(['runtime/screens/detail.json']);
+    const fullEntries = bundleToArchiveEntries(next.bundle, { ...next.meta, projectName: next.projectName }, 'full-studio');
+    const detailEntry = fullEntries.find((e) => e.path === 'runtime/screens/detail.json')!;
+    expect(Buffer.from(delta.upsertEntries[0].base64, 'base64')).toEqual(Buffer.from(detailEntry.data));
+  });
+
+  it.skipIf(!hasBrowserStudio)(
+    'warns, blocks beforeunload, and writes recovery snapshot when Service Worker is unavailable for >60 KiB deltas',
+    async () => {
+      await withBrowserStudio(async (page, url) => {
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, 'serviceWorker', {
+            get() {
+              throw new DOMException('Disabled by browser policy', 'SecurityError');
+            },
+          });
+          const schedule = window.setTimeout.bind(window);
+          window.setTimeout = (handler, delay, ...args) =>
+            schedule(handler, delay === 350 ? 60_000 : delay, ...args);
+        });
+        const { name } = await openAutoSaveFixture(page, url);
+        await page.context().route('**/__studio_fs/save-delta', async () => {
+          await new Promise(() => undefined);
+        });
+        await name.fill('Oversized ' + '文'.repeat(24000));
+        const prevented = await page.evaluate(() => {
+          const ev = new Event('beforeunload', { cancelable: true });
+          window.dispatchEvent(ev);
+          return ev.defaultPrevented;
+        });
+        expect(prevented).toBe(true);
+        await page.locator('[data-testid="project-save-status"].error').waitFor();
+        const hasRecovery = await page.evaluate(() =>
+          Object.keys(localStorage).some((k) => k.startsWith('brookesia_ui_studio_disk_recovery_v1:')),
+        );
+        expect(hasRecovery).toBe(true);
+      });
+    },
+  );
 
   it.skipIf(!hasBrowserStudio)('keeps saving when the browser denies Service Worker access', async () => {
     await withBrowserStudio(async (page, url) => {

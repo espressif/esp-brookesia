@@ -603,15 +603,24 @@ export function createStudioAgentHub(hubOpts = {}) {
     const cutoff = now - pairingRateWindowMs;
     const prev = pairingFailuresByClient.get(clientKey);
     if (!prev) {
-      // Insertion order is last failure time. Only expired windows can make room for a
-      // new source; otherwise even a full table cannot reset an existing client's limit.
+      // Only expired windows can make room for a new source; never evict active failure windows.
       if (pairingFailuresByClient.size >= MAX_PAIRING_CLIENTS) {
-        const [oldestKey, oldest] = pairingFailuresByClient.entries().next().value;
-        const remainingMs = oldest.at(-1) - cutoff;
-        if (remainingMs > 0) {
-          return { limited: true, retryAfterSec: Math.ceil(remainingMs / 1000) };
+        let minRemainingMs = Infinity;
+        for (const [key, list] of pairingFailuresByClient) {
+          const lastTs = list.at(-1) ?? 0;
+          const remainingMs = lastTs - cutoff;
+          if (remainingMs <= 0) {
+            pairingFailuresByClient.delete(key);
+          } else if (remainingMs < minRemainingMs) {
+            minRemainingMs = remainingMs;
+          }
         }
-        pairingFailuresByClient.delete(oldestKey);
+        if (pairingFailuresByClient.size >= MAX_PAIRING_CLIENTS) {
+          return {
+            limited: true,
+            retryAfterSec: Math.max(1, Math.ceil((Number.isFinite(minRemainingMs) ? minRemainingMs : pairingRateWindowMs) / 1000)),
+          };
+        }
       }
       return { limited: false, retryAfterSec: 0 };
     }
@@ -891,7 +900,10 @@ export function createStudioAgentHub(hubOpts = {}) {
   const bootstrapPartitions = Array.from({ length: 32 }, () => new Map());
   const partitionSalt = crypto.randomBytes(16);
   const MAX_CLIENTS_PER_PARTITION = 64;
-  const WS_BOOTSTRAP_TOKEN_TTL_MS = 5 * 60 * 1000;
+  const WS_BOOTSTRAP_TOKEN_TTL_MS =
+    Number.isFinite(hubOpts.wsBootstrapTokenTtlMs) && hubOpts.wsBootstrapTokenTtlMs > 0
+      ? hubOpts.wsBootstrapTokenTtlMs
+      : 60 * 1000;
   const MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT = 8;
   const WS_BOOTSTRAP_ISSUE_WINDOW_MS = 60 * 1000;
   const WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW = 20;
@@ -966,13 +978,21 @@ export function createStudioAgentHub(hubOpts = {}) {
     return bootstrapPartitions[hash[0] % bootstrapPartitions.length];
   }
 
+  function hasResolvableClientContext(req) {
+    if (!req || typeof req !== 'object') return false;
+    if (hasTrustedProxyHeader(req)) return true;
+    const remote = String(req?.socket?.remoteAddress || '').trim();
+    return remote.length > 0;
+  }
+
   function issueWsBootstrapToken(req) {
+    if (!hasResolvableClientContext(req)) return null;
     const now = Date.now();
-    const clientKey = req ? getClientRateLimitKey(req) : '';
+    const clientKey = getClientRateLimitKey(req);
     const host = req?.headers?.host;
     const hostHostname = normalizeHostName(host);
     if (host && !hostHostname) return null;
-    const viaProxy = req ? hasTrustedProxyHeader(req) : Boolean(trustProxyHeader);
+    const viaProxy = hasTrustedProxyHeader(req);
 
     // If allowedOrigins is configured and a request Host is supplied, compare normalized hostnames
     // (stripping default/forwarded ports) so valid origins with explicit/default ports are never rejected.
@@ -999,15 +1019,27 @@ export function createStudioAgentHub(hubOpts = {}) {
     }
     let client = clients.get(clientKey);
     if (!client) {
-      if (clients.size >= MAX_CLIENTS_PER_PARTITION) return null;
+      if (clients.size >= MAX_CLIENTS_PER_PARTITION) {
+        // Reclaim an idle entry whose tickets were already consumed and is not throttled.
+        for (const [key, entry] of clients) {
+          if (entry.tokens.size === 0 && entry.issued.length < WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW) {
+            clients.delete(key);
+            break;
+          }
+        }
+        if (clients.size >= MAX_CLIENTS_PER_PARTITION) return null;
+      }
       client = { tokens: new Map(), issued: [] };
       clients.set(clientKey, client);
     }
-    if (
-      client.issued.length >= WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW ||
-      client.tokens.size >= MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT
-    ) {
+    if (client.issued.length >= WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW) {
       return null;
+    }
+    // Keep per-client outstanding tickets bounded without self-locking on repeated handshake drops.
+    while (client.tokens.size >= MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT) {
+      const oldestTicket = client.tokens.keys().next().value;
+      if (!oldestTicket) break;
+      client.tokens.delete(oldestTicket);
     }
     const token = crypto.randomBytes(24).toString('base64url');
     client.tokens.set(token, {
@@ -1020,20 +1052,18 @@ export function createStudioAgentHub(hubOpts = {}) {
   }
 
   function consumeWsBootstrapToken(rawToken, req) {
-    if (typeof rawToken !== 'string') return false;
+    if (typeof rawToken !== 'string' || !hasResolvableClientContext(req)) return false;
     const clean = rawToken.trim();
     if (!clean) return false;
-    const clientKey = req ? getClientRateLimitKey(req) : '';
-    let tokens = bootstrapPartition(clientKey).get(clientKey)?.tokens;
-    // The embedding API also allows a ticket to be issued before a request is available.
-    if (!tokens?.has(clean)) tokens = bootstrapPartition('').get('')?.tokens;
+    const clientKey = getClientRateLimitKey(req);
+    const tokens = bootstrapPartition(clientKey).get(clientKey)?.tokens;
     const entry = tokens?.get(clean);
     if (!entry) return false;
     if (Date.now() >= entry.expiresAt) {
       tokens.delete(clean);
       return false;
     }
-    if (req && entry.viaProxy && !hasTrustedProxyHeader(req)) {
+    if (entry.viaProxy && !hasTrustedProxyHeader(req)) {
       return false;
     }
     if (entry.hostname && normalizeHostName(req?.headers?.host) !== entry.hostname) return false;
@@ -2292,6 +2322,19 @@ export function createStudioAgentHub(hubOpts = {}) {
             if (!pending || pending.sessionId !== sessionId) return;
             finishPendingRpc(msg.requestId, pending);
             if (msg.ok === true) {
+              if (
+                tracksWorkspaceCommit(pending.method) &&
+                msg.result &&
+                typeof msg.result === 'object' &&
+                msg.result.ok === false
+              ) {
+                const commitInfo = rpcCommitDetails({
+                  alreadyCommitted:
+                    typeof msg.alreadyCommitted === 'boolean' ? msg.alreadyCommitted : false,
+                });
+                pending.resolve({ ...msg.result, ...commitInfo });
+                return;
+              }
               pending.resolve(msg.result);
               return;
             }

@@ -224,6 +224,9 @@ import {
   probeLocalFsServer,
   resolveStartupWorkspacePath,
   saveLocalProjectViaServer,
+  KEEPALIVE_SAFE_LIMIT_BYTES,
+  isBackgroundSaveWorkerActive,
+  measureProjectDeltaRequestBytes,
   sameLocalDirectory,
   startLocalSaveWorker,
   submitProjectDelta,
@@ -1688,7 +1691,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   // Keep the newest draft until this exact edit is acknowledged. The debounce and exit
   // events submit the same object, so repeated lifecycle events cannot replay a write.
   const pendingDiskDraftRef = useRef<DiskDraft | null>(null);
-  const activeDiskSaveRef = useRef<{ draft: DiskDraft; receipt?: MessagePort } | null>(null);
+  const activeDiskSaveRef = useRef<{
+    draft: DiskDraft;
+    receipt?: MessagePort;
+    depth: number;
+    usedWorker: boolean;
+    keepaliveEligible: boolean;
+  } | null>(null);
   const foregroundWritesRef = useRef(0);
 
   useEffect(() => {
@@ -1735,10 +1744,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     crashRecoveryBackup,
   ]);
 
-  function startBoundWrite(draft: DiskDraft, previous?: MessagePort) {
+  function startBoundWrite(draft: DiskDraft, previous?: MessagePort, chainDepth = 1) {
     const { linked, projectName, bundle, meta, delta } = draft;
     const write = delta
-      ? submitProjectDelta(linked.dirPath, diskRevisionRef.current, delta, previous)
+      ? submitProjectDelta(linked.dirPath, diskRevisionRef.current, delta, previous, chainDepth)
       : {
           saved: saveLocalProjectViaServer({
             dirPath: linked.dirPath,
@@ -1748,8 +1757,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             expectedRevision: diskRevisionRef.current,
           }),
           receipt: undefined,
+          usedWorker: false,
+          keepaliveEligible: false,
         };
-    activeDiskSaveRef.current = { draft, receipt: write.receipt };
+    activeDiskSaveRef.current = {
+      draft,
+      receipt: write.receipt,
+      depth: write.usedWorker ? chainDepth : 1,
+      usedWorker: write.usedWorker,
+      keepaliveEligible: write.keepaliveEligible,
+    };
     return write.saved;
   }
 
@@ -1766,7 +1783,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const active = activeDiskSaveRef.current;
     const prior = diskSaveChainRef.current;
     if (active?.draft === draft) return prior;
-    const run = async (previous?: MessagePort): Promise<DiskAutoSaveResult> => {
+    const run = async (previous?: MessagePort, chainDepth = 1): Promise<DiskAutoSaveResult> => {
       if (generation !== workspaceGenRef.current || boundWorkspaceRef.current !== linked)
         return {
           ok: false,
@@ -1784,7 +1801,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       setSaveState((prev) => ({ ...prev, status: 'saving' }));
       try {
         // The worker serializes the actual writes. Apply their acknowledgements in order too.
-        const [, saved] = await Promise.all([prior, startBoundWrite(draft, previous)]);
+        const [, saved] = await Promise.all([prior, startBoundWrite(draft, previous, chainDepth)]);
         if (boundWorkspaceRef.current === linked && generation === workspaceGenRef.current) {
           diskRevisionRef.current = saved.revision;
           diskSnapshotRef.current = { projectName, bundle, meta };
@@ -1797,7 +1814,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         return { ok: true };
       } catch (err) {
         if (boundWorkspaceRef.current === linked && generation === workspaceGenRef.current) {
-          if (isDiskConflict(err)) recordDiskConflict(targetDirPath, err);
+          if (isDiskConflict(err)) {
+            recordDiskConflict(targetDirPath, err);
+          } else {
+            // Keep recovery snapshot refresh eligible and retry on the next lifecycle flush.
+            draft.backedUp = false;
+          }
           setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
         }
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -1811,7 +1833,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       !beforeOpen &&
       !foregroundWritesRef.current &&
       (!active || (active.draft.linked === linked && active.receipt));
-    const savedToDisk = canHandOff ? run(active?.receipt) : prior.then(() => run());
+    const nextDepth = canHandOff && active?.receipt ? active.depth + 1 : 1;
+    const savedToDisk = canHandOff ? run(active?.receipt, nextDepth) : prior.then(() => run());
     diskSaveChainRef.current = savedToDisk;
     return savedToDisk;
   }
@@ -1882,7 +1905,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   appProjectRootRef.current = appProjectRoot;
 
   useEffect(() => {
-    const flushPendingPersistence = () => {
+    const flushPendingPersistence = (event?: Event) => {
       if (!diskHydratedRef.current || workspaceLoadInProgress() || crashRecoveryBackupRef.current) {
         return;
       }
@@ -1895,15 +1918,59 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const curRuntimeSource = importedRuntimeSourceDirRef.current;
 
       const draft = pendingDiskDraftRef.current;
+      const workerActive = isBackgroundSaveWorkerActive();
+      const oversizedWithoutWorker = Boolean(
+        curLinked &&
+          !workerActive &&
+          draft?.linked === curLinked &&
+          draft.delta &&
+          measureProjectDeltaRequestBytes(curLinked.dirPath, diskRevisionRef.current, draft.delta) >
+            KEEPALIVE_SAFE_LIMIT_BYTES,
+      );
       if (draft && draft.linked === curLinked && !diskConflictRef.current) {
         cancelDiskAutoSaveTimer();
         void queueDiskAutoSave(draft);
       }
+      const activeAfterFlush = activeDiskSaveRef.current;
+      const unbackgroundedOversized =
+        oversizedWithoutWorker ||
+        Boolean(
+          curLinked &&
+            activeAfterFlush &&
+            activeAfterFlush.draft.linked === curLinked &&
+            !activeAfterFlush.usedWorker &&
+            !activeAfterFlush.keepaliveEligible,
+        );
+      const foregroundWriteBlocked = Boolean(
+        curLinked && foregroundWritesRef.current > 0 && draft?.linked === curLinked,
+      );
+      if (unbackgroundedOversized) {
+        setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
+        setExportNotice({
+          kind: 'error',
+          message: tr(
+            '后台保存服务不可用且本次增量超过 60 KiB：请等待前台保存完成，否则下次打开将从浏览器恢复快照校验。',
+            'Background save worker is unavailable for this >60 KiB change: wait for foreground save to finish, or verify the recovery snapshot on next open.',
+          ),
+        });
+      }
+      if (event?.type === 'beforeunload' && (unbackgroundedOversized || foregroundWriteBlocked)) {
+        event.preventDefault();
+        (event as BeforeUnloadEvent).returnValue = '';
+      }
       const hadPendingBackup = browserBackupTimerRef.current !== null;
-      if (!hadPendingBackup && draft?.backedUp && draft.linked === curLinked) return;
+      if (
+        !hadPendingBackup &&
+        !unbackgroundedOversized &&
+        !foregroundWriteBlocked &&
+        draft?.backedUp &&
+        draft.linked === curLinked
+      )
+        return;
       const hasUnsavedDiskChanges = Boolean(
         curLinked &&
           (draft?.linked === curLinked ||
+            unbackgroundedOversized ||
             workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta)),
       );
       if (hadPendingBackup) {
@@ -1928,12 +1995,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushPendingPersistence();
     };
-    window.addEventListener('pagehide', flushPendingPersistence);
-    window.addEventListener('beforeunload', flushPendingPersistence);
+    const onPageHide = (event: PageTransitionEvent) => flushPendingPersistence(event);
+    const onBeforeUnload = (event: BeforeUnloadEvent) => flushPendingPersistence(event);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('pagehide', flushPendingPersistence);
-      window.removeEventListener('beforeunload', flushPendingPersistence);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
@@ -7707,8 +7776,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             });
           }
         } catch (error) {
-          if (bound && sameBound && boundWorkspaceRef.current === bound && isDiskConflict(error)) {
-            recordDiskConflict(bound.dirPath, error);
+          if (bound && sameBound && boundWorkspaceRef.current === bound) {
+            if (isDiskConflict(error)) {
+              recordDiskConflict(bound.dirPath, error);
+            } else if (boundDraft && generation === workspaceGenRef.current) {
+              boundDraft.backedUp = false;
+              if (!pendingDiskDraftRef.current) pendingDiskDraftRef.current = boundDraft;
+            }
           }
           throw error;
         } finally {
