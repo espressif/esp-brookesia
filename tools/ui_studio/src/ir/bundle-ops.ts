@@ -7554,6 +7554,114 @@ export function syncActionRenameInFlows(
   );
 }
 
+/**
+ * Rename an animation ID on `targetNodePath` and update every `startAnimation` / `stopAnimation`
+ * effect in the same screen that targets it (both `target: 'self'` on the same node and explicit
+ * `target: targetNodePath` from any sibling/ancestor/descendant node).
+ */
+export function renameAnimationIdInBundle(
+  bundle: JsonUiPackageBundle,
+  targetNodePath: string,
+  oldId: string,
+  newId: string,
+  animIndex?: number,
+): { bundle: JsonUiPackageBundle; updatedEffects: number } {
+  const trimmedOld = oldId.trim();
+  const trimmedNew = newId.trim();
+  if (!trimmedNew || trimmedOld === trimmedNew) {
+    return { bundle, updatedEffects: 0 };
+  }
+  const screenId = targetNodePath.split('/').filter(Boolean)[0];
+  if (!screenId) {
+    return { bundle, updatedEffects: 0 };
+  }
+
+  let updatedEffects = 0;
+  let renamed = false;
+
+  const rewriteEffects = (events: JsonUiEventBinding[] | undefined, nodePath: string) => {
+    if (!Array.isArray(events) || !trimmedOld) return events;
+    let changed = false;
+    const nextEvents = events.map((ev) => {
+      if (!Array.isArray(ev.effects)) return ev;
+      let effChanged = false;
+      const nextEffects = ev.effects.map((eff) => {
+        if (
+          (eff.type === 'startAnimation' || eff.type === 'stopAnimation') &&
+          eff.animationId === trimmedOld &&
+          (eff.target === targetNodePath ||
+            (nodePath === targetNodePath && (!eff.target || eff.target === 'self')))
+        ) {
+          effChanged = true;
+          updatedEffects += 1;
+          return { ...eff, animationId: trimmedNew };
+        }
+        return eff;
+      });
+      if (!effChanged) return ev;
+      changed = true;
+      return { ...ev, effects: nextEffects };
+    });
+    return changed ? nextEvents : events;
+  };
+
+  const walk = (node: JsonUiNode, currentPath: string): JsonUiNode => {
+    let nextNode = node;
+    if (currentPath === targetNodePath && Array.isArray(node.animations)) {
+      const idx =
+        animIndex !== undefined && animIndex >= 0 && animIndex < node.animations.length
+          ? animIndex
+          : node.animations.findIndex((a) => (a.id ?? '').trim() === trimmedOld);
+      if (idx >= 0) {
+        const nextAnims = [...node.animations];
+        nextAnims[idx] = { ...nextAnims[idx], id: trimmedNew };
+        nextNode = { ...nextNode, animations: nextAnims };
+        renamed = true;
+      }
+    }
+    const nextEvents = rewriteEffects(nextNode.events, currentPath);
+    if (nextEvents !== nextNode.events) {
+      nextNode = { ...nextNode, events: nextEvents };
+    }
+    if (Array.isArray(nextNode.children)) {
+      let childChanged = false;
+      const nextChildren = nextNode.children.map((ch) => {
+        const childPath = `${currentPath}/${ch.id || ''}`;
+        const updatedChild = walk(ch, childPath);
+        if (updatedChild !== ch) childChanged = true;
+        return updatedChild;
+      });
+      if (childChanged) {
+        nextNode = { ...nextNode, children: nextChildren };
+      }
+    }
+    return nextNode;
+  };
+
+  const nextFiles = { ...bundle.files };
+  for (const [filePath, raw] of Object.entries(bundle.files)) {
+    const asset = raw as Partial<JsonUiScreenAsset> | null;
+    if (asset?.type === 'viewScreen' && asset.id === screenId) {
+      const screenRootPath = `/${screenId}`;
+      const cloned = structuredClone(asset) as JsonUiScreenAsset;
+      if (cloned.node) {
+        cloned.node = walk(cloned.node, screenRootPath);
+      } else {
+        const updated = walk(cloned as unknown as JsonUiNode, screenRootPath);
+        Object.assign(cloned, updated);
+      }
+      if (renamed || updatedEffects > 0) {
+        nextFiles[filePath] = cloned;
+      }
+      break;
+    }
+  }
+
+  return renamed || updatedEffects > 0
+    ? { bundle: { ...bundle, files: nextFiles }, updatedEffects }
+    : { bundle, updatedEffects: 0 };
+}
+
 type FlowActionRename = {
   oldAction: string;
   newAction: string;

@@ -278,3 +278,41 @@ it('serializes two processes building the same version', async (ctx) => {
   expect(fs.readFileSync(input.sums, 'utf8')).toBe(`${sha}  ${path.basename(input.zip)}\n`);
   expect(fs.readdirSync(input.opts.outDir).filter((file) => file.includes('.lock'))).toEqual([]);
 });
+
+it('preserves executable bits on bin/*.mjs and launchers and produces byte-identical reproducible ZIPs', () => {
+  const dir1 = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-pack-repro-1-'));
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-pack-repro-2-'));
+  const distDir = path.join(dir1, 'dist');
+  fs.mkdirSync(path.join(distDir, 'wasm'), { recursive: true });
+  fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><html><head></head><body></body></html>');
+  fs.writeFileSync(path.join(distDir, 'studio-save-worker.js'), '// worker\n');
+  for (const asset of ['brookesia_gui_wasm.mjs', 'brookesia_gui_wasm.wasm', 'brookesia_gui_wasm.data']) {
+    fs.writeFileSync(path.join(distDir, 'wasm', asset), `fixture:${asset}`);
+  }
+  try {
+    const r1 = buildOfflineReleaseBundle({ version: '0.1.0', platform: 'portable', distDir, outDir: path.join(dir1, 'out') });
+    const r2 = buildOfflineReleaseBundle({ version: '0.1.0', platform: 'portable', distDir, outDir: path.join(dir2, 'out') });
+    expect(r1.sha256).toBe(r2.sha256);
+
+    const zip = fs.readFileSync(r1.offlineZip);
+    const end = zip.length - 22;
+    let cursor = zip.readUInt32LE(end + 16);
+    const count = zip.readUInt16LE(end + 10);
+    const modes = new Map<string, number>();
+    for (let i = 0; i < count; i++) {
+      const nameLen = zip.readUInt16LE(cursor + 28);
+      const name = zip.toString('utf8', cursor + 46, cursor + 46 + nameLen);
+      modes.set(name, (zip.readUInt32LE(cursor + 38) >>> 16) & 0o177777);
+      cursor += 46 + nameLen + zip.readUInt16LE(cursor + 30) + zip.readUInt16LE(cursor + 32);
+    }
+    const prefix = 'brookesia-ui-studio-v0.1.0-portable';
+    expect(modes.get(`${prefix}/bin/brookesia-ui-studio.mjs`)).toBe(0o100755);
+    expect(modes.get(`${prefix}/bin/brookesia-ui-studio-mcp.mjs`)).toBe(0o100755);
+    expect(modes.get(`${prefix}/start-studio.sh`)).toBe(0o100755);
+    expect(modes.get(`${prefix}/start-studio.command`)).toBe(0o100755);
+    expect(modes.get(`${prefix}/bin/studio-agent-hub.mjs`)).toBe(0o100644);
+  } finally {
+    fs.rmSync(dir1, { recursive: true, force: true });
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
+});

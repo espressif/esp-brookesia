@@ -638,7 +638,7 @@ export function computeFlexReorderTarget(params: {
 
   const isHorizontal = parentFrame.flexFlow === 'row' || parentFrame.flexFlow === 'rowWrap';
 
-  let insertIndex = orderedFrames.length;
+  let insertIndex = siblings.length;
   for (let i = 0; i < orderedFrames.length; i++) {
     const f = orderedFrames[i].frame;
     const mid = isHorizontal ? f.x + f.width / 2 : f.y + f.height / 2;
@@ -650,6 +650,12 @@ export function computeFlexReorderTarget(params: {
   }
 
   // Compute exact visual line coordinates in the gap
+  const findPrevFramed = () => {
+    for (let i = orderedFrames.length - 1; i >= 0; i--) {
+      if (orderedFrames[i].idx < insertIndex) return orderedFrames[i];
+    }
+    return undefined;
+  };
   let indicatorLine: FlexReorderCalculation['indicatorLine'];
   if (isHorizontal) {
     const y1 = parentFrame.contentY + 2;
@@ -661,12 +667,17 @@ export function computeFlexReorderTarget(params: {
       const last = orderedFrames[orderedFrames.length - 1].frame;
       lineX = Math.min(parentFrame.contentX + parentFrame.contentWidth, last.x + last.width + 4);
     } else {
-      const prevEntry = orderedFrames.find((e) => e.idx === insertIndex - 1);
+      const prevEntry = findPrevFramed();
       const nextEntry = orderedFrames.find((e) => e.idx === insertIndex);
       if (prevEntry && nextEntry) {
         lineX = Math.round((prevEntry.frame.x + prevEntry.frame.width + nextEntry.frame.x) / 2);
       } else if (nextEntry) {
         lineX = nextEntry.frame.x - 3;
+      } else if (prevEntry) {
+        lineX = Math.min(
+          parentFrame.contentX + parentFrame.contentWidth,
+          prevEntry.frame.x + prevEntry.frame.width + 3,
+        );
       } else {
         lineX = parentFrame.contentX;
       }
@@ -682,12 +693,17 @@ export function computeFlexReorderTarget(params: {
       const last = orderedFrames[orderedFrames.length - 1].frame;
       lineY = Math.min(parentFrame.contentY + parentFrame.contentHeight, last.y + last.height + 4);
     } else {
-      const prevEntry = orderedFrames.find((e) => e.idx === insertIndex - 1);
+      const prevEntry = findPrevFramed();
       const nextEntry = orderedFrames.find((e) => e.idx === insertIndex);
       if (prevEntry && nextEntry) {
         lineY = Math.round((prevEntry.frame.y + prevEntry.frame.height + nextEntry.frame.y) / 2);
       } else if (nextEntry) {
         lineY = nextEntry.frame.y - 3;
+      } else if (prevEntry) {
+        lineY = Math.min(
+          parentFrame.contentY + parentFrame.contentHeight,
+          prevEntry.frame.y + prevEntry.frame.height + 3,
+        );
       } else {
         lineY = parentFrame.contentY;
       }

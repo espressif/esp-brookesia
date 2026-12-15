@@ -26,6 +26,10 @@ export interface SavedWorkspaceSnapshot {
 
 export interface HydratedWorkspace {
   recoveryKey?: string;
+  /** Exact raw storage payload read from localStorage, used as stable discard identity. */
+  snapshotRaw?: string;
+  /** Binary asset keys skipped during decode due to corrupted base64 data. */
+  skippedBinaryAssets?: string[];
   projectName: string;
   activeScreenId: string;
   savedAt: number;
@@ -86,16 +90,29 @@ function decodeSnapshot(raw: string | null): HydratedWorkspace | null {
     ) {
       return null;
     }
-    const binaryAssets: Record<string, Uint8Array> | undefined =
-      parsed.binaryAssets && typeof parsed.binaryAssets === 'object'
-        ? Object.fromEntries(
-            Object.entries(parsed.binaryAssets).map(([k, v]) => [k, base64ToUint8Array(String(v))]),
-          )
-        : undefined;
+    let binaryAssets: Record<string, Uint8Array> | undefined;
+    const skippedBinaryAssets: string[] = [];
+    if (parsed.binaryAssets && typeof parsed.binaryAssets === 'object' && !Array.isArray(parsed.binaryAssets)) {
+      const decoded: Record<string, Uint8Array> = {};
+      for (const [k, v] of Object.entries(parsed.binaryAssets)) {
+        try {
+          if (typeof v !== 'string') throw new Error('Non-string binary asset payload');
+          decoded[k] = base64ToUint8Array(v);
+        } catch (err) {
+          skippedBinaryAssets.push(k);
+          console.warn(`[UI Studio] Skipped corrupted binary asset "${k}" in recovery snapshot:`, err);
+        }
+      }
+      if (Object.keys(decoded).length > 0) binaryAssets = decoded;
+    }
+    const savedAt =
+      typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0;
     return {
+      snapshotRaw: raw,
+      ...(skippedBinaryAssets.length > 0 ? { skippedBinaryAssets } : {}),
       projectName: parsed.projectName || parsed.meta.projectName || tr('未命名工程', 'Untitled Project'),
       activeScreenId: parsed.activeScreenId || '',
-      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+      savedAt,
       ...(typeof parsed.linkedDirPath === 'string' && parsed.linkedDirPath.trim()
         ? { linkedDirPath: parsed.linkedDirPath.trim() }
         : {}),
@@ -161,7 +178,16 @@ export function loadLinkedWorkspaceRecoveries(dirPath: string): HydratedWorkspac
 export function discardLinkedWorkspaceSnapshot(backup: HydratedWorkspace): void {
   if (!backup.recoveryKey) return;
   const storage = window.localStorage;
-  if (decodeSnapshot(storage.getItem(backup.recoveryKey))?.savedAt === backup.savedAt) {
+  const currentRaw = storage.getItem(backup.recoveryKey);
+  if (currentRaw === null) return;
+  if (backup.snapshotRaw !== undefined) {
+    if (currentRaw === backup.snapshotRaw) {
+      storage.removeItem(backup.recoveryKey);
+    }
+    return;
+  }
+  const current = decodeSnapshot(currentRaw);
+  if (current && current.savedAt === backup.savedAt) {
     storage.removeItem(backup.recoveryKey);
   }
 }

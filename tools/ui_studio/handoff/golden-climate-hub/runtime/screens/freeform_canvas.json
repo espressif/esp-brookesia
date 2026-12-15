@@ -19,7 +19,9 @@
     {
       "type": "container",
       "id": "status_pill",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "style": {
         "bgColor": "#16243B",
         "padding": "10dp"
@@ -90,7 +92,9 @@
     {
       "type": "container",
       "id": "thermo_widget",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "layout": {
         "type": "flex",
         "flexFlow": "column",
@@ -165,7 +169,9 @@
     {
       "type": "container",
       "id": "energy_widget",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "layout": {
         "type": "flex",
         "flexFlow": "column",
@@ -240,7 +246,9 @@
     {
       "type": "container",
       "id": "quick_action_box",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "layout": {
         "type": "flex",
         "flexFlow": "row",
@@ -277,7 +285,9 @@
     {
       "type": "button",
       "id": "boost_cta_btn",
-      "styleRefs": ["hub.pillButton"],
+      "styleRefs": [
+        "hub.pillButton"
+      ],
       "style": {
         "bgColor": "#0284C7",
         "borderColor": "#38BDF8"

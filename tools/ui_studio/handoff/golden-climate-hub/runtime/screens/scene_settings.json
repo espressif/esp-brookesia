@@ -56,7 +56,9 @@
         {
           "type": "button",
           "id": "back_hub_btn",
-          "styleRefs": ["hub.pillButton"],
+          "styleRefs": [
+            "hub.pillButton"
+          ],
           "layout": {
             "type": "flex",
             "flexFlow": "row",
@@ -99,7 +101,9 @@
     {
       "type": "container",
       "id": "zone_card_1",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "layout": {
         "type": "flex",
         "flexFlow": "row",
@@ -146,7 +150,9 @@
     {
       "type": "container",
       "id": "zone_card_2",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "layout": {
         "type": "flex",
         "flexFlow": "row",

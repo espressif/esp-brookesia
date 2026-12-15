@@ -9,6 +9,7 @@ import {
   importJsonUiPayload,
   listScreenFlowsInBundle,
   removeScreenFlowTransition,
+  renameAnimationIdInBundle,
   repairMissingConstantRefInBundle,
   updateNodeInBundle,
   updateScreenFlowInitial,
@@ -217,5 +218,65 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
       expect(res2.updatedScreens).toBe(1);
       expect(diagnoseBundleCompatibility(res2.bundle)).toEqual([]);
     }
+  });
+
+  it('renames animation IDs and updates both self and cross-node start/stopAnimation effects', () => {
+    const bundle = importJsonUiPayload(
+      JSON.stringify({
+        type: 'viewScreen',
+        id: 'anim_screen',
+        children: [
+          {
+            type: 'button',
+            id: 'card',
+            animations: [
+              {
+                id: 'anim_1',
+                trigger: 'manual',
+                property: 'opacity',
+                fromMode: 'absolute',
+                from: 100,
+                toMode: 'absolute',
+                to: 255,
+                duration: 240,
+                delay: 0,
+                easing: 'easeOut',
+                repeat: 0,
+                playback: false,
+              },
+            ],
+            events: [
+              {
+                type: 'clicked',
+                effects: [{ type: 'startAnimation', target: 'self', animationId: 'anim_1' }],
+              },
+            ],
+          },
+          {
+            type: 'button',
+            id: 'trigger_btn',
+            events: [
+              {
+                type: 'clicked',
+                effects: [
+                  { type: 'startAnimation', target: '/anim_screen/card', animationId: 'anim_1' },
+                  { type: 'stopAnimation', target: '/anim_screen/card', animationId: 'anim_1' },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const renamed = renameAnimationIdInBundle(bundle, '/anim_screen/card', 'anim_1', 'card_fade', 0);
+    expect(renamed.updatedEffects).toBe(3);
+    const screen = Object.values(renamed.bundle.files).find(
+      (f) => (f as { type?: string }).type === 'viewScreen',
+    ) as { children: Array<{ id: string; animations?: Array<{ id: string }>; events?: Array<{ effects?: Array<{ animationId?: string }> }> }> };
+    expect(screen.children[0].animations?.[0].id).toBe('card_fade');
+    expect(screen.children[0].events?.[0].effects?.[0].animationId).toBe('card_fade');
+    expect(screen.children[1].events?.[0].effects?.[0].animationId).toBe('card_fade');
+    expect(screen.children[1].events?.[0].effects?.[1].animationId).toBe('card_fade');
   });
 });

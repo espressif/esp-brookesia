@@ -3,7 +3,9 @@
   "id": "metric_tile",
   "node": {
     "type": "container",
-    "styleRefs": ["hub.card"],
+    "styleRefs": [
+      "hub.card"
+    ],
     "layout": {
       "type": "flex",
       "flexFlow": "column",

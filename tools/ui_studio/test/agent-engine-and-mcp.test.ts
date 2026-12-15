@@ -22052,4 +22052,127 @@ describe('Studio Agent browser regressions', () => {
       );
     },
   );
+
+  it('connects stdio MCP when BROOKESIA_STUDIO_URL contains userinfo by forwarding Authorization header', async () => {
+    const authHeaders: string[] = [];
+    const srv = http.createServer((req, res) => {
+      authHeaders.push(String(req.headers.authorization || ''));
+      if (req.url?.startsWith('/__studio_agent/status')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            requirePairingCode: false,
+            sessions: [{ sessionId: 'sess-auth', kernelStatus: 'ready' }],
+          }),
+        );
+        return;
+      }
+      if (req.url?.startsWith('/__studio_agent/rpc')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, sessionId: 'sess-auth', result: { ok: true, hello: 'userinfo' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const port = (srv.address() as net.AddressInfo).port;
+    const runtime = createStudioMcpRuntime({
+      studioUrl: `http://alice:s3cr%3At@127.0.0.1:${port}`,
+      autoOpen: false,
+    });
+    try {
+      const resp = await runtime.handleRpcMessage({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'studio_get_context', arguments: {} },
+      });
+      const parsed = JSON.parse(resp.result.content[0].text);
+      expect(parsed).toMatchObject({ ok: true, hello: 'userinfo' });
+      const expectedAuth = `Basic ${Buffer.from('alice:s3cr:t', 'utf8').toString('base64')}`;
+      expect(authHeaders.length).toBeGreaterThanOrEqual(2);
+      expect(authHeaders.every((h) => h === expectedAuth)).toBe(true);
+    } finally {
+      await runtime.shutdown();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  browserTest(
+    'cancels buffered inspector inputs on Escape, allows typing commas in dropdown options, and keeps event/animation IDs unique',
+    async (ctx) => {
+      const studio = await openStudio();
+      if (!studio) return ctx.skip();
+      const { page, rpc } = studio;
+
+      // Seed a screen with a label and a dropdown.
+      const seeded = await rpc('apply_ops', {
+        ops: [
+          {
+            op: 'upsert_screen',
+            screenId: 'ux_check',
+            replaceExisting: true,
+            activate: true,
+            layout: { type: 'flex', flexFlow: 'column', gap: '8dp' },
+            children: [
+              { type: 'label', id: 'lbl_esc', text: 'OriginalText' },
+              {
+                type: 'dropdown',
+                id: 'dd_opts',
+                dropdownProps: { options: ['Apple'], selectedIndex: 0 },
+              },
+            ],
+          },
+        ],
+      });
+      expect(seeded.ok).toBe(true);
+
+      // 1. Escape on BufferedInput must NOT commit the typed value.
+      await page.getByTestId('left-tab-layers').click();
+      await page.getByTestId('layer-row-/ux_check/lbl_esc').click();
+      const textInput = page.getByTestId('inspector-input-label-text');
+      await textInput.waitFor();
+      await textInput.click();
+      await textInput.fill('ShouldBeCancelled');
+      await textInput.press('Escape');
+      const afterEsc = await rpc('inspect_screen', { screenId: 'ux_check', includeScreenshot: false });
+      expect(JSON.stringify(afterEsc)).toContain('OriginalText');
+      expect(JSON.stringify(afterEsc)).not.toContain('ShouldBeCancelled');
+
+      // 2. Dropdown options input preserves typed commas and commits on Enter.
+      await page.getByTestId('layer-row-/ux_check/dd_opts').click();
+      const ddInput = page.getByTestId('dropdown-options-input');
+      await ddInput.waitFor();
+      await ddInput.click();
+      await ddInput.fill('');
+      await ddInput.type('Apple, Banana, Cherry');
+      expect(await ddInput.inputValue()).toBe('Apple, Banana, Cherry');
+      await ddInput.press('Enter');
+      await expect.poll(async () => {
+        const snap = await rpc('inspect_screen', { screenId: 'ux_check', includeScreenshot: false });
+        return JSON.stringify(snap);
+      }).toContain('Cherry');
+
+      // 3. Event action names stay unique after deleting index 0 and re-adding, and Escape cancels BufferedActionInput.
+      await page.getByTestId('right-tab-interaction').click();
+      await page.getByTestId('btn-add-event').click();
+      await page.getByTestId('btn-add-event').click();
+      await expect.poll(() => page.getByTestId('event-action-0').inputValue()).toBe('dd_opts_action_1');
+      await expect.poll(() => page.getByTestId('event-action-1').inputValue()).toBe('dd_opts_action_2');
+      const act0 = page.getByTestId('event-action-0');
+      await act0.click();
+      await act0.fill('renamed_cancelled');
+      await act0.press('Escape');
+      await expect.poll(() => act0.inputValue()).toBe('dd_opts_action_1');
+      await page.locator('[title="删除事件"], [title="Delete event"]').first().click();
+      await page.getByTestId('btn-add-event').click();
+      await expect.poll(async () => {
+        const a0 = await page.getByTestId('event-action-0').inputValue();
+        const a1 = await page.getByTestId('event-action-1').inputValue();
+        return Boolean(a0 && a1 && a0 !== a1);
+      }).toBe(true);
+    },
+  );
 });

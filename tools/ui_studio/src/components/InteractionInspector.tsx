@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Link2,
@@ -357,6 +357,8 @@ interface InteractionInspectorProps {
   onDetachTemplate?: (instancePath: string) => void;
   onMutateSelectedNode: (mutator: (node: JsonUiNode) => JsonUiNode, actionLabel?: string) => void;
   onRenameEventAction?: (eventIdx: number, oldAction: string, newAction: string) => void;
+  onRenameAnimationId?: (animIdx: number, oldId: string, newId: string) => void;
+  usedActions?: Set<string>;
   onRemoveEvent?: (eventIdx: number, removedAction?: string) => void;
   onWireNavigateToScreen: (widgetPath: string, targetScreenId: string) => void;
   onPlayAnimationPreview: (targetPath: string, anim: JsonUiAnimation) => void;
@@ -382,11 +384,17 @@ function BufferedActionInput({
   onCommit: (nextValue: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
+  const cancelledRef = useRef(false);
   useEffect(() => {
     setDraft(value);
   }, [value]);
 
   const flush = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setDraft(value);
+      return;
+    }
     if (draft !== value) {
       onCommit(draft);
     }
@@ -398,18 +406,43 @@ function BufferedActionInput({
       className='prop-input'
       placeholder={placeholder}
       value={draft}
-      onChange={(e) => setDraft(e.target.value)}
+      onFocus={() => {
+        cancelledRef.current = false;
+      }}
+      onChange={(e) => {
+        cancelledRef.current = false;
+        setDraft(e.target.value);
+      }}
       onBlur={flush}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
+          e.preventDefault();
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelledRef.current = true;
           setDraft(value);
           e.currentTarget.blur();
         }
       }}
     />
   );
+}
+
+function nextUniqueIdWithPrefix(used: Set<string>, prefix: string): string {
+  let n = 1;
+  while (used.has(`${prefix}_${n}`)) n += 1;
+  return `${prefix}_${n}`;
+}
+
+function collectUsedAnimationIds(animations: JsonUiAnimation[] | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const a of animations ?? []) {
+    const id = (a.id ?? '').trim();
+    if (id) ids.add(id);
+  }
+  return ids;
 }
 
 export function InteractionInspector({
@@ -438,6 +471,8 @@ export function InteractionInspector({
   onDetachTemplate,
   onMutateSelectedNode,
   onRenameEventAction,
+  onRenameAnimationId,
+  usedActions,
   onRemoveEvent,
   onWireNavigateToScreen,
   onPlayAnimationPreview,
@@ -798,10 +833,26 @@ export function InteractionInspector({
   ];
 
   const applyAnimationRecipe = (recipe: AnimationRecipe) => {
-    const nextAnim = recipe.build(animations.length + 1);
+    const usedIds = collectUsedAnimationIds(animations);
+    let candidateIdx = 1;
+    let nextAnim = recipe.build(candidateIdx);
+    while (nextAnim.id && usedIds.has(nextAnim.id)) {
+      candidateIdx += 1;
+      nextAnim = recipe.build(candidateIdx);
+    }
     onMutateSelectedNode(
       (n) => {
-        const nextAnimations = [...(n.animations ?? []), nextAnim];
+        const currentUsed = collectUsedAnimationIds(n.animations);
+        let uniqueAnim = nextAnim;
+        if (uniqueAnim.id && currentUsed.has(uniqueAnim.id)) {
+          let k = candidateIdx + 1;
+          uniqueAnim = recipe.build(k);
+          while (uniqueAnim.id && currentUsed.has(uniqueAnim.id)) {
+            k += 1;
+            uniqueAnim = recipe.build(k);
+          }
+        }
+        const nextAnimations = [...(n.animations ?? []), uniqueAnim];
         if (!recipe.wireClick) {
           return { ...n, animations: nextAnimations };
         }
@@ -810,7 +861,7 @@ export function InteractionInspector({
         const newEff: JsonUiEventEffect = {
           type: 'startAnimation',
           target: 'self',
-          animationId: nextAnim.id,
+          animationId: uniqueAnim.id,
         };
         if (clickIdx >= 0) {
           const prevEffs = Array.isArray(prevEvents[clickIdx].effects)
@@ -1021,15 +1072,24 @@ export function InteractionInspector({
             onClick={() =>
               onMutateSelectedNode((n) => {
                 const prev = n.events ?? [];
-                const suffix = prev.length + 1;
                 const cleanId = (n.id || 'node').replace(/[^a-zA-Z0-9_]/g, '_');
+                const taken = new Set<string>(usedActions ?? []);
+                for (const ev of prev) {
+                  if (ev.action?.trim()) taken.add(ev.action.trim());
+                }
+                for (const f of flows) {
+                  for (const t of f.flow.transitions ?? []) {
+                    if (t.action?.trim()) taken.add(t.action.trim());
+                  }
+                }
+                const action = nextUniqueIdWithPrefix(taken, `${cleanId}_action`);
                 return {
                   ...n,
                   events: [
                     ...prev,
                     {
                       type: 'clicked',
-                      action: `${cleanId}_action_${suffix}`,
+                      action,
                       effects: [],
                     },
                   ],
@@ -1408,12 +1468,13 @@ export function InteractionInspector({
                 onMutateSelectedNode(
                   (n) => {
                     const prev = n.animations ?? [];
+                    const nextId = nextUniqueIdWithPrefix(collectUsedAnimationIds(prev), 'anim');
                     return {
                       ...n,
                       animations: [
                         ...prev,
                         {
-                          id: `anim_${prev.length + 1}`,
+                          id: nextId,
                           trigger: 'mount',
                           property: 'opacity',
                           fromMode: 'absolute',
@@ -1787,12 +1848,51 @@ export function InteractionInspector({
                   </summary>
                   <div className='prop-grid' style={{ marginTop: 6 }}>
                     <span className='prop-label'>{tr('动画 ID', 'Animation ID')}</span>
-                    <input
-                      data-testid={`anim-id-${aIdx}`}
-                      className='prop-input'
+                    <BufferedActionInput
+                      testId={`anim-id-${aIdx}`}
                       value={anim.id ?? ''}
                       placeholder='anim_1'
-                      onChange={(e) => updateAnimationAt(aIdx, { id: e.target.value })}
+                      onCommit={(nextRaw) => {
+                        const trimmedNew = nextRaw.trim();
+                        const trimmedOld = (anim.id ?? '').trim();
+                        if (!trimmedNew || trimmedNew === trimmedOld) return;
+                        const otherIds = new Set(
+                          animations
+                            .filter((_, idx) => idx !== aIdx)
+                            .map((a) => (a.id ?? '').trim())
+                            .filter(Boolean),
+                        );
+                        if (otherIds.has(trimmedNew)) return;
+                        if (onRenameAnimationId) {
+                          onRenameAnimationId(aIdx, trimmedOld, trimmedNew);
+                          return;
+                        }
+                        onMutateSelectedNode((n) => {
+                          const nextAnims = [...(n.animations ?? [])];
+                          if (!nextAnims[aIdx]) return n;
+                          nextAnims[aIdx] = { ...nextAnims[aIdx], id: trimmedNew };
+                          const nextEvents = Array.isArray(n.events)
+                            ? n.events.map((ev) =>
+                                Array.isArray(ev.effects)
+                                  ? {
+                                      ...ev,
+                                      effects: ev.effects.map((eff) =>
+                                        (eff.type === 'startAnimation' ||
+                                          eff.type === 'stopAnimation') &&
+                                        eff.animationId === trimmedOld &&
+                                        (!eff.target ||
+                                          eff.target === 'self' ||
+                                          eff.target === selectedPath)
+                                          ? { ...eff, animationId: trimmedNew }
+                                          : eff,
+                                      ),
+                                    }
+                                  : ev,
+                              )
+                            : n.events;
+                          return { ...n, animations: nextAnims, events: nextEvents };
+                        });
+                      }}
                     />
 
                     <span className='prop-label'>{tr('变化属性', 'Property')}</span>

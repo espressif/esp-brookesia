@@ -5,7 +5,10 @@
       "id": "zh_CN",
       "kind": "file",
       "src": "NotoSansSC-Regular.subset.ttf",
-      "languages": ["en", "zh_CN"]
+      "languages": [
+        "en",
+        "zh_CN"
+      ]
     }
   ]
 }

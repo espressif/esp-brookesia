@@ -184,6 +184,7 @@ import {
   repairMissingConstantRefInBundle,
   repairNodeFontToZhInBundle,
   replaceImageAssetInBundle,
+  renameAnimationIdInBundle,
   resetTemplateOverrideInBundle,
   type ScreenSkeletonPreset,
   type ScreenStaggerPresetStyle,
@@ -5231,7 +5232,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (e.key === 'Alt') {
         setAltPressed(true);
       }
-      if (isEditableFocusedElement()) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        isEditableFocusedElement() ||
+        (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) ||
+        target?.isContentEditable
+      )
+        return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -6775,6 +6782,28 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       );
     },
     [commitBundleTransform, editScreen, primarySelectedPath],
+  );
+
+  const handleRenameAnimationId = useCallback(
+    (animIdx: number, oldId: string, newId: string) => {
+      if (!primarySelectedPath) return;
+      const trimmedNew = newId.trim();
+      const trimmedOld = oldId.trim();
+      if (!trimmedNew || trimmedNew === trimmedOld) return;
+      const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
+      commitBundleTransform(
+        (latest) =>
+          renameAnimationIdInBundle(latest, primarySelectedPath, trimmedOld, trimmedNew, animIdx)
+            .bundle,
+        undefined,
+        undefined,
+        {
+          label: bi(`重命名 ${nodeId} 动画 ID`, `Rename animation ID on ${nodeId}`),
+          coalesceKey: `rename-anim:${primarySelectedPath}:${animIdx}`,
+        },
+      );
+    },
+    [commitBundleTransform, primarySelectedPath],
   );
 
   const handleRemoveEvent = useCallback(
@@ -11779,6 +11808,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                   mutateSelectedNode(mut, label, undefined, false);
                 }}
                 onRenameEventAction={handleRenameEventAction}
+                onRenameAnimationId={handleRenameAnimationId}
+                usedActions={collectUsedActionsInBundle(bundle, sidecarMeta.canvasResolution)}
                 onRemoveEvent={handleRemoveEvent}
                 onWireNavigateToScreen={handleWireNavigateToScreen}
                 onPlayAnimationPreview={(path, anim) => void handlePlayAnimationPreview(path, anim)}

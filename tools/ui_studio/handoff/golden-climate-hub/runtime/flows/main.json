@@ -1,16 +1,24 @@
 {
   "type": "screenFlow",
   "id": "main",
-  "screens": ["climate_hub", "freeform_canvas", "scene_settings"],
+  "screens": [
+    "climate_hub",
+    "freeform_canvas",
+    "scene_settings"
+  ],
   "initial": "climate_hub",
   "transitions": [
     {
-      "from": ["climate_hub"],
+      "from": [
+        "climate_hub"
+      ],
       "action": "open_scenes",
       "to": "scene_settings"
     },
     {
-      "from": ["scene_settings"],
+      "from": [
+        "scene_settings"
+      ],
       "action": "back_hub",
       "to": "climate_hub"
     }

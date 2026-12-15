@@ -106,6 +106,14 @@ export function createStudioMcpRuntime(cfg = {}) {
   const rawExplicitUrl = (cfg.studioUrl || process.env.BROOKESIA_STUDIO_URL || '').trim();
   let explicitUrl = rawExplicitUrl.replace(/\/+$/, '');
   let codeFromExplicitUrl = '';
+  let explicitAuthHeader = '';
+  const safeDecodeUserInfo = (part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  };
   if (rawExplicitUrl) {
     try {
       const parsedExplicit = new URL(rawExplicitUrl);
@@ -114,6 +122,13 @@ export function createStudioMcpRuntime(cfg = {}) {
         parsedExplicit.searchParams.get('sessionCode') ||
         ''
       ).trim();
+      if (parsedExplicit.username || parsedExplicit.password) {
+        const user = safeDecodeUserInfo(parsedExplicit.username);
+        const pass = safeDecodeUserInfo(parsedExplicit.password);
+        explicitAuthHeader = `Basic ${Buffer.from(`${user}:${pass}`, 'utf8').toString('base64')}`;
+        parsedExplicit.username = '';
+        parsedExplicit.password = '';
+      }
       parsedExplicit.search = '';
       parsedExplicit.hash = '';
       // Strip trailing /mcp if user pasted the Streamable HTTP MCP URL into BROOKESIA_STUDIO_URL
@@ -123,6 +138,10 @@ export function createStudioMcpRuntime(cfg = {}) {
       // Keep raw value; redactUrlCredentials will mask any sensitive query/userinfo in errors
     }
   }
+  const authHeadersForBase = (baseUrl) =>
+    explicitAuthHeader && explicitUrl && baseUrl === explicitUrl
+      ? { Authorization: explicitAuthHeader }
+      : {};
   const defaultSessionCode = (
     cfg.sessionCode ||
     process.env.BROOKESIA_STUDIO_CODE ||
@@ -139,7 +158,7 @@ export function createStudioMcpRuntime(cfg = {}) {
     const timer = setInterval(() => {
       void fetchJsonWithTimeout(
         `${baseUrl}/__studio_agent/stdio`,
-        { method: 'POST', headers: stdioLeaseHeaders },
+        { method: 'POST', headers: { ...stdioLeaseHeaders, ...authHeadersForBase(baseUrl) } },
         1500,
       );
     }, 10000);
@@ -169,7 +188,10 @@ export function createStudioMcpRuntime(cfg = {}) {
   }
 
   async function probeStatus(baseUrl, sessionCode = '', reportRefusal = false) {
-    const headers = sessionCode ? { 'X-Studio-Pairing-Code': sessionCode } : {};
+    const headers = {
+      ...authHeadersForBase(baseUrl),
+      ...(sessionCode ? { 'X-Studio-Pairing-Code': sessionCode } : {}),
+    };
     const resp = await fetchJsonWithTimeout(
       `${baseUrl}/__studio_agent/status`,
       { headers },
@@ -462,7 +484,7 @@ export function createStudioMcpRuntime(cfg = {}) {
       `${baseUrl}/__studio_agent/rpc`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeadersForBase(baseUrl) },
         body: JSON.stringify({
           method,
           params,
@@ -597,7 +619,7 @@ export function createStudioMcpRuntime(cfg = {}) {
           `${baseUrl}/__studio_agent/cancel`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeadersForBase(baseUrl) },
             body: JSON.stringify({ cancelKey }),
           },
           1500,
@@ -744,7 +766,7 @@ export function createStudioMcpRuntime(cfg = {}) {
         clearInterval(timer);
         return fetchJsonWithTimeout(
           `${baseUrl}/__studio_agent/stdio`,
-          { method: 'DELETE', headers: stdioLeaseHeaders },
+          { method: 'DELETE', headers: { ...stdioLeaseHeaders, ...authHeadersForBase(baseUrl) } },
           1500,
         );
       }),

@@ -595,13 +595,15 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function toDosTimeDate(date = new Date()) {
-  const year = Math.max(1980, Math.min(2107, date.getFullYear()));
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
-  const seconds = Math.floor(date.getSeconds() / 2);
+const DETERMINISTIC_ZIP_DATE = new Date(Date.UTC(2020, 0, 1, 0, 0, 0));
+
+function toDosTimeDate(date = DETERMINISTIC_ZIP_DATE) {
+  const year = Math.max(1980, Math.min(2107, date.getUTCFullYear()));
+  const month = date.getUTCMonth() + 1;
+  const day = date.getUTCDate();
+  const hours = date.getUTCHours();
+  const minutes = date.getUTCMinutes();
+  const seconds = Math.floor(date.getUTCSeconds() / 2);
   return {
     dosTime: (hours << 11) | (minutes << 5) | seconds,
     dosDate: ((year - 1980) << 9) | (month << 5) | day,
@@ -689,6 +691,10 @@ function buildZip(entries) {
   return output;
 }
 
+function hasUnixShebang(bytes) {
+  return bytes.length >= 2 && bytes[0] === 0x23 && bytes[1] === 0x21;
+}
+
 function collectFilesRecursive(dir, basePrefix) {
   const out = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -702,11 +708,20 @@ function collectFilesRecursive(dir, basePrefix) {
     if (entry.isDirectory()) {
       out.push(...collectFilesRecursive(full, rel));
     } else if (entry.isFile()) {
+      const stat = fs.statSync(full);
+      const data = fs.readFileSync(full);
+      // On POSIX hosts, derive the normalized exec bit directly from source file mode.
+      // On Windows (where NTFS has no POSIX +x bits), fall back to shebang / Unix launcher / runtime binary detection.
       const isUnixExe =
-        entry.name.endsWith('.sh') || entry.name.endsWith('.command') || entry.name === 'node';
+        process.platform !== 'win32'
+          ? (stat.mode & 0o111) !== 0
+          : entry.name.endsWith('.sh') ||
+            entry.name.endsWith('.command') ||
+            entry.name === 'node' ||
+            hasUnixShebang(data);
       out.push({
         relPath: rel,
-        data: fs.readFileSync(full),
+        data,
         executable: isUnixExe,
       });
     }
@@ -940,7 +955,7 @@ function updateChecksumsAtomically(sumsPath, zipFileName, sha256, refreshBuildLo
   );
 }
 
-function verifyRequiredZipAssets(bytes, bundleName, requiredAssets) {
+function verifyRequiredZipAssets(bytes, bundleName, requiredAssets, opts = {}) {
   const zip = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // buildZip emits an uncommented ZIP32 end record.
   const end = zip.length - 22;
@@ -948,18 +963,44 @@ function verifyRequiredZipAssets(bytes, bundleName, requiredAssets) {
   let cursor = zip.readUInt32LE(end + 16);
   const centralStart = cursor;
   const count = zip.readUInt16LE(end + 10);
-  const missing = new Set(requiredAssets.map((rel) => `${bundleName}/dist/${rel}`));
+  const isWinTarget = Boolean(opts.platform && String(opts.platform).startsWith('win-'));
+  const bundledRuntime = Boolean(opts.bundledRuntime);
+  const requiredEntries = new Set([
+    ...requiredAssets.map((rel) => `${bundleName}/dist/${rel}`),
+    ...SERVER_BIN_FILES.map((file) => `${bundleName}/bin/${file}`),
+    `${bundleName}/package.json`,
+    `${bundleName}/README.txt`,
+    `${bundleName}/start-studio.bat`,
+    `${bundleName}/start-studio.sh`,
+    `${bundleName}/start-studio.command`,
+    ...(bundledRuntime
+      ? [
+          `${bundleName}/runtime/LICENSE`,
+          `${bundleName}/runtime/${isWinTarget ? 'node.exe' : 'node'}`,
+        ]
+      : []),
+  ]);
+  const requiredExecutables = new Set([
+    `${bundleName}/start-studio.sh`,
+    `${bundleName}/start-studio.command`,
+    `${bundleName}/bin/brookesia-ui-studio.mjs`,
+    `${bundleName}/bin/brookesia-ui-studio-mcp.mjs`,
+    ...(bundledRuntime && !isWinTarget ? [`${bundleName}/runtime/node`] : []),
+  ]);
+  const missing = new Set(requiredEntries);
+  const badExecMode = [];
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > end || zip.readUInt32LE(cursor) !== 0x02014b50) {
       throw new Error('Invalid release ZIP central directory.');
     }
     const nameLength = zip.readUInt16LE(cursor + 28);
     const name = zip.toString('utf8', cursor + 46, cursor + 46 + nameLength);
-    if (missing.has(name)) {
+    if (missing.has(name) || requiredExecutables.has(name)) {
       const local = zip.readUInt32LE(cursor + 42);
       const compressed = zip.readUInt32LE(cursor + 20);
+      const unixMode = (zip.readUInt32LE(cursor + 38) >>> 16) & 0o177777;
       if (
-        ((zip.readUInt32LE(cursor + 38) >>> 16) & 0o170000) !== 0o100000 ||
+        (unixMode & 0o170000) !== 0o100000 ||
         local + 30 > centralStart ||
         zip.readUInt32LE(local) !== 0x04034b50 ||
         zip.readUInt16LE(local + 26) !== nameLength ||
@@ -968,13 +1009,21 @@ function verifyRequiredZipAssets(bytes, bundleName, requiredAssets) {
       ) {
         throw new Error('Invalid release ZIP entry: ' + name);
       }
+      if (requiredExecutables.has(name) && (unixMode & 0o111) !== 0o111) {
+        badExecMode.push(`${name} (mode ${unixMode.toString(8)})`);
+      }
       missing.delete(name);
     }
     cursor += 46 + nameLength + zip.readUInt16LE(cursor + 30) + zip.readUInt16LE(cursor + 32);
   }
   if (missing.size) {
     throw new Error(
-      '[package-offline] Release ZIP is missing required dist assets: ' + [...missing],
+      '[package-offline] Release ZIP is missing required bundle entries: ' + [...missing],
+    );
+  }
+  if (badExecMode.length) {
+    throw new Error(
+      '[package-offline] Release ZIP executable entries missing +x mode: ' + badExecMode.join(', '),
     );
   }
 }
@@ -1065,7 +1114,15 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
     if (!fs.existsSync(src)) {
       throw new Error(`[package-offline] Missing required server module: ${src}`);
     }
-    fs.copyFileSync(src, path.join(outBinDir, file));
+    const dst = path.join(outBinDir, file);
+    fs.copyFileSync(src, dst);
+    const srcStat = fs.statSync(src);
+    const isExe = (srcStat.mode & 0o111) !== 0 || hasUnixShebang(fs.readFileSync(src));
+    try {
+      fs.chmodSync(dst, isExe ? 0o755 : 0o644);
+    } catch {
+      // Windows chmod is a no-op
+    }
   }
 
   // 3. Copy package.json (minimal version metadata) and AI Agent SKILL.md
@@ -1141,10 +1198,15 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   if (!bundledIndex) throw new Error('[package-offline] Missing bundled dist/index.html.');
   const zipBytes = buildZip(entries);
   refreshBuildLock();
-  verifyRequiredZipAssets(zipBytes, bundleName, [
-    ...REQUIRED_DIST_ASSETS,
-    ...listLocalStudioAssets(bundledIndex.data.toString('utf8')),
-  ]);
+  verifyRequiredZipAssets(
+    zipBytes,
+    bundleName,
+    [
+      ...REQUIRED_DIST_ASSETS,
+      ...listLocalStudioAssets(bundledIndex.data.toString('utf8')),
+    ],
+    { platform, bundledRuntime },
+  );
   writeFileAtomic(outZip, zipBytes, refreshBuildLock);
   refreshBuildLock();
 

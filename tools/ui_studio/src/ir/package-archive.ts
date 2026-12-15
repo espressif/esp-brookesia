@@ -118,13 +118,17 @@ export function computeCrc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function toDosTimeDate(date = new Date()): { dosTime: number; dosDate: number } {
-  const year = Math.min(2107, Math.max(1980, date.getFullYear()));
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
-  const seconds = Math.floor(date.getSeconds() / 2);
+// Fixed UTC DOS epoch (2020-01-01 00:00:00 UTC) so identical archive inputs produce
+// byte-identical ZIPs and SHA-256 digests across machines and timezones.
+const DETERMINISTIC_ZIP_DATE = new Date(Date.UTC(2020, 0, 1, 0, 0, 0));
+
+function toDosTimeDate(date: Date = DETERMINISTIC_ZIP_DATE): { dosTime: number; dosDate: number } {
+  const year = Math.min(2107, Math.max(1980, date.getUTCFullYear()));
+  const month = date.getUTCMonth() + 1;
+  const day = date.getUTCDate();
+  const hours = date.getUTCHours();
+  const minutes = date.getUTCMinutes();
+  const seconds = Math.floor(date.getUTCSeconds() / 2);
   const dosTime = (hours << 11) | (minutes << 5) | seconds;
   const dosDate = ((year - 1980) << 9) | (month << 5) | day;
   return { dosTime, dosDate };
@@ -134,7 +138,10 @@ function toDosTimeDate(date = new Date()): { dosTime: number; dosDate: number } 
  * Zero-dependency standard PKZIP builder (STORE method 0, UTF-8 filenames enabled).
  * Compatible with Windows Explorer, macOS Archive Utility, unzip, Python zipfile, and browsers.
  */
-export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
+export function buildZipArchive(
+  entries: ArchiveEntry[],
+  opts?: { mtime?: Date },
+): Uint8Array {
   const normalized = entries
     .map((e) => ({
       path: e.path.replace(/\\/g, '/').replace(/^\/+/, ''),
@@ -164,7 +171,7 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
     seenPaths.add(key);
   }
 
-  const { dosTime, dosDate } = toDosTimeDate();
+  const { dosTime, dosDate } = toDosTimeDate(opts?.mtime);
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
   let offset = 0;

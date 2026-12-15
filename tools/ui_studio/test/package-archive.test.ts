@@ -15,6 +15,11 @@ import {
   bundleToArchiveEntries,
   parseZipArchive,
 } from '../src/ir/package-archive.ts';
+import {
+  discardLinkedWorkspaceSnapshot,
+  loadLinkedWorkspaceRecoveries,
+  saveWorkspaceSnapshot,
+} from '../src/ir/workspace-storage.ts';
 import { getBuiltInPlaceholderPng, getWidgetPreset } from '../src/ir/widget-catalog.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -309,5 +314,96 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
     expect(maxPayloadZip.byteLength).toBeGreaterThan(64 * 1024 * 1024);
     const reparsedMax = await parseZipArchive(maxPayloadZip);
     expect(reparsedMax).toHaveLength(4);
+  });
+
+  it('produces byte-identical ZIP archives with deterministic DOS timestamps', () => {
+    const entries = [
+      { path: 'runtime/root.json', data: new TextEncoder().encode('{"version":"0.1.1"}\n') },
+      { path: 'runtime/screens/home.json', data: new TextEncoder().encode('{"id":"home"}\n') },
+    ];
+    const z1 = buildZipArchive(entries);
+    const z2 = buildZipArchive(entries);
+    expect(Buffer.from(z1)).toEqual(Buffer.from(z2));
+  });
+
+  it('tolerates corrupted binary assets in recovery snapshots and discards missing-savedAt entries safely', () => {
+    const store = new Map<string, string>();
+    const fakeWindow = {
+      localStorage: {
+        get length() {
+          return store.size;
+        },
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = fakeWindow;
+    try {
+      const dir = '/tmp/proj-recovery-test';
+      const legacyKey = `brookesia_ui_studio_disk_snapshot_v1:${dir}`;
+      // Missing savedAt AND one corrupted binary asset alongside a valid binary asset + JSON screens.
+      store.set(
+        legacyKey,
+        JSON.stringify({
+          version: 1,
+          projectName: 'Recovered',
+          activeScreenId: 'home',
+          linkedDirPath: dir,
+          pendingDiskChanges: true,
+          files: { 'root.json': { version: '0.1.1', assets: [] } },
+          binaryAssets: {
+            'images/good.png': Buffer.from([1, 2, 3, 4]).toString('base64'),
+            'images/bad.png': '!!!not-valid-base64!!!',
+          },
+          meta: {
+            schemaVersion: '0.1.0',
+            canvasResolution: { width: 480, height: 480, density: 1 },
+            nodes: {},
+          },
+        }),
+      );
+      const loaded = loadLinkedWorkspaceRecoveries(dir);
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0].projectName).toBe('Recovered');
+      expect(loaded[0].savedAt).toBe(0);
+      expect(loaded[0].bundle.files['root.json']).toEqual({ version: '0.1.1', assets: [] });
+      expect(loaded[0].bundle.binaryAssets?.['images/good.png']).toEqual(new Uint8Array([1, 2, 3, 4]));
+      expect(loaded[0].bundle.binaryAssets?.['images/bad.png']).toBeUndefined();
+      expect(loaded[0].skippedBinaryAssets).toEqual(['images/bad.png']);
+
+      // Discarding a snapshot without savedAt must succeed instead of failing on fabricated Date.now().
+      discardLinkedWorkspaceSnapshot(loaded[0]);
+      expect(loadLinkedWorkspaceRecoveries(dir)).toEqual([]);
+
+      // Two saves within the same millisecond must not accidentally delete a newer snapshot.
+      const res1 = saveWorkspaceSnapshot(
+        'First',
+        { files: { 'root.json': { version: '0.1.1', assets: ['a.json'] } } },
+        { schemaVersion: '0.1.0', canvasResolution: { width: 480, height: 480, density: 1 }, nodes: {} },
+        'home',
+        { linkedDirPath: dir, pendingDiskChanges: true },
+      );
+      const loadedFirst = loadLinkedWorkspaceRecoveries(dir)[0];
+      expect(loadedFirst.recoveryKey).toBe(res1.recoveryKey);
+      // Overwrite the same key with a newer payload that shares the exact same savedAt millisecond.
+      const newerPayload = JSON.stringify({
+        ...JSON.parse(store.get(res1.recoveryKey!)!),
+        projectName: 'SecondSameMs',
+      });
+      store.set(res1.recoveryKey!, newerPayload);
+      discardLinkedWorkspaceSnapshot(loadedFirst);
+      const remaining = loadLinkedWorkspaceRecoveries(dir);
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0].projectName).toBe('SecondSameMs');
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 });

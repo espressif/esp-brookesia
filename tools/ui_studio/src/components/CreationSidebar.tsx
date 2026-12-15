@@ -132,7 +132,14 @@ function BufferedMasterInput({
     return kind === 'color' ? MASTER_COLOR_RE.test(trimmed) : MASTER_SCALAR_RE.test(trimmed);
   };
 
+  const cancelledRef = useRef(false);
+
   const commit = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setDraft(value);
+      return;
+    }
     const trimmed = draft.trim();
     if (trimmed === value.trim()) return;
     if (!isValid(trimmed)) {
@@ -149,12 +156,22 @@ function BufferedMasterInput({
       style={style}
       value={draft}
       placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
+      onFocus={() => {
+        cancelledRef.current = false;
+      }}
+      onChange={(e) => {
+        cancelledRef.current = false;
+        setDraft(e.target.value);
+      }}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
+          e.preventDefault();
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelledRef.current = true;
           setDraft(value);
           e.currentTarget.blur();
         }

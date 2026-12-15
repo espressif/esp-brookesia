@@ -97,6 +97,7 @@ function BufferedInput({
   className = 'prop-input',
   validate,
   debounceMs = 180,
+  commitOnBlurOnly = false,
   onCommit,
 }: {
   testId?: string;
@@ -106,12 +107,14 @@ function BufferedInput({
   className?: string;
   validate?: (val: string) => boolean;
   debounceMs?: number;
+  commitOnBlurOnly?: boolean;
   onCommit: (next: string, sessionId?: number) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const prevValueRef = useRef(value);
   const lastCommittedRef = useRef(value);
   const focusedRef = useRef(false);
+  const cancelledRef = useRef(false);
   const focusSessionRef = useRef(0);
   const timerRef = useRef<number | null>(null);
   const latestCommitRef = useRef(onCommit);
@@ -154,14 +157,19 @@ function BufferedInput({
       value={draft}
       onFocus={() => {
         focusedRef.current = true;
+        cancelledRef.current = false;
         focusSessionRef.current += 1;
       }}
       onChange={(e) => {
         const next = e.target.value;
+        cancelledRef.current = false;
         setDraft(next);
         if (timerRef.current !== null) {
           window.clearTimeout(timerRef.current);
           timerRef.current = null;
+        }
+        if (commitOnBlurOnly) {
+          return;
         }
         // Avoid committing a cleared empty string mid-typing before the user finishes entering a new value
         if (next === '' && lastCommittedRef.current !== '') {
@@ -193,6 +201,8 @@ function BufferedInput({
           (e.currentTarget as HTMLInputElement).blur();
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
+          cancelledRef.current = true;
           if (timerRef.current !== null) {
             window.clearTimeout(timerRef.current);
             timerRef.current = null;
@@ -203,6 +213,11 @@ function BufferedInput({
       }}
       onBlur={() => {
         focusedRef.current = false;
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          setDraft(value);
+          return;
+        }
         if (!commitNow(draft)) {
           setDraft(value);
         }
@@ -2301,41 +2316,82 @@ export function RichInspector({
                                                 desc.type === 'progressBar'
                                               ? 'rangeProps.value'
                                               : 'labelProps.text';
-                                        const curBindVal =
-                                          ov.bindings?.[bindField] ??
-                                          desc.defaultNode.bindings?.[bindField] ??
-                                          '';
+                                        const inheritedBind =
+                                          desc.defaultNode.bindings?.[bindField] ?? '';
+                                        const overrideBind = ov.bindings?.[bindField] ?? '';
+                                        const applyOverrideBinding = (nextRaw: string) => {
+                                          const nextKey = nextRaw.trim();
+                                          const nextBindings: Record<string, string> = {
+                                            ...ov.bindings,
+                                          };
+                                          if (nextKey) nextBindings[bindField] = nextKey;
+                                          else delete nextBindings[bindField];
+                                          onUpdateTemplateOverride(
+                                            primarySelectedPath,
+                                            desc.relativePath,
+                                            { bindings: nextBindings },
+                                            tr(
+                                              `修改 ${selectedNode.id}.${desc.id} 绑定变量`,
+                                              `Update ${selectedNode.id}.${desc.id} binding key`,
+                                            ),
+                                          );
+                                        };
                                         return (
                                           <>
                                             <span className='prop-label'>
                                               {tr('绑定变量', 'Binding Key')}
                                             </span>
-                                            <input
-                                              data-testid={`override-binding-${desc.relativePath}`}
-                                              className='prop-input'
-                                              placeholder={tr(
-                                                `如 device_${desc.id}`,
-                                                `e.g. device_${desc.id}`,
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                                <BufferedInput
+                                                  testId={`override-binding-${desc.relativePath}`}
+                                                  className='prop-input'
+                                                  commitOnBlurOnly
+                                                  placeholder={
+                                                    inheritedBind
+                                                      ? tr(
+                                                          `继承母版: ${inheritedBind}`,
+                                                          `Inherited: ${inheritedBind}`,
+                                                        )
+                                                      : tr(
+                                                          `如 device_${desc.id}`,
+                                                          `e.g. device_${desc.id}`,
+                                                        )
+                                                  }
+                                                  value={overrideBind}
+                                                  onCommit={applyOverrideBinding}
+                                                />
+                                                {inheritedBind && overrideBind && (
+                                                  <button
+                                                    type='button'
+                                                    data-testid={`override-binding-reset-${desc.relativePath}`}
+                                                    className='mini-pill-btn'
+                                                    style={{ whiteSpace: 'nowrap' }}
+                                                    title={tr(
+                                                      `恢复母版继承绑定 "${inheritedBind}"`,
+                                                      `Reset to inherited master binding "${inheritedBind}"`,
+                                                    )}
+                                                    onClick={() => applyOverrideBinding('')}
+                                                  >
+                                                    {tr('恢复继承', 'Reset')}
+                                                  </button>
+                                                )}
+                                              </div>
+                                              {inheritedBind && !overrideBind && (
+                                                <span
+                                                  style={{
+                                                    fontSize: 10,
+                                                    color: 'var(--text-muted)',
+                                                    lineHeight: 1.35,
+                                                  }}
+                                                >
+                                                  {tr(
+                                                    `当前继承母版绑定 "${inheritedBind}"（覆盖层仅支持改写键名，如需解绑请编辑母版或拆离实例）`,
+                                                    `Inherits master binding "${inheritedBind}" (overrides can only remap the key; edit the master or detach to unbind)`,
+                                                  )}
+                                                </span>
                                               )}
-                                              value={curBindVal}
-                                              onChange={(e) => {
-                                                const nextKey = e.target.value.trim();
-                                                const nextBindings: Record<string, string> = {
-                                                  ...ov.bindings,
-                                                };
-                                                if (nextKey) nextBindings[bindField] = nextKey;
-                                                else delete nextBindings[bindField];
-                                                onUpdateTemplateOverride(
-                                                  primarySelectedPath,
-                                                  desc.relativePath,
-                                                  { bindings: nextBindings },
-                                                  tr(
-                                                    `修改 ${selectedNode.id}.${desc.id} 绑定变量`,
-                                                    `Update ${selectedNode.id}.${desc.id} binding key`,
-                                                  ),
-                                                );
-                                              }}
-                                            />
+                                            </div>
                                           </>
                                         );
                                       })()}
@@ -2850,22 +2906,32 @@ export function RichInspector({
                       </div>
                       <div className='prop-grid'>
                         <span className='prop-label'>{tr('选项列表', 'Options')}</span>
-                        <input
+                        <BufferedInput
+                          testId='dropdown-options-input'
                           className='prop-input'
+                          commitOnBlurOnly
+                          placeholder={tr('用逗号分隔，如 Option 1, Option 2', 'Comma-separated, e.g. Option 1, Option 2')}
                           value={
                             Array.isArray(selectedNode.dropdownProps?.options)
                               ? selectedNode.dropdownProps.options.join(', ')
                               : (selectedNode.dropdownProps?.options ?? '')
                           }
-                          onChange={(e) => {
-                            const options = e.target.value
+                          validate={(raw) =>
+                            raw
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean).length > 0
+                          }
+                          onCommit={(raw) => {
+                            const options = raw
                               .split(',')
                               .map((s) => s.trim())
                               .filter(Boolean);
+                            if (options.length === 0) return;
                             onMutateSelectedNode((n) => ({
                               ...n,
                               dropdownProps: {
-                                options: options.length > 0 ? options : ['Option 1'],
+                                options,
                                 selectedIndex: Math.min(
                                   n.dropdownProps?.selectedIndex ?? 0,
                                   Math.max(0, options.length - 1),

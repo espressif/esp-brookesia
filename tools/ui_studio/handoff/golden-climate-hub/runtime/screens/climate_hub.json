@@ -77,7 +77,9 @@
         {
           "type": "button",
           "id": "scene_nav_btn",
-          "styleRefs": ["hub.pillButton"],
+          "styleRefs": [
+            "hub.pillButton"
+          ],
           "layout": {
             "type": "flex",
             "flexFlow": "row",
@@ -120,7 +122,9 @@
     {
       "type": "container",
       "id": "hero_climate_card",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "style": {
         "bgGradientColor": "#16243B",
         "bgGradientDirection": "vertical",
@@ -488,7 +492,9 @@
     {
       "type": "container",
       "id": "mode_bar",
-      "styleRefs": ["hub.card"],
+      "styleRefs": [
+        "hub.card"
+      ],
       "style": {
         "padding": "8dp"
       },
@@ -508,7 +514,9 @@
         {
           "type": "button",
           "id": "mode_comfort",
-          "styleRefs": ["hub.pillButton"],
+          "styleRefs": [
+            "hub.pillButton"
+          ],
           "style": {
             "bgColor": "#0284C7",
             "borderColor": "#38BDF8"
@@ -548,7 +556,9 @@
         {
           "type": "button",
           "id": "mode_sleep",
-          "styleRefs": ["hub.pillButton"],
+          "styleRefs": [
+            "hub.pillButton"
+          ],
           "layout": {
             "type": "flex",
             "flexFlow": "row",
@@ -584,7 +594,9 @@
         {
           "type": "button",
           "id": "mode_away",
-          "styleRefs": ["hub.pillButton"],
+          "styleRefs": [
+            "hub.pillButton"
+          ],
           "layout": {
             "type": "flex",
             "flexFlow": "row",

@@ -462,4 +462,54 @@ describe('Direct manipulation IR transforms & Snap/Measure engine', () => {
     });
     expect(clicked).toEqual({ x: 40, y: 20, width: 80, height: 40 });
   });
+
+  it('keeps flex reorder insertIndex in full sibling index space when a sibling lacks a frame', () => {
+    const child = (id: string) => ({
+      id,
+      path: `/screen/row/${id}`,
+      type: 'container' as const,
+      node: { type: 'container' as const, id },
+      children: [],
+    });
+    const parentItem = {
+      id: 'row',
+      path: '/screen/row',
+      type: 'container' as const,
+      node: { type: 'container' as const, id: 'row' },
+      children: [child('a'), child('b'), child('c'), child('d')],
+    };
+    const parentFrame = makeFrame({
+      path: '/screen/row',
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 80,
+      contentX: 0,
+      contentY: 0,
+      contentWidth: 400,
+      contentHeight: 80,
+      layoutType: 'flex',
+      flexFlow: 'row',
+    });
+    // Sibling 'b' has no resolved frame (e.g. hidden/unmounted).
+    const frameByPath = new Map<string, WasmResolvedFrame>([
+      ['/screen/row/a', makeFrame({ path: '/screen/row/a', x: 10, y: 10, width: 60, height: 60 })],
+      ['/screen/row/c', makeFrame({ path: '/screen/row/c', x: 100, y: 10, width: 60, height: 60 })],
+      ['/screen/row/d', makeFrame({ path: '/screen/row/d', x: 200, y: 10, width: 60, height: 60 })],
+    ]);
+
+    // Drag 'a' past the right midpoint of 'd' (230): must target end of siblings (4), not orderedFrames.length (3).
+    const toEnd = computeFlexReorderTarget({
+      parentItem,
+      parentFrame,
+      draggedPath: '/screen/row/a',
+      frameByPath,
+      pointerX: 350,
+      pointerY: 40,
+    });
+    expect(toEnd).not.toBeNull();
+    expect(toEnd!.insertIndex).toBe(4);
+    expect(toEnd!.isNoOp).toBe(false);
+    expect(toEnd!.indicatorLine.x1).toBeGreaterThan(260);
+  });
 });
