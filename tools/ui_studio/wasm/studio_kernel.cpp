@@ -515,8 +515,9 @@ int studio_wasm_init(int width_px, int height_px, float density)
         return 1;
     }
 
-    if (width_px <= 0 || height_px <= 0) {
-        set_error("Invalid canvas resolution");
+    if (width_px < 120 || width_px > 2048 || height_px < 120 || height_px > 2048 ||
+            !(density > 0.0F && density <= 8.0F)) {
+        set_error("Invalid canvas resolution: width and height must be within 120..2048 px and density within (0, 8]");
         return 0;
     }
 
@@ -744,6 +745,16 @@ int studio_wasm_update_package()
     auto parsed = gui::parse_document_file(s.active_root_path, env);
     if (!parsed) {
         set_error("Parse error: " + parsed.error());
+        return 0;
+    }
+    auto validation = gui::validate_document(*parsed);
+    if (!validation.success) {
+        std::ostringstream oss;
+        oss << "Validation failed:";
+        for (const auto &err : validation.errors) {
+            oss << " " << err << ";";
+        }
+        set_error(oss.str());
         return 0;
     }
 

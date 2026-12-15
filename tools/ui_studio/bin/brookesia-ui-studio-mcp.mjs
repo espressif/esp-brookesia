@@ -532,15 +532,32 @@ export function createStudioMcpRuntime(cfg = {}) {
     }
   }
 
-  async function handleRpcMessage(message) {
-    if (
-      !message ||
-      typeof message !== 'object' ||
-      !Object.prototype.hasOwnProperty.call(message, 'id')
-    ) {
+  async function handleSingleRpcMessage(message) {
+    if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      return {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32600,
+          message: 'Invalid Request: expected a JSON-RPC request object.',
+        },
+      };
+    }
+
+    const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
+    if (typeof message.method !== 'string' || !message.method) {
+      return {
+        jsonrpc: '2.0',
+        id: hasId ? message.id : null,
+        error: {
+          code: -32600,
+          message: 'Invalid Request: missing string method.',
+        },
+      };
+    }
+
+    if (!hasId) {
       if (
-        message &&
-        typeof message === 'object' &&
         message.method === 'notifications/cancelled' &&
         message.params &&
         Object.prototype.hasOwnProperty.call(message.params, 'requestId')
@@ -675,6 +692,26 @@ export function createStudioMcpRuntime(cfg = {}) {
         },
       };
     }
+  }
+
+  async function handleRpcMessage(message) {
+    if (Array.isArray(message)) {
+      if (message.length === 0) {
+        return {
+          jsonrpc: '2.0',
+          id: null,
+          error: {
+            code: -32600,
+            message: 'Invalid Request: empty JSON-RPC batch.',
+          },
+        };
+      }
+      const replies = (
+        await Promise.all(message.map((item) => handleSingleRpcMessage(item)))
+      ).filter((reply) => reply !== null && reply !== undefined);
+      return replies.length > 0 ? replies : null;
+    }
+    return handleSingleRpcMessage(message);
   }
 
   async function shutdown() {

@@ -415,12 +415,20 @@ function validateProjectDocuments(layout, entries) {
   );
   if (
     !canvasResolution ||
-    ![canvasResolution.width, canvasResolution.height, canvasResolution.density].every(
-      (value) => Number.isFinite(value) && value > 0,
-    )
+    !Number.isInteger(canvasResolution.width) ||
+    !Number.isInteger(canvasResolution.height) ||
+    canvasResolution.width < 120 ||
+    canvasResolution.width > 2048 ||
+    canvasResolution.height < 120 ||
+    canvasResolution.height > 2048 ||
+    !Number.isFinite(canvasResolution.density) ||
+    canvasResolution.density < 0.25 ||
+    canvasResolution.density > 8
   ) {
     throw Object.assign(
-      new Error('Invalid studio.meta.json: expected a valid canvas resolution.'),
+      new Error(
+        'Invalid studio.meta.json: canvasResolution width/height must be integers in 120..2048 and density in 0.25..8.',
+      ),
       {
         statusCode: 400,
       },
@@ -575,15 +583,29 @@ function syncDirectory(guard, dir) {
 }
 
 const lockWait = new Int32Array(new SharedArrayBuffer(4));
+const MAX_VALID_LOCK_PID = 2147483647;
+const STALE_LOCK_MAX_AGE_MS = 60_000;
+
+function isValidLockPid(pid) {
+  return Number.isInteger(pid) && pid >= 1 && pid <= MAX_VALID_LOCK_PID;
+}
 
 function processIsAlive(pid) {
+  if (!isValidLockPid(pid)) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    if (error.code === 'ESRCH') return false;
+    if (
+      error.code === 'ESRCH' ||
+      error.code === 'EINVAL' ||
+      error.code === 'ERR_INVALID_ARG_TYPE' ||
+      error.code === 'ERR_OUT_OF_RANGE'
+    ) {
+      return false;
+    }
     if (error.code === 'EPERM') return true;
-    throw error;
+    return false;
   }
 }
 
@@ -594,6 +616,26 @@ function withProjectLock(guard, operation) {
   const mine = '.studio-lock-' + process.pid + '-' + randomUUID();
   const claim = path.join(root, mine);
   const publication = claim + '.ticket';
+  function quarantineLockEntry(file, reason) {
+    const quarantined = `${file}.invalid-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    try {
+      guard.mutate([file, quarantined], (from, to) => fs.renameSync(from, to));
+      console.warn(`[studio-workspace-fs] Quarantined ${reason}: ${path.basename(file)} -> ${path.basename(quarantined)}`);
+    } catch (error) {
+      if (error && error.code !== 'ENOENT') {
+        try {
+          guard.mutate([file], (target) => fs.rmSync(target, { recursive: true, force: true }));
+        } catch {
+          // ignore concurrent removal
+        }
+      }
+    }
+    try {
+      guard.mutate([file + '.ticket'], (target) => fs.rmSync(target, { force: true }));
+    } catch {
+      // ignore missing ticket
+    }
+  }
   function contenders() {
     guard.verify(root);
     return fs.readdirSync(root).flatMap((name) => {
@@ -602,8 +644,13 @@ function withProjectLock(guard, operation) {
       const file = path.join(root, name);
       const stat = lstat(file);
       if (!stat) return [];
-      if (!stat.isFile() || stat.size > 24n) throw new Error('Invalid Studio lock entry: ' + file);
-      if (!processIsAlive(Number(match[1]))) {
+      const pid = Number(match[1]);
+      if (!isValidLockPid(pid) || !stat.isFile() || stat.size > 24n) {
+        quarantineLockEntry(file, 'invalid Studio lock entry');
+        return [];
+      }
+      const ageMs = Date.now() - Number(stat.mtimeMs);
+      if (!processIsAlive(pid) || (pid !== process.pid && ageMs > STALE_LOCK_MAX_AGE_MS)) {
         guard.mutate([file], (target) => fs.rmSync(target, { force: true }));
         guard.mutate([file + '.ticket'], (target) => fs.rmSync(target, { force: true }));
         return [];
@@ -611,11 +658,14 @@ function withProjectLock(guard, operation) {
       try {
         const value = fs.readFileSync(file, 'utf8');
         const ticket = value === '' ? 0 : Number(value);
-        if (!Number.isSafeInteger(ticket) || ticket < 0)
-          throw new Error('Invalid Studio lock ticket: ' + file);
+        if (!Number.isSafeInteger(ticket) || ticket < 0) {
+          quarantineLockEntry(file, 'invalid Studio lock ticket');
+          return [];
+        }
         return [{ name, ticket }];
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        if (error.code === 'ENOENT') return [];
+        quarantineLockEntry(file, 'unreadable Studio lock entry');
         return [];
       }
     });

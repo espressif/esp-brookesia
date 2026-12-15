@@ -693,6 +693,11 @@ function collectFilesRecursive(dir, basePrefix) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     const rel = `${basePrefix}/${entry.name}`;
+    if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile())) {
+      throw new Error(
+        `[package-offline] Refusing symlink or special file while archiving: ${full}`,
+      );
+    }
     if (entry.isDirectory()) {
       out.push(...collectFilesRecursive(full, rel));
     } else if (entry.isFile()) {
@@ -708,12 +713,95 @@ function collectFilesRecursive(dir, basePrefix) {
   return out;
 }
 
-function requireRegularDistEntry(file) {
+function requireRegularEntry(file, label = 'dist') {
   const stat = fs.lstatSync(file);
   if (!stat.isDirectory() && !stat.isFile()) {
-    throw new Error('[package-offline] Refusing a symlink or special file in dist: ' + file);
+    throw new Error(`[package-offline] Refusing a symlink or special file in ${label}: ${file}`);
   }
   return true;
+}
+
+function assertRegularTree(rootDir, label) {
+  if (!fs.lstatSync(rootDir, { throwIfNoEntry: false })) return;
+  requireRegularEntry(rootDir, label);
+  if (fs.lstatSync(rootDir).isDirectory()) {
+    for (const entry of fs.readdirSync(rootDir, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() && !entry.isDirectory()) {
+        requireRegularEntry(path.join(entry.parentPath, entry.name), label);
+      }
+    }
+  }
+}
+
+function writeFileAtomic(filePath, data, encoding) {
+  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try {
+    if (encoding) {
+      fs.writeFileSync(tmpPath, data, encoding);
+    } else {
+      fs.writeFileSync(tmpPath, data);
+    }
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore cleanup failure
+    }
+    throw err;
+  }
+}
+
+const checksumWaitBuf = new Int32Array(new SharedArrayBuffer(4));
+
+function updateChecksumsAtomically(sumsPath, zipFileName, sha256) {
+  const lockPath = `${sumsPath}.lock`;
+  const deadline = Date.now() + 15000;
+  let lockFd = null;
+  while (lockFd === null) {
+    try {
+      lockFd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(lockFd, `${process.pid}\n`, 'utf8');
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') throw err;
+      try {
+        const st = fs.lstatSync(lockPath);
+        if (Date.now() - st.mtimeMs > 30000) {
+          fs.rmSync(lockPath, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`[package-offline] Timed out waiting for checksum lock: ${lockPath}`);
+      }
+      Atomics.wait(checksumWaitBuf, 0, 0, 25);
+    }
+  }
+  try {
+    const checksumLine = `${sha256}  ${zipFileName}`;
+    const existingLines = fs.existsSync(sumsPath)
+      ? fs
+          .readFileSync(sumsPath, 'utf8')
+          .split(/\r?\n/)
+          .filter((l) => l.trim() && !l.endsWith(`  ${zipFileName}`))
+      : [];
+    existingLines.push(checksumLine);
+    existingLines.sort();
+    writeFileAtomic(sumsPath, existingLines.join('\n') + '\n', 'utf8');
+  } finally {
+    try {
+      fs.closeSync(lockFd);
+    } catch {
+      // ignore
+    }
+    try {
+      fs.rmSync(lockPath, { force: true });
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function verifyRequiredZipAssets(bytes, bundleName, requiredAssets) {
@@ -772,16 +860,9 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   const version = validateReleaseVersion(opts.version);
   const platform = validateReleasePlatform(opts.platform, opts.bundleNode);
   const distDir = path.resolve(opts.distDir ?? defaultDistDir);
-  if (fs.lstatSync(distDir, { throwIfNoEntry: false })) {
-    requireRegularDistEntry(distDir);
-    if (fs.lstatSync(distDir).isDirectory()) {
-      for (const entry of fs.readdirSync(distDir, { recursive: true, withFileTypes: true })) {
-        if (!entry.isFile() && !entry.isDirectory()) {
-          requireRegularDistEntry(path.join(entry.parentPath, entry.name));
-        }
-      }
-    }
-  }
+  assertRegularTree(distDir, 'dist');
+  const skillsDirResolved = path.resolve(opts.skillsDir ?? skillsDir);
+  assertRegularTree(skillsDirResolved, 'skills');
   const index = path.join(distDir, 'index.html');
   const requiredAssets = [
     ...REQUIRED_DIST_ASSETS,
@@ -830,7 +911,7 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   // 1. Copy prebuilt frontend + LVGL 9.5 WASM
   fs.cpSync(distDir, path.join(outDir, 'dist'), {
     recursive: true,
-    filter: requireRegularDistEntry,
+    filter: (src) => requireRegularEntry(src, 'dist'),
   });
 
   // 2. Copy zero-dependency Node Studio server, Agent Hub, MCP & Local Workspace FS
@@ -859,8 +940,11 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
     ) + '\n',
     'utf8',
   );
-  if (fs.existsSync(skillsDir)) {
-    fs.cpSync(skillsDir, path.join(outDir, 'skills'), { recursive: true });
+  if (fs.existsSync(skillsDirResolved)) {
+    fs.cpSync(skillsDirResolved, path.join(outDir, 'skills'), {
+      recursive: true,
+      filter: (src) => requireRegularEntry(src, 'skills'),
+    });
   }
 
   // 4. Optional zero-Node bundled runtime (official platform release track)
@@ -916,19 +1000,10 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
     ...REQUIRED_DIST_ASSETS,
     ...listLocalStudioAssets(bundledIndex.data.toString('utf8')),
   ]);
-  fs.writeFileSync(outZip, zipBytes);
+  writeFileAtomic(outZip, zipBytes);
 
   const sha256 = crypto.createHash('sha256').update(zipBytes).digest('hex');
-  const checksumLine = `${sha256}  ${path.basename(outZip)}\n`;
-  const existingLines = fs.existsSync(sumsPath)
-    ? fs
-        .readFileSync(sumsPath, 'utf8')
-        .split(/\r?\n/)
-        .filter((l) => l.trim() && !l.endsWith(`  ${path.basename(outZip)}`))
-    : [];
-  existingLines.push(checksumLine.trim());
-  existingLines.sort();
-  fs.writeFileSync(sumsPath, existingLines.join('\n') + '\n', 'utf8');
+  updateChecksumsAtomically(sumsPath, path.basename(outZip), sha256);
 
   return {
     ok: true,

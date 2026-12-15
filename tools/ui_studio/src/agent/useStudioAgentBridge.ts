@@ -393,21 +393,29 @@ export function useStudioAgentBridge(
     );
   }, []);
 
-  const captureScreenshotBase64 = useCallback(async (screenShape: 'rect' | 'circle') => {
-    const bridge = hostRef.current.getBridge();
-    return bridge
-      ? (await captureStudioWasmScreenshot(bridge, screenShape))?.screenshotPngBase64
-      : undefined;
-  }, []);
+  const captureScreenshotBase64 = useCallback(
+    async (screenShape: 'rect' | 'circle', signal?: AbortSignal) => {
+      const bridge = hostRef.current.getBridge();
+      return bridge
+        ? (await captureStudioWasmScreenshot(bridge, screenShape, undefined, signal))
+            ?.screenshotPngBase64
+        : undefined;
+    },
+    [],
+  );
 
   const captureWorkspaceScreenshot = useCallback(
-    async (snap: StudioRuntimeSnapshot, shape = snap.meta.screenShape ?? 'rect') => {
+    async (
+      snap: StudioRuntimeSnapshot,
+      shape = snap.meta.screenShape ?? 'rect',
+      signal?: AbortSignal,
+    ) => {
       const bridge = hostRef.current.getBridge();
       const resolution = snap.meta.canvasResolution;
       if (!bridge?.getBindingDocumentForBundle(snap.bundle, resolution)) {
         return { error: 'The current document and canvas resolution are not loaded in LVGL WASM.' };
       }
-      const capture = await captureStudioWasmScreenshot(bridge, shape, snap);
+      const capture = await captureStudioWasmScreenshot(bridge, shape, snap, signal);
       const current = hostRef.current.getSnapshot();
       if (
         hostRef.current.getBridge() !== bridge ||
@@ -462,7 +470,7 @@ export function useStudioAgentBridge(
             ? inspectStudioScreenTree(snap, { screenId: snap.activeScreenId }).tree
             : undefined;
         const capture = params.includeScreenshot
-          ? await captureWorkspaceScreenshot(snap)
+          ? await captureWorkspaceScreenshot(snap, undefined, signal)
           : undefined;
         return {
           ok: true,
@@ -521,7 +529,7 @@ export function useStudioAgentBridge(
         const targetScreenIsMounted = reqScreenId === snap.activeScreenId;
         const capture =
           params.includeScreenshot && targetScreenIsMounted
-            ? await captureWorkspaceScreenshot(snap)
+            ? await captureWorkspaceScreenshot(snap, undefined, signal)
             : undefined;
         const screenshotSkippedReason =
           params.includeScreenshot && !targetScreenIsMounted
@@ -560,7 +568,7 @@ export function useStudioAgentBridge(
         }
         const actualShape = snap.meta.screenShape ?? 'rect';
         const screenshotShape = params.includeCircleMask === false ? 'rect' : actualShape;
-        const capture = await captureWorkspaceScreenshot(snap, screenshotShape);
+        const capture = await captureWorkspaceScreenshot(snap, screenshotShape, signal);
         if (capture.error !== undefined) {
           return { ok: false, error: capture.error };
         }
@@ -633,7 +641,7 @@ export function useStudioAgentBridge(
         const snap = adapter.getSnapshot();
         const screenshotPngBase64 =
           params.includeScreenshot !== false && !isCancelled()
-            ? await captureScreenshotBase64(snap.meta.screenShape ?? 'rect')
+            ? await captureScreenshotBase64(snap.meta.screenShape ?? 'rect', signal)
             : undefined;
         return {
           ok: true,
@@ -1059,7 +1067,7 @@ export function useStudioAgentBridge(
               const shotBudgetMs = Math.min(3500, Math.max(400, remainingMs - 1200));
               try {
                 screenshotPngBase64 = await Promise.race<string | undefined>([
-                  captureScreenshotBase64(transformed.meta.screenShape ?? 'rect'),
+                  captureScreenshotBase64(transformed.meta.screenShape ?? 'rect', signal),
                   new Promise<undefined>((resolve) =>
                     window.setTimeout(() => resolve(undefined), shotBudgetMs),
                   ),
@@ -1318,7 +1326,7 @@ export function useStudioAgentBridge(
         );
         const screenshotPngBase64 =
           params.includeScreenshot !== false
-            ? await captureScreenshotBase64(actualShape)
+            ? await captureScreenshotBase64(actualShape, signal)
             : undefined;
         if (isCancelled()) return cancelledResult();
         if (!isCurrent()) return workspaceChanged();
@@ -1445,7 +1453,7 @@ export function useStudioAgentBridge(
         );
         const screenshotPngBase64 =
           params.includeScreenshot !== false
-            ? await captureScreenshotBase64(actualShape)
+            ? await captureScreenshotBase64(actualShape, signal)
             : undefined;
         const { frames: _frames, ...rest } = interactResult;
         return {
@@ -1775,6 +1783,20 @@ export function useStudioAgentBridge(
           typeof cfg.autoExitIdleMs === 'number' && cfg.autoExitIdleMs > 0 ? cfg.autoExitIdleMs : 0,
         );
         wsUrl.protocol = appBase.protocol === 'https:' ? 'wss:' : 'ws:';
+        const metaEl =
+          typeof document !== 'undefined'
+            ? document.querySelector('meta[name="studio-ws-bootstrap"]')
+            : null;
+        const bootstrapToken = metaEl?.getAttribute('content')?.trim() || '';
+        if (bootstrapToken) {
+          wsUrl.searchParams.set('wsToken', bootstrapToken);
+          metaEl?.removeAttribute('content');
+        }
+        const storedResume = readStoredPairingResume();
+        if (storedResume?.pairingCode && storedResume?.resumeToken) {
+          wsUrl.searchParams.set('code', storedResume.pairingCode);
+          wsUrl.searchParams.set('resumeToken', storedResume.resumeToken);
+        }
         return wsUrl.href;
       } catch {
         return null;
@@ -1895,6 +1917,20 @@ export function useStudioAgentBridge(
           rpcChainRef.current = rpcChainRef.current
             .then(async () => {
               if (isCancelledOrExpired()) {
+                if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
+                  const reason = controller.signal.reason;
+                  ws.send(
+                    JSON.stringify({
+                      type: 'rpc_result',
+                      requestId,
+                      ok: false,
+                      error:
+                        reason instanceof Error
+                          ? reason.message
+                          : 'RPC timed out or was cancelled while waiting in queue.',
+                    }),
+                  );
+                }
                 return;
               }
               try {

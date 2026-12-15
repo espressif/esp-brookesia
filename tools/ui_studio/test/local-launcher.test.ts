@@ -4024,4 +4024,92 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     });
     expect(updated.ok).toBe(true);
   });
+
+  it('quarantines malformed/out-of-range/stale bakery lock entries, enforces canvasResolution bounds, and rejects symlinks in skills/', () => {
+    const jsonEntry = (relPath: string, value: unknown) => ({
+      path: relPath,
+      base64: Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8').toString('base64'),
+    });
+    const projectDir = makeTempDir('brookesia-lock-hardening-');
+    const validEntries = [
+      jsonEntry('runtime/root.json', { version: '0.1.1', assets: [] }),
+      jsonEntry('studio.meta.json', {
+        schemaVersion: '0.1.0',
+        canvasResolution: { width: 480, height: 480, density: 1 },
+      }),
+    ];
+    const created = saveLocalProjectDirectory({
+      dirPath: projectDir,
+      layout: 'full-studio',
+      entries: validEntries,
+      createIfMissing: true,
+    });
+    expect(created.ok).toBe(true);
+
+    // 1. Out-of-range PID (4294967296), PID 0, directory lock entry, >24-byte lock file, and stale lock (>60s)
+    const badPidFile = path.join(projectDir, `.studio-lock-4294967296-${crypto.randomUUID()}`);
+    const zeroPidFile = path.join(projectDir, `.studio-lock-0-${crypto.randomUUID()}`);
+    const dirLockEntry = path.join(projectDir, `.studio-lock-${process.pid}-${crypto.randomUUID()}`);
+    const hugeLockEntry = path.join(projectDir, `.studio-lock-${process.pid}-${crypto.randomUUID()}`);
+    const staleLockEntry = path.join(projectDir, `.studio-lock-1-${crypto.randomUUID()}`);
+    fs.writeFileSync(badPidFile, '1');
+    fs.writeFileSync(zeroPidFile, '1');
+    fs.mkdirSync(dirLockEntry);
+    fs.writeFileSync(hugeLockEntry, 'x'.repeat(64));
+    fs.writeFileSync(staleLockEntry, '1');
+    const staleMtime = new Date(Date.now() - 120_000);
+    fs.utimesSync(staleLockEntry, staleMtime, staleMtime);
+
+    const t0 = Date.now();
+    const reopened = openLocalProjectDirectory(projectDir);
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(reopened.detectedLayout).toBe('full-studio');
+    expect(fs.existsSync(badPidFile)).toBe(false);
+    expect(fs.existsSync(zeroPidFile)).toBe(false);
+    expect(fs.existsSync(dirLockEntry)).toBe(false);
+    expect(fs.existsSync(hugeLockEntry)).toBe(false);
+    expect(fs.existsSync(staleLockEntry)).toBe(false);
+
+    // 2. canvasResolution integer & range bounds in workspace-fs
+    const badResDir = makeTempDir('brookesia-bad-res-');
+    expect(() =>
+      saveLocalProjectDirectory({
+        dirPath: badResDir,
+        layout: 'full-studio',
+        entries: [
+          jsonEntry('runtime/root.json', { version: '0.1.1', assets: [] }),
+          jsonEntry('studio.meta.json', {
+            schemaVersion: '0.1.0',
+            canvasResolution: { width: 100000, height: 100000, density: 1 },
+          }),
+        ],
+        createIfMissing: true,
+      }),
+    ).toThrow(/120\.\.2048/);
+
+    // 3. package-offline rejects symlinks in skills/ just like dist/
+    const fakeDist = makeFakeStudioDist();
+    const fakeSkills = makeTempDir('brookesia-skills-symlink-');
+    const outsideTarget = path.join(makeTempDir('brookesia-skills-outside-'), 'secret.md');
+    fs.writeFileSync(outsideTarget, 'secret', 'utf8');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideTarget, path.join(fakeSkills, 'linked.md'));
+      symlinkCreated = true;
+    } catch {
+      // On Windows without Developer Mode/admin, symlinks may require elevated privileges; skip only symlink assertion
+    }
+    if (symlinkCreated) {
+      const outDir = makeTempDir('brookesia-skills-out-');
+      expect(() =>
+        buildOfflineReleaseBundle({
+          version: '1.2.3',
+          platform: 'portable',
+          distDir: fakeDist,
+          skillsDir: fakeSkills,
+          outDir,
+        }),
+      ).toThrow(/symlink/i);
+    }
+  });
 });

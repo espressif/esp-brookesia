@@ -763,4 +763,177 @@ describe('Brookesia UI Studio IR operations', () => {
       ),
     ).toBe(true);
   });
+
+  it('handles root templateRef slots, constant-resolved duplicateNode/orphan screen IDs, multi-hop/variant-scoped image deletion, and multi-variant screenFlow cloning', () => {
+    // 1. Root templateRef slots: tree, find, rename, duplicate, delete all work on root slot children
+    const rootSlotBundle = {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['templates/shell.json', 'screens/home.json'] },
+        'templates/shell.json': {
+          type: 'viewTemplate',
+          id: 'shell',
+          node: { type: 'container', id: 'root', children: [] },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          node: {
+            type: 'templateRef',
+            id: 'home_root',
+            templateId: 'shell',
+            slots: {
+              body: [{ type: 'button', id: 'goBtn', events: [{ trigger: 'clicked', action: 'go' }] }],
+            },
+          },
+        },
+      },
+    };
+    const rootScreen = rootSlotBundle.files['screens/home.json'] as JsonUiScreenAsset;
+    expect(buildScreenLayerTree(rootScreen).children.map((c) => c.path)).toEqual(['/home/goBtn']);
+    expect(findNodeInBundle(rootSlotBundle, '/home/goBtn')?.id).toBe('goBtn');
+    const dupSlotNode = duplicateNodeInBundle(rootSlotBundle, '/home/goBtn');
+    expect(dupSlotNode.newPath).toBe('/home/goBtn_copy');
+    expect(findNodeInBundle(dupSlotNode.bundle, '/home/goBtn_copy')?.id).toBe('goBtn_copy');
+    const renRootSlot = renameNodeInBundle(rootSlotBundle, '/home/goBtn', 'okBtn');
+    expect(renRootSlot.error).toBeUndefined();
+    expect(findNodeInBundle(renRootSlot.bundle, '/home/okBtn')?.id).toBe('okBtn');
+    const delRootSlot = deleteNodesFromBundle(rootSlotBundle, ['/home/goBtn']);
+    expect(findNodeInBundle(delRootSlot, '/home/goBtn')).toBeNull();
+
+    // 2. duplicateNodeInBundle avoids constant-resolved sibling IDs; duplicateScreenInBundle checks orphan screen files
+    const constSibBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            { type: 'constant', data: { copyId: 'panel_copy', orphanId: 'home_2' } },
+            'screens/home.json',
+          ],
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            { type: 'container', id: 'panel', children: [] },
+            { type: 'container', id: '${constant.copyId}', children: [] },
+          ],
+        },
+        // Orphan screen file not listed in root.json assets
+        'screens/orphan.json': {
+          type: 'viewScreen',
+          id: '${constant.orphanId}',
+          children: [],
+        },
+      },
+    };
+    expect(duplicateNodeInBundle(constSibBundle, '/home/panel').newPath).toBe('/home/panel_copy_2');
+    expect(duplicateScreenInBundle(constSibBundle, 'home').newScreenId).toBe('home_3');
+
+    // 3a. Multi-hop constant image reference chain is detected by deleteImageAssetFromBundle
+    const twoHopImgBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            { type: 'constant', data: { inner: '${image.logo}', outer: '${constant.inner}' } },
+            { type: 'imageSet', images: [{ id: 'logo', src: 'logo.png', width: 16, height: 16 }] },
+            'screens/home.json',
+          ],
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [{ type: 'image', id: 'pic', imageProps: { src: '${constant.outer}' } }],
+        },
+      },
+      binaryAssets: { 'logo.png': new Uint8Array([1, 2, 3]) },
+    };
+    expect(deleteImageAssetFromBundle(twoHopImgBundle, 'logo').error).toBeTruthy();
+
+    // 3b. N2 regression: deleting 'logo' in variant 1 must NOT delete variant 2's 'banner' via shared constant name
+    const variantImgBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['screens/home.json'],
+          variants: [
+            {
+              when: 'theme == "light"',
+              assets: [
+                { type: 'constant', data: { targetId: 'logo' } },
+                'images/light.json',
+              ],
+            },
+            {
+              when: 'theme == "dark"',
+              assets: [
+                { type: 'constant', data: { targetId: 'banner' } },
+                'images/dark.json',
+              ],
+            },
+          ],
+        },
+        'images/light.json': {
+          type: 'imageSet',
+          images: [{ id: '${constant.targetId}', src: 'logo.png', width: 16, height: 16 }],
+        },
+        'images/dark.json': {
+          type: 'imageSet',
+          images: [{ id: '${constant.targetId}', src: 'banner.png', width: 16, height: 16 }],
+        },
+        'screens/home.json': { type: 'viewScreen', id: 'home', children: [] },
+      },
+      binaryAssets: {
+        'images/logo.png': new Uint8Array([1, 2, 3]),
+        'images/banner.png': new Uint8Array([4, 5, 6]),
+      },
+    };
+    const delVarRes = deleteImageAssetFromBundle(variantImgBundle, 'logo');
+    expect(delVarRes.error).toBeUndefined();
+    expect(delVarRes.bundle.files['images/light.json']).toBeUndefined();
+    expect(delVarRes.bundle.binaryAssets?.['images/logo.png']).toBeUndefined();
+    expect(delVarRes.bundle.binaryAssets?.['images/banner.png']).toEqual(new Uint8Array([4, 5, 6]));
+    expect(delVarRes.bundle.files['images/dark.json']).toBeDefined();
+
+    // 4. N1 regression: cloning a screen emits remapped transitions for EVERY mutually exclusive variant flow
+    const multiVariantFlowBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['screens/home.json', 'screens/dest_a.json', 'screens/dest_b.json'],
+          variants: [
+            { when: 'theme == "light"', assets: ['flows/light.json'] },
+            { when: 'theme == "dark"', assets: ['flows/dark.json'] },
+          ],
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [{ type: 'button', id: 'b', events: [{ trigger: 'clicked', action: 'go' }] }],
+        },
+        'screens/dest_a.json': { type: 'viewScreen', id: 'dest_a', children: [] },
+        'screens/dest_b.json': { type: 'viewScreen', id: 'dest_b', children: [] },
+        'flows/light.json': {
+          type: 'screenFlow',
+          id: 'light',
+          initial: 'home',
+          screens: ['home', 'dest_a'],
+          transitions: [{ from: ['home'], action: 'go', to: 'dest_a' }],
+        },
+        'flows/dark.json': {
+          type: 'screenFlow',
+          id: 'dark',
+          initial: 'home',
+          screens: ['home', 'dest_b'],
+          transitions: [{ from: ['home'], action: 'go', to: 'dest_b' }],
+        },
+      },
+    };
+    const dupMultiFlow = duplicateScreenInBundle(multiVariantFlowBundle, 'home');
+    expect(dupMultiFlow.newScreenId).toBe('home_2');
+    const lightFlow = dupMultiFlow.bundle.files['flows/light.json'] as JsonUiScreenFlow;
+    const darkFlow = dupMultiFlow.bundle.files['flows/dark.json'] as JsonUiScreenFlow;
+    expect(lightFlow.transitions?.some((t) => t.from?.includes('home_2') && t.to === 'dest_a')).toBe(true);
+    expect(darkFlow.transitions?.some((t) => t.from?.includes('home_2') && t.to === 'dest_b')).toBe(true);
+  });
 });

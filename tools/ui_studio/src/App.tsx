@@ -202,6 +202,10 @@ import {
 import {
   type ArchiveEntry,
   type ArchiveExportLayout,
+  MAX_ARCHIVE_INPUT_BYTES,
+  MAX_ZIP_ENTRY_COUNT,
+  MAX_ZIP_SINGLE_ENTRY_BYTES,
+  MAX_ZIP_TOTAL_BYTES,
   archiveEntriesToBundle,
   buildExportArchiveFileName,
   buildZipArchive,
@@ -1796,6 +1800,65 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     diskConflictNotice,
     crashRecoveryBackup,
   ]);
+
+  const appProjectRootRef = useRef(appProjectRoot);
+  appProjectRootRef.current = appProjectRoot;
+
+  useEffect(() => {
+    const flushPendingPersistence = () => {
+      if (!diskHydratedRef.current || workspaceLoadInProgress() || crashRecoveryBackupRef.current) {
+        return;
+      }
+      const curName = projectNameRef.current;
+      const curBundle = bundleRef.current;
+      const curMeta = sidecarMetaRef.current;
+      const curScreen = activeScreenIdRef.current;
+      const curLinked = boundWorkspaceRef.current;
+      const curAppRoot = appProjectRootRef.current;
+      const curRuntimeSource = importedRuntimeSourceDirRef.current;
+
+      const hadPendingDisk = diskAutoSaveTimerRef.current !== null;
+      const hadPendingBackup = browserBackupTimerRef.current !== null;
+      if (hadPendingBackup) {
+        cancelBrowserBackupTimer();
+      }
+      if (hadPendingBackup || hadPendingDisk) {
+        saveWorkspaceSnapshot(curName, curBundle, curMeta, curScreen, {
+          appProjectRoot: curAppRoot,
+          linkedDirPath: curLinked?.dirPath,
+          baseDiskRevision: diskRevisionRef.current,
+          pendingDiskChanges: curLinked
+            ? workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta)
+            : undefined,
+          runtimeSource: curRuntimeSource,
+        });
+      }
+      if (
+        hadPendingDisk &&
+        curLinked &&
+        !diskConflictRef.current &&
+        workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta)
+      ) {
+        cancelDiskAutoSaveTimer();
+        void saveLocalProjectViaServer({
+          dirPath: curLinked.dirPath,
+          layout: 'full-studio',
+          bundle: curBundle,
+          meta: { ...curMeta, projectName: curName },
+          createIfMissing: false,
+          expectedRevision: diskRevisionRef.current,
+          keepalive: true,
+        }).catch(() => undefined);
+      }
+    };
+
+    window.addEventListener('pagehide', flushPendingPersistence);
+    window.addEventListener('beforeunload', flushPendingPersistence);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingPersistence);
+      window.removeEventListener('beforeunload', flushPendingPersistence);
+    };
+  }, []);
 
   const formatBindingValueForNode = useCallback(
     (
@@ -8560,6 +8623,14 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleImportZipFile = async (file: File) => {
     const reqSeq = ++switchRequestSeq.current;
     try {
+      if (file.size > MAX_ARCHIVE_INPUT_BYTES) {
+        throw new Error(
+          tr(
+            `ZIP 文件体积 (${file.size} 字节) 超过上限 (${MAX_ARCHIVE_INPUT_BYTES} 字节)`,
+            `ZIP file size (${file.size} bytes) exceeds limit (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+          ),
+        );
+      }
       const buf = new Uint8Array(await file.arrayBuffer());
       const entries = await parseZipArchive(buf);
       const { bundle: imported, studioMeta: importedMeta } = archiveEntriesToBundle(entries);
@@ -8598,8 +8669,37 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleImportDirectoryFiles = async (fileList: FileList) => {
     const reqSeq = ++switchRequestSeq.current;
     try {
+      const files = Array.from(fileList);
+      if (files.length > MAX_ZIP_ENTRY_COUNT) {
+        throw new Error(
+          tr(
+            `目录文件数量 (${files.length}) 超过上限 (${MAX_ZIP_ENTRY_COUNT})`,
+            `Directory file count (${files.length}) exceeds limit (${MAX_ZIP_ENTRY_COUNT}).`,
+          ),
+        );
+      }
+      let totalSize = 0;
+      for (const file of files) {
+        if (file.size > MAX_ZIP_SINGLE_ENTRY_BYTES) {
+          throw new Error(
+            tr(
+              `单文件体积超过上限 (${MAX_ZIP_SINGLE_ENTRY_BYTES} 字节): ${file.name}`,
+              `Single file exceeds size limit (${MAX_ZIP_SINGLE_ENTRY_BYTES} bytes): ${file.name}`,
+            ),
+          );
+        }
+        totalSize += file.size;
+        if (totalSize > MAX_ZIP_TOTAL_BYTES) {
+          throw new Error(
+            tr(
+              `目录总大小超过上限 (${MAX_ZIP_TOTAL_BYTES} 字节)`,
+              `Directory total size exceeds limit (${MAX_ZIP_TOTAL_BYTES} bytes).`,
+            ),
+          );
+        }
+      }
       const entries: ArchiveEntry[] = [];
-      for (const file of Array.from(fileList)) {
+      for (const file of files) {
         const rel =
           (file as unknown as { webkitRelativePath?: string }).webkitRelativePath || file.name;
         const data = new Uint8Array(await file.arrayBuffer());

@@ -846,6 +846,63 @@ export function createStudioAgentHub(hubOpts = {}) {
     return crypto.timingSafeEqual(bufA, bufB);
   }
 
+  const wsBootstrapTokens = new Map(); // token -> { expiresAt: number }
+  const WS_BOOTSTRAP_TOKEN_TTL_MS = 5 * 60 * 1000;
+  const MAX_WS_BOOTSTRAP_TOKENS = 512;
+
+  function pruneWsBootstrapTokens(now = Date.now()) {
+    for (const [tok, info] of wsBootstrapTokens.entries()) {
+      if (now >= info.expiresAt) wsBootstrapTokens.delete(tok);
+    }
+    while (wsBootstrapTokens.size > MAX_WS_BOOTSTRAP_TOKENS) {
+      const oldest = wsBootstrapTokens.keys().next().value;
+      if (!oldest) break;
+      wsBootstrapTokens.delete(oldest);
+    }
+  }
+
+  function issueWsBootstrapToken() {
+    const now = Date.now();
+    pruneWsBootstrapTokens(now);
+    const token = crypto.randomBytes(24).toString('base64url');
+    wsBootstrapTokens.set(token, { expiresAt: now + WS_BOOTSTRAP_TOKEN_TTL_MS });
+    return token;
+  }
+
+  function consumeWsBootstrapToken(rawToken) {
+    if (typeof rawToken !== 'string') return false;
+    const clean = rawToken.trim();
+    if (!clean) return false;
+    const now = Date.now();
+    pruneWsBootstrapTokens(now);
+    const entry = wsBootstrapTokens.get(clean);
+    if (!entry) return false;
+    wsBootstrapTokens.delete(clean);
+    return now < entry.expiresAt;
+  }
+
+  function hasTrustedProxyHeader(req) {
+    if (!trustProxyHeader) return false;
+    const remote = String(req?.socket?.remoteAddress || '');
+    if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') {
+      return false;
+    }
+    const val = req?.headers?.[trustProxyHeader];
+    return typeof val === 'string'
+      ? val.trim().length > 0
+      : Array.isArray(val) && val.some((v) => String(v).trim().length > 0);
+  }
+
+  function matchesResumablePairing(code, resumeToken) {
+    const cleanCode = normalizePairingCode(code || '');
+    const cleanToken = typeof resumeToken === 'string' ? resumeToken.trim() : '';
+    if (!cleanCode || !cleanToken) return false;
+    pruneResumablePairingCodes();
+    const reserved = resumablePairingCodes.get(cleanCode);
+    if (!reserved) return false;
+    return tokensMatch(reserved.resumeToken, cleanToken);
+  }
+
   function findSessionByPairingCode(code, opts = {}) {
     const clean = normalizePairingCode(code);
     if (!clean) return { session: null, expired: false };
@@ -1160,12 +1217,23 @@ export function createStudioAgentHub(hubOpts = {}) {
             };
           }
         }
-        const lookup = normalizedInitCode
-          ? await waitForRecentResumedSession(normalizedInitCode, { checkExpiry: true })
+        const syncInitLookup = normalizedInitCode
+          ? findSessionByPairingCode(normalizedInitCode, { checkExpiry: true })
           : { session: null, expired: false };
+        pruneResumablePairingCodes();
+        const shouldWaitInitResume = Boolean(
+          normalizedInitCode &&
+            !syncInitLookup.session &&
+            !syncInitLookup.expired &&
+            RECENT_REFRESH_GRACE_MS > 0 &&
+            resumablePairingCodes.has(normalizedInitCode),
+        );
+        const lookup = shouldWaitInitResume
+          ? await waitForRecentResumedSession(normalizedInitCode, { checkExpiry: true })
+          : syncInitLookup;
         const pairedSession = lookup.session;
         if (!pairedSession && (ctx.requirePairingCode || normalizedInitCode)) {
-          if (!isRecentlyRotatedCode(normalizedInitCode)) recordPairingFailure(ctx.clientKey);
+          recordPairingFailure(ctx.clientKey);
           return {
             statusCode: 401,
             body: {
@@ -1835,15 +1903,12 @@ export function createStudioAgentHub(hubOpts = {}) {
       }
 
       const wsLoopback = isLoopbackRequest(req, trustProxyHeader);
-      const wsOrigin = String(req.headers.origin || '').trim().toLowerCase();
-      const wsAllowedExplicitOrigin =
-        Boolean(wsOrigin) &&
-        allowedOrigins.some((allowed) => String(allowed).trim().toLowerCase() === wsOrigin);
-      const wsViaConfiguredProxy = Boolean(trustProxyHeader);
-      if (!wsLoopback && !wsAllowedExplicitOrigin && !wsViaConfiguredProxy) {
-        // Guard against DNS rebinding and unauthenticated remote WS tab injection:
-        // non-loopback upgrades require either an explicitly configured origin/proxy or a valid pairing code.
-        const wsCode = extractRequestPairingCode(req, urlObj);
+      if (!wsLoopback) {
+        // Guard against DNS rebinding, spoofed Origin headers, and unauthenticated remote WS tab injection:
+        // non-loopback upgrades must present either:
+        //   (a) a single-use server-issued wsToken (injected into served index.html only in remote/trusted-proxy mode),
+        //   (b) a valid resumable (code, resumeToken) pair for a recently disconnected tab, or
+        //   (c) an active non-expired pairing code.
         const wsClientKey = getClientRateLimitKey(req);
         const wsRate = checkPairingRateLimit(wsClientKey);
         if (wsRate.limited) {
@@ -1851,9 +1916,23 @@ export function createStudioAgentHub(hubOpts = {}) {
           socket.destroy();
           return;
         }
-        const matched = wsCode ? findSessionByPairingCode(wsCode, { checkExpiry: true }) : null;
-        if (!matched || !matched.session || matched.expired) {
-          if (wsCode && !isRecentlyRotatedCode(wsCode)) recordPairingFailure(wsClientKey);
+        const wsBootstrapToken = urlObj.searchParams.get('wsToken') || '';
+        const wsResumeToken =
+          urlObj.searchParams.get('resumeToken') ||
+          String(req.headers['x-studio-resume-token'] || '');
+        const wsCode = extractRequestPairingCode(req, urlObj);
+        const bootstrapAllowed =
+          Boolean(wsBootstrapToken) &&
+          (!trustProxyHeader || hasTrustedProxyHeader(req)) &&
+          consumeWsBootstrapToken(wsBootstrapToken);
+        const resumeAllowed = !bootstrapAllowed && matchesResumablePairing(wsCode, wsResumeToken);
+        const matched =
+          !bootstrapAllowed && !resumeAllowed && wsCode
+            ? findSessionByPairingCode(wsCode, { checkExpiry: true })
+            : null;
+        const activePairingAllowed = Boolean(matched && matched.session && !matched.expired);
+        if (!bootstrapAllowed && !resumeAllowed && !activePairingAllowed) {
+          recordPairingFailure(wsClientKey);
           socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
           socket.destroy();
           return;
@@ -2125,6 +2204,8 @@ export function createStudioAgentHub(hubOpts = {}) {
     listPublicSessions,
     pickTargetSession,
     getIdleState,
+    issueWsBootstrapToken,
+    hasTrustedProxyHeader,
     closeAll,
   };
 }

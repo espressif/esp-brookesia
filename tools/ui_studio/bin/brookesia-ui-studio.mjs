@@ -312,6 +312,26 @@ export function startStudioStaticServer({
         return;
       }
 
+      const isIndexHtml = target === path.join(realDist, 'index.html');
+      if (isIndexHtml && (!loopbackHost || agentHub.hasTrustedProxyHeader(req))) {
+        try {
+          const rawHtml = fs.readFileSync(target, 'utf8');
+          const wsToken = agentHub.issueWsBootstrapToken();
+          const metaTag = `<meta name="studio-ws-bootstrap" content="${wsToken}" />`;
+          const injectedHtml = rawHtml.includes('</head>')
+            ? rawHtml.replace('</head>', `    ${metaTag}\n  </head>`)
+            : `${metaTag}\n${rawHtml}`;
+          res.writeHead(200, headers);
+          res.end(injectedHtml);
+        } catch {
+          if (!res.headersSent) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('Not Found');
+          }
+        }
+        return;
+      }
+
       const stream = fs.createReadStream(target);
       stream.once('open', () => {
         res.writeHead(200, headers);

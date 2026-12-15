@@ -42,8 +42,45 @@ const fatalTextDecoder = new TextDecoder('utf-8', { fatal: true });
 export const MAX_ZIP_ENTRY_COUNT = 500;
 export const MAX_ZIP_SINGLE_ENTRY_BYTES = 16 * 1024 * 1024;
 export const MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024;
+export const MAX_ARCHIVE_INPUT_BYTES = MAX_ZIP_TOTAL_BYTES;
+export const MIN_CANVAS_RESOLUTION_PX = 120;
+export const MAX_CANVAS_RESOLUTION_PX = 2048;
+export const MIN_CANVAS_DENSITY = 0.25;
+export const MAX_CANVAS_DENSITY = 8;
 const MAX_ZIP32_UINT16 = 0xffff;
 const MAX_ZIP32_UINT32 = 0xffffffff;
+
+function assertArchiveEntriesWithinLimits(entries: ArchiveEntry[]): void {
+  if (entries.length > MAX_ZIP_ENTRY_COUNT) {
+    throw new Error(
+      tr(
+        `归档条目数量 (${entries.length}) 超过安全上限 (${MAX_ZIP_ENTRY_COUNT})`,
+        `Archive entry count (${entries.length}) exceeds limit (${MAX_ZIP_ENTRY_COUNT}).`,
+      ),
+    );
+  }
+  let totalBytes = 0;
+  for (const entry of entries) {
+    const size = entry.data.byteLength;
+    if (size > MAX_ZIP_SINGLE_ENTRY_BYTES) {
+      throw new Error(
+        tr(
+          `归档单文件体积超过上限 (${MAX_ZIP_SINGLE_ENTRY_BYTES} 字节): ${entry.path}`,
+          `Archive entry exceeds single-file size limit (${MAX_ZIP_SINGLE_ENTRY_BYTES} bytes): ${entry.path}`,
+        ),
+      );
+    }
+    totalBytes += size;
+    if (totalBytes > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error(
+        tr(
+          `归档总大小超过上限 (${MAX_ZIP_TOTAL_BYTES} 字节): ${entry.path}`,
+          `Archive total size exceeds limit (${MAX_ZIP_TOTAL_BYTES} bytes) at: ${entry.path}`,
+        ),
+      );
+    }
+  }
+}
 
 function decodeUtf8Strict(bytes: Uint8Array, label: string): string {
   try {
@@ -112,6 +149,7 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
       ),
     );
   }
+  assertArchiveEntriesWithinLimits(normalized);
 
   const seenPaths = new Set<string>();
   for (const entry of normalized) {
@@ -296,6 +334,14 @@ async function inflateRawBytes(
  * strict UTF-8 filename checking, duplicate rejection, and CRC32 checks.
  */
 export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntry[]> {
+  if (zipBytes.byteLength > MAX_ARCHIVE_INPUT_BYTES) {
+    throw new Error(
+      tr(
+        `ZIP 文件体积 (${zipBytes.byteLength} 字节) 超过上限 (${MAX_ARCHIVE_INPUT_BYTES} 字节)`,
+        `ZIP file size (${zipBytes.byteLength} bytes) exceeds limit (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+      ),
+    );
+  }
   if (zipBytes.length < 22) {
     throw new Error(tr('ZIP 文件过小或损坏', 'ZIP archive is too small or corrupted.'));
   }
@@ -604,14 +650,20 @@ export function decodeStudioSidecar(value: unknown): StudioSidecarMeta {
   const resolution = meta?.canvasResolution;
   if (
     !resolution ||
-    ![resolution.width, resolution.height, resolution.density].every(
-      (dimension) => Number.isFinite(dimension) && dimension > 0,
-    )
+    !Number.isInteger(resolution.width) ||
+    !Number.isInteger(resolution.height) ||
+    resolution.width < MIN_CANVAS_RESOLUTION_PX ||
+    resolution.width > MAX_CANVAS_RESOLUTION_PX ||
+    resolution.height < MIN_CANVAS_RESOLUTION_PX ||
+    resolution.height > MAX_CANVAS_RESOLUTION_PX ||
+    !Number.isFinite(resolution.density) ||
+    resolution.density < MIN_CANVAS_DENSITY ||
+    resolution.density > MAX_CANVAS_DENSITY
   ) {
     throw new Error(
       tr(
-        '无效的 studio.meta.json，缺少有效画布分辨率。',
-        'Invalid studio.meta.json: missing a valid canvas resolution.',
+        `无效的 studio.meta.json：画布分辨率必须为 ${MIN_CANVAS_RESOLUTION_PX}–${MAX_CANVAS_RESOLUTION_PX} 整数像素且 density 位于 ${MIN_CANVAS_DENSITY}–${MAX_CANVAS_DENSITY}。`,
+        `Invalid studio.meta.json: canvas resolution must use integer width/height in ${MIN_CANVAS_RESOLUTION_PX}–${MAX_CANVAS_RESOLUTION_PX} px and density in ${MIN_CANVAS_DENSITY}–${MAX_CANVAS_DENSITY}.`,
       ),
     );
   }
@@ -638,6 +690,7 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
     path: e.path.replace(/\\/g, '/').replace(/^\/+/, ''),
     data: e.data,
   }));
+  assertArchiveEntriesWithinLimits(normalized.filter((e) => e.path.length > 0));
 
   const seenArchivePaths = new Set<string>();
   for (const entry of normalized) {

@@ -255,5 +255,35 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
     expect(() =>
       buildZipArchive([{ path: 'a'.repeat(65536), data: new Uint8Array([1]) }]),
     ).toThrow(/65535/);
+
+    // 9. Uniform archive limits across buildZipArchive, parseZipArchive, and archiveEntriesToBundle
+    const tooManyEntries = Array.from({ length: 501 }, (_, idx) => ({
+      path: `f_${idx}.txt`,
+      data: new Uint8Array([1]),
+    }));
+    expect(() => buildZipArchive(tooManyEntries)).toThrow(/500|limit|上限/);
+    expect(() => archiveEntriesToBundle(tooManyEntries)).toThrow(/500|limit|上限/);
+
+    // 10. decodeStudioSidecar rejects out-of-range or non-integer canvasResolution and accepts valid fractional density
+    const makeMetaEntries = (canvasResolution: Record<string, unknown>) => [
+      { path: 'runtime/root.json', data: encoder.encode(JSON.stringify({ version: '0.1.1', assets: [] })) },
+      { path: 'studio.meta.json', data: encoder.encode(JSON.stringify({ schemaVersion: '0.1.0', canvasResolution })) },
+    ];
+    expect(() => archiveEntriesToBundle(makeMetaEntries({ width: 100000, height: 100000, density: 1 }))).toThrow(
+      /canvas resolution|画布分辨率/i,
+    );
+    expect(() => archiveEntriesToBundle(makeMetaEntries({ width: 480.5, height: 480, density: 1 }))).toThrow(
+      /canvas resolution|画布分辨率/i,
+    );
+    expect(() => archiveEntriesToBundle(makeMetaEntries({ width: 64, height: 480, density: 1 }))).toThrow(
+      /canvas resolution|画布分辨率/i,
+    );
+    expect(() => archiveEntriesToBundle(makeMetaEntries({ width: 480, height: 480, density: 99 }))).toThrow(
+      /canvas resolution|画布分辨率/i,
+    );
+    const validMeta = archiveEntriesToBundle(
+      makeMetaEntries({ width: 480, height: 480, density: 1.875 }),
+    );
+    expect(validMeta.studioMeta?.canvasResolution).toEqual({ width: 480, height: 480, density: 1.875 });
   });
 });

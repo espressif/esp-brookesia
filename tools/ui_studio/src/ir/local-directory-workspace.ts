@@ -348,6 +348,7 @@ export async function saveLocalProjectViaServer(opts: {
   createIfMissing?: boolean;
   exclusiveCreate?: boolean;
   expectedRevision?: string;
+  keepalive?: boolean;
 }): Promise<{
   dirPath: string;
   dirName: string;
@@ -367,6 +368,7 @@ export async function saveLocalProjectViaServer(opts: {
   }));
   const res = await fetch(apiUrl('/__studio_fs/save'), {
     method: 'POST',
+    ...(opts.keepalive ? { keepalive: true } : {}),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       dirPath: opts.dirPath,

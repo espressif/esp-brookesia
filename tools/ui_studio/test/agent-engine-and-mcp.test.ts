@@ -12626,6 +12626,177 @@ describe('Studio Agent Hub regressions', () => {
       hub.closeAll();
     }
   });
+
+  it('enforces strict non-loopback WS bootstrap tokens, blocks spoofed Origin/missing proxy headers, rate-limits uncoded probes, allows resumable reconnects, and handles JSON-RPC batch/malformed frames', async () => {
+    const hub = createStudioAgentHub({
+      wsHeartbeatIntervalMs: 0,
+      requirePairingCode: true,
+      allowedOrigins: ['https://allowed.example'],
+      trustProxyHeader: 'x-forwarded-for',
+      logger: { info() {}, warn() {}, error() {} },
+    });
+    const server = http.createServer();
+    hub.attachServer(server);
+    const makeSock = (remoteAddress = '127.0.0.1') => {
+      const sock = new EventEmitter() as EventEmitter & {
+        destroyed: boolean;
+        remoteAddress: string;
+        written: string[];
+        write: (chunk: string | Buffer) => boolean;
+        end: () => void;
+        destroy: () => void;
+        setNoDelay: () => void;
+      };
+      sock.destroyed = false;
+      sock.remoteAddress = remoteAddress;
+      sock.written = [];
+      sock.write = (chunk) => {
+        sock.written.push(Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+        return true;
+      };
+      sock.end = () => {
+        sock.destroyed = true;
+      };
+      sock.destroy = () => {
+        sock.destroyed = true;
+      };
+      sock.setNoDelay = () => {};
+      return sock;
+    };
+
+    try {
+      // 1. Direct remote attacker spoofing an allowed Origin without a bootstrap token/code is rejected (403)
+      const spoofedOriginSock = makeSock('203.0.113.10');
+      server.emit(
+        'upgrade',
+        {
+          url: '/__studio_agent/ws',
+          headers: {
+            'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+            host: 'allowed.example',
+            origin: 'https://allowed.example',
+          },
+          socket: { remoteAddress: '203.0.113.10' },
+        },
+        spoofedOriginSock,
+        Buffer.alloc(0),
+      );
+      expect(spoofedOriginSock.written.join('')).toContain('403 Forbidden');
+
+      // 2. Direct remote client WITH bootstrap token but bypassing trusted proxy (non-loopback socket) is rejected (403)
+      const directBypassToken = hub.issueWsBootstrapToken();
+      const bypassSock = makeSock('203.0.113.11');
+      server.emit(
+        'upgrade',
+        {
+          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(directBypassToken)}`,
+          headers: {
+            'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+            host: 'allowed.example',
+            origin: 'https://allowed.example',
+            'x-forwarded-for': '203.0.113.11',
+          },
+          socket: { remoteAddress: '203.0.113.11' },
+        },
+        bypassSock,
+        Buffer.alloc(0),
+      );
+      expect(bypassSock.written.join('')).toContain('403 Forbidden');
+
+      // 3. Legitimate first tab arriving via local trusted proxy with single-use wsToken succeeds (101), replay fails (403)
+      const legitToken = hub.issueWsBootstrapToken();
+      const legitSock = makeSock('127.0.0.1');
+      server.emit(
+        'upgrade',
+        {
+          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(legitToken)}`,
+          headers: {
+            'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+            host: 'allowed.example',
+            origin: 'https://allowed.example',
+            'x-forwarded-for': '198.51.100.7',
+          },
+          socket: { remoteAddress: '127.0.0.1' },
+        },
+        legitSock,
+        Buffer.alloc(0),
+      );
+      expect(legitSock.written.join('')).toContain('101 Switching Protocols');
+      // Replay of single-use wsToken must be rejected
+      const replaySock = makeSock('127.0.0.1');
+      server.emit(
+        'upgrade',
+        {
+          url: `/__studio_agent/ws?wsToken=${encodeURIComponent(legitToken)}`,
+          headers: {
+            'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+            host: 'allowed.example',
+            origin: 'https://allowed.example',
+            'x-forwarded-for': '198.51.100.7',
+          },
+          socket: { remoteAddress: '127.0.0.1' },
+        },
+        replaySock,
+        Buffer.alloc(0),
+      );
+      expect(replaySock.written.join('')).toContain('403 Forbidden');
+
+      // 4. Repeated uncoded WS probes hit 429 Too Many Requests
+      let saw429 = false;
+      for (let i = 0; i < 20; i++) {
+        const probeSock = makeSock('203.0.113.55');
+        server.emit(
+          'upgrade',
+          {
+            url: '/__studio_agent/ws',
+            headers: {
+              'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+              host: 'allowed.example',
+              origin: 'https://allowed.example',
+            },
+            socket: { remoteAddress: '203.0.113.55' },
+          },
+          probeSock,
+          Buffer.alloc(0),
+        );
+        if (probeSock.written.join('').includes('429 Too Many Requests')) {
+          saw429 = true;
+          break;
+        }
+      }
+      expect(saw429).toBe(true);
+
+      // 5. MCP JSON-RPC batch arrays & non-object frames return proper responses instead of hanging
+      const mcp = createStudioMcpRuntime({ autoOpen: false });
+      const batchReply = await mcp.handleRpcMessage([
+        { jsonrpc: '2.0', id: 1, method: 'ping' },
+        { jsonrpc: '2.0', id: 2, method: 'ping' },
+      ]);
+      expect(batchReply).toEqual([
+        { jsonrpc: '2.0', id: 1, result: {} },
+        { jsonrpc: '2.0', id: 2, result: {} },
+      ]);
+      expect(await mcp.handleRpcMessage([])).toMatchObject({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600 },
+      });
+      expect(await mcp.handleRpcMessage('not-an-object')).toMatchObject({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600 },
+      });
+      expect(await mcp.handleRpcMessage(42)).toMatchObject({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600 },
+      });
+      expect(await mcp.handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' })).toBeNull();
+      await mcp.shutdown();
+    } finally {
+      hub.closeAll();
+    }
+  });
 });
 
 describe('Studio Agent browser regressions', () => {
