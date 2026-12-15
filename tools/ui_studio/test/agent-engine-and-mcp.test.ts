@@ -12856,9 +12856,11 @@ describe('Studio Agent Hub regressions', () => {
 
         // Per-IP issuance rate limit stops flood after 20 tokens and returns null
         const floodReq = {
-          headers: { host: 'allowed.example', 'x-forwarded-for': '198.51.100.99' },
+          headers: { host: 'allowed.example:8443', 'x-forwarded-for': '198.51.100.99' },
           socket: { remoteAddress: '172.17.0.2' },
         };
+        // Explicit port on Host matches hostname in allowedOrigins cleanly
+        expect(containerHub.issueWsBootstrapToken(floodReq)).toBeTruthy();
         let nullSeen = false;
         for (let i = 0; i < 25; i++) {
           if (containerHub.issueWsBootstrapToken(floodReq) === null) {
@@ -12867,6 +12869,62 @@ describe('Studio Agent Hub regressions', () => {
           }
         }
         expect(nullSeen).toBe(true);
+
+        // 7. Hub commit-grace window resolves a late alreadyCommitted:true result after timeoutMs instead of rejecting
+        const graceHub = createStudioAgentHub({
+          wsHeartbeatIntervalMs: 0,
+          requirePairingCode: false,
+          logger: { info() {}, warn() {}, error() {} },
+        });
+        const graceSrv = http.createServer();
+        graceHub.attachServer(graceSrv);
+        const graceSock = makeSock('127.0.0.1');
+        let capturedReqId = '';
+        const origWrite = graceSock.write.bind(graceSock);
+        graceSock.write = (chunk: string | Buffer) => {
+          const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+          const m = /"type":"rpc_request","requestId":"([^"]+)"/.exec(text);
+          if (m) capturedReqId = m[1];
+          return origWrite(chunk);
+        };
+        try {
+          graceSrv.emit(
+            'upgrade',
+            {
+              url: '/__studio_agent/ws',
+              headers: {
+                'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+                host: '127.0.0.1:5178',
+              },
+              socket: { remoteAddress: '127.0.0.1' },
+            },
+            graceSock,
+            Buffer.alloc(0),
+          );
+          const rpcPromise = graceHub.invokeSessionRpc(
+            'apply_ops',
+            { ops: [] },
+            { timeoutMs: 1000, requirePairingCode: false },
+          );
+          // Reply with late alreadyCommitted:true 1150ms later (inside the 1200ms commit-grace window)
+          await new Promise((r) => setTimeout(r, 1150));
+          expect(capturedReqId).toBeTruthy();
+          graceSock.emit(
+            'data',
+            encodeMaskedClientWsText(
+              JSON.stringify({
+                type: 'rpc_result',
+                requestId: capturedReqId,
+                ok: true,
+                alreadyCommitted: true,
+                result: { ok: true, applied: 1 },
+              }),
+            ),
+          );
+          await expect(rpcPromise).resolves.toEqual({ ok: true, applied: 1 });
+        } finally {
+          graceHub.closeAll();
+        }
       } finally {
         containerHub.closeAll();
       }

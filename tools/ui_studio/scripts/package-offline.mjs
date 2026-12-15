@@ -768,26 +768,34 @@ function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {
   const ownerToken = `${process.pid}:${crypto.randomBytes(8).toString('hex')}`;
   const deadline = Date.now() + waitMs;
   let lockFd = null;
+  let lockStat = null;
   while (lockFd === null) {
     try {
       lockFd = fs.openSync(lockPath, 'wx', 0o600);
       fs.writeFileSync(lockFd, `${ownerToken}\n`, 'utf8');
+      lockStat = fs.fstatSync(lockFd, { bigint: true });
     } catch (err) {
       if (!err || err.code !== 'EEXIST') throw err;
       let reclaimed = false;
       try {
         const st = fs.lstatSync(lockPath);
+        const ageMs = Date.now() - st.mtimeMs;
         let deadOwner = false;
         try {
           const content = fs.readFileSync(lockPath, 'utf8').trim();
-          const ownerPid = Number(content.split(':')[0]);
-          if (Number.isInteger(ownerPid) && ownerPid !== process.pid && !isLockPidAlive(ownerPid)) {
-            deadOwner = true;
+          if (!content) {
+            // Creator crashed between openSync('wx') and writeFileSync; give brief 500ms write grace then reclaim.
+            if (ageMs > 500) deadOwner = true;
+          } else {
+            const ownerPid = Number(content.split(':')[0]);
+            if (Number.isInteger(ownerPid) && ownerPid !== process.pid && !isLockPidAlive(ownerPid)) {
+              deadOwner = true;
+            }
           }
         } catch {
           // ignore transient read error
         }
-        if (deadOwner || Date.now() - st.mtimeMs > staleMs) {
+        if (deadOwner || ageMs > staleMs) {
           fs.rmSync(lockPath, { force: true });
           reclaimed = true;
         }
@@ -801,22 +809,53 @@ function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {
       Atomics.wait(checksumWaitBuf, 0, 0, 25);
     }
   }
+  const refreshLock = () => {
+    try {
+      const now = new Date();
+      fs.futimesSync(lockFd, now, now);
+    } catch {
+      try {
+        const now = new Date();
+        fs.utimesSync(lockPath, now, now);
+      } catch {
+        // ignore
+      }
+    }
+  };
   try {
-    return fn();
+    return fn(refreshLock);
   } finally {
+    // Check file identity via open fd BEFORE closing so we only release our exact inode,
+    // and move to a unique releasing path before unlinking to avoid read-then-unlink TOCTOU.
+    let sameIdentity = false;
+    try {
+      const pathStat = fs.lstatSync(lockPath, { bigint: true });
+      sameIdentity =
+        Boolean(lockStat) &&
+        pathStat.dev === lockStat.dev &&
+        pathStat.ino === lockStat.ino &&
+        fs.readFileSync(lockPath, 'utf8').trim() === ownerToken;
+    } catch {
+      sameIdentity = false;
+    }
     try {
       fs.closeSync(lockFd);
     } catch {
       // ignore
     }
-    try {
-      // Verify we still own the lockfile before unlinking so a timed-out holder cannot delete a successor's lock.
-      const current = fs.readFileSync(lockPath, 'utf8').trim();
-      if (current === ownerToken) {
-        fs.rmSync(lockPath, { force: true });
+    if (sameIdentity) {
+      const releasePath = `${lockPath}.rel.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+      try {
+        fs.renameSync(lockPath, releasePath);
+        if (fs.readFileSync(releasePath, 'utf8').trim() === ownerToken) {
+          fs.rmSync(releasePath, { force: true });
+        } else {
+          // Another process replaced the lock in the tiny window; restore it immediately.
+          fs.renameSync(releasePath, lockPath);
+        }
+      } catch {
+        // ignore ENOENT / concurrent cleanup
       }
-    } catch {
-      // ignore
     }
   }
 }
@@ -942,9 +981,13 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   const sumsPath = resolveReleaseOutput(root, 'SHA256SUMS.txt');
   const buildLockPath = resolveReleaseOutput(root, `${bundleName}.build.lock`);
 
-  return withExclusiveLockFile(buildLockPath, { waitMs: 30000, staleMs: 15000 }, () => {
-    fs.rmSync(outDir, { recursive: true, force: true });
-    fs.mkdirSync(outDir, { recursive: true });
+  return withExclusiveLockFile(
+    buildLockPath,
+    { waitMs: 180_000, staleMs: 120_000 },
+    (refreshBuildLock) => {
+      fs.rmSync(outDir, { recursive: true, force: true });
+      fs.mkdirSync(outDir, { recursive: true });
+      refreshBuildLock();
 
   // 1. Copy prebuilt frontend + LVGL 9.5 WASM
   fs.cpSync(distDir, path.join(outDir, 'dist'), {
@@ -1002,6 +1045,7 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
     fs.writeFileSync(path.join(runtimeDir, 'LICENSE'), nodeLicense);
     if (!isWinTarget) fs.chmodSync(nodeDst, 0o755);
     if (platform === detectCurrentPlatformTag()) smokeTestBundledNode(nodeDst);
+    refreshBuildLock();
   }
 
   // 5. Platform double-click & terminal launchers
@@ -1034,11 +1078,13 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   const bundledIndex = entries.find(({ relPath }) => relPath === `${bundleName}/dist/index.html`);
   if (!bundledIndex) throw new Error('[package-offline] Missing bundled dist/index.html.');
   const zipBytes = buildZip(entries);
+  refreshBuildLock();
   verifyRequiredZipAssets(zipBytes, bundleName, [
     ...REQUIRED_DIST_ASSETS,
     ...listLocalStudioAssets(bundledIndex.data.toString('utf8')),
   ]);
   writeFileAtomic(outZip, zipBytes);
+  refreshBuildLock();
 
   const sha256 = crypto.createHash('sha256').update(zipBytes).digest('hex');
   updateChecksumsAtomically(sumsPath, path.basename(outZip), sha256);

@@ -1717,6 +1717,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   // Screen selection only changes the recovery snapshot. Disk saves are serialized so each
   // edit uses the revision returned by the previous save from this tab.
   const diskSaveInFlightRef = useRef(false);
+  const diskSaveInFlightKeepaliveRef = useRef(false);
+  const diskSavePendingFlushRef = useRef(false);
 
   function queueDiskAutoSave(
     linkedLocalDir: LinkedLocalDirectory,
@@ -1724,6 +1726,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     bundle: JsonUiPackageBundle,
     sidecarMeta: StudioSidecarMeta,
     saveGen = workspaceGenRef.current,
+    saveOpts?: { keepalive?: boolean },
   ) {
     const targetDirPath = linkedLocalDir.dirPath;
     const savedToDisk = diskSaveChainRef.current.then(async (): Promise<DiskAutoSaveResult> => {
@@ -1734,10 +1737,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         };
       if (diskConflictRef.current) return { ok: false, error: diskConflictRef.current };
       if (crashRecoveryBackupRef.current) return { ok: false, error: getRecoveryEditBlock() };
-      if (!workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta))
+      if (!workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta)) {
+        diskSavePendingFlushRef.current = false;
         return { ok: true };
+      }
       setSaveState((prev) => ({ ...prev, status: 'saving' }));
       diskSaveInFlightRef.current = true;
+      diskSaveInFlightKeepaliveRef.current = saveOpts?.keepalive === true;
       try {
         const saved = await saveLocalProjectViaServer({
           dirPath: targetDirPath,
@@ -1746,6 +1752,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           meta: { ...sidecarMeta, projectName },
           createIfMissing: false,
           expectedRevision: diskRevisionRef.current,
+          keepalive: saveOpts?.keepalive === true,
         });
         if (boundWorkspaceRef.current === linkedLocalDir) {
           diskRevisionRef.current = saved.revision;
@@ -1762,6 +1769,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       } finally {
         diskSaveInFlightRef.current = false;
+        diskSaveInFlightKeepaliveRef.current = false;
+        // Once this save attempt finishes (either succeeded or explicitly failed), clear pending flush
+        // unless a newer debounced auto-save timer has already been scheduled.
+        if (diskAutoSaveTimerRef.current === null) {
+          diskSavePendingFlushRef.current = false;
+        }
       }
     });
     diskSaveChainRef.current = savedToDisk;
@@ -1788,6 +1801,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     )
       return;
     const saveGen = workspaceGenRef.current;
+    diskSavePendingFlushRef.current = true;
     const timer = window.setTimeout(() => {
       diskAutoSaveTimerRef.current = null;
       queueDiskAutoSave(linkedLocalDir, projectName, bundle, sidecarMeta, saveGen);
@@ -1841,16 +1855,24 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         });
         if (!backupRes.ok) {
           console.warn('[UI Studio] Failed to flush browser recovery snapshot on exit.');
+          setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
         }
       }
-      if (hadPendingDisk && curLinked && !diskConflictRef.current && hasUnsavedDiskChanges) {
-        cancelDiskAutoSaveTimer();
+      // Key disk flush off `diskSavePendingFlushRef` (covering both pending debounce AND hidden->pagehide
+      // in-flight transitions) without silently retrying an earlier disk save that already failed.
+      if (
+        curLinked &&
+        !diskConflictRef.current &&
+        hasUnsavedDiskChanges &&
+        (hadPendingDisk || diskSavePendingFlushRef.current)
+      ) {
+        if (hadPendingDisk) cancelDiskAutoSaveTimer();
         if (preferSerializedQueue) {
-          // On visibilitychange('hidden'), flush through the serialized chain without the 64 KiB keepalive cap.
-          void queueDiskAutoSave(curLinked, curName, curBundle, curMeta, workspaceGenRef.current);
-        } else if (!diskSaveInFlightRef.current) {
-          // On pagehide/beforeunload, never race an in-flight save on the same expectedRevision;
-          // saveLocalProjectViaServer automatically gates keepalive to <= 60 KiB payloads.
+          void queueDiskAutoSave(curLinked, curName, curBundle, curMeta, workspaceGenRef.current, {
+            keepalive: true,
+          });
+        } else if (!diskSaveInFlightKeepaliveRef.current) {
+          diskSavePendingFlushRef.current = false;
           void saveLocalProjectViaServer({
             dirPath: curLinked.dirPath,
             layout: 'full-studio',

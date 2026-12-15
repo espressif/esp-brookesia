@@ -1797,21 +1797,29 @@ export function useStudioAgentBridge(
           wsUrl.searchParams.set('resumeToken', storedResume.resumeToken);
         }
         // If reconnecting in remote/hosted mode after a pre-welcome drop or Hub restart, refresh the
-        // single-use bootstrap token from the same-origin page HTML instead of deadlocking reconnects.
+        // single-use bootstrap token from the current page path (or index.html fallback for subpaths).
         if (!bootstrapToken && cfg.requirePairingCode && typeof window !== 'undefined') {
-          try {
-            const pageRes = await fetch(new URL('./', appBase), {
-              cache: 'no-store',
-              mode: 'same-origin',
-              credentials: 'same-origin',
-            });
-            if (pageRes.ok) {
+          const candidates = [
+            new URL(window.location.pathname || './', appBase),
+            new URL('index.html', appBase),
+          ];
+          for (const candidateUrl of candidates) {
+            try {
+              const pageRes = await fetch(candidateUrl, {
+                cache: 'no-store',
+                mode: 'same-origin',
+                credentials: 'same-origin',
+              });
+              if (!pageRes.ok) continue;
               const html = await pageRes.text();
               const match = /<meta\s+name="studio-ws-bootstrap"\s+content="([^"]+)"/i.exec(html);
-              if (match?.[1]) bootstrapToken = match[1].trim();
+              if (match?.[1]) {
+                bootstrapToken = match[1].trim();
+                break;
+              }
+            } catch {
+              // try next candidate
             }
-          } catch {
-            // ignore; fallback to stored resume credentials or next backoff attempt
           }
         }
         return { href: wsUrl.href, bootstrapToken };
@@ -1965,7 +1973,15 @@ export function useStudioAgentBridge(
                     (method === 'undo_redo' && (reply.completedSteps ?? 0) > 0));
                 if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
                   if (!isCancelledOrExpired() || alreadyCommitted) {
-                    ws.send(JSON.stringify({ type: 'rpc_result', requestId, ok: true, result }));
+                    ws.send(
+                      JSON.stringify({
+                        type: 'rpc_result',
+                        requestId,
+                        ok: true,
+                        alreadyCommitted,
+                        result,
+                      }),
+                    );
                   } else {
                     const reason = controller.signal.reason;
                     ws.send(
@@ -1984,12 +2000,15 @@ export function useStudioAgentBridge(
                 }
               } catch (err) {
                 if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
+                  const errCommitted = Boolean(
+                    err && typeof err === 'object' && (err as { alreadyCommitted?: boolean }).alreadyCommitted,
+                  );
                   ws.send(
                     JSON.stringify({
                       type: 'rpc_result',
                       requestId,
                       ok: false,
-                      alreadyCommitted: false,
+                      alreadyCommitted: errCommitted,
                       error: err instanceof Error ? err.message : String(err),
                     }),
                   );

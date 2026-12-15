@@ -6,6 +6,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
@@ -63,6 +64,8 @@ export function parseStudioCliArgs(argv) {
     mcp: false,
     requirePairingCode: false,
     autoExitIdleMs: 0,
+    trustedProxyPeers: '',
+    accessToken: '',
     help: false,
   };
 
@@ -107,6 +110,14 @@ export function parseStudioCliArgs(argv) {
       opts.mcp = true;
     } else if (arg === '--require-pairing-code') {
       opts.requirePairingCode = true;
+    } else if (arg === '--trusted-proxy-ips') {
+      opts.trustedProxyPeers = argv[++i] ?? '';
+    } else if (arg.startsWith('--trusted-proxy-ips=')) {
+      opts.trustedProxyPeers = arg.slice('--trusted-proxy-ips='.length);
+    } else if (arg === '--access-token') {
+      opts.accessToken = argv[++i] ?? '';
+    } else if (arg.startsWith('--access-token=')) {
+      opts.accessToken = arg.slice('--access-token='.length);
     } else if (arg === '--auto-exit-on-idle') {
       opts.autoExitIdleMs = 30000;
     } else if (arg.startsWith('--auto-exit-on-idle=')) {
@@ -227,6 +238,8 @@ export function startStudioStaticServer({
   autoExitIdleMs = 0,
   onIdleExit,
   projectContext,
+  trustedProxyPeers,
+  accessToken,
 }) {
   const cleanHost = String(host || '').trim();
   if (!cleanHost) {
@@ -234,6 +247,29 @@ export function startStudioStaticServer({
   }
   const loopbackHost = isLoopbackBindHost(cleanHost);
   const effectiveRequirePairingCode = Boolean(requirePairingCode) || !loopbackHost;
+  // In explicit non-loopback mode without a reverse proxy, require a pre-shared startup access token
+  // (query `?accessToken=` -> HttpOnly SameSite=Strict cookie) before injecting a WS bootstrap token.
+  const remoteAccessToken = !loopbackHost
+    ? String(accessToken || process.env.BROOKESIA_STUDIO_ACCESS_TOKEN || '').trim() ||
+      crypto.randomBytes(16).toString('base64url')
+    : '';
+  const matchesRemoteAccessToken = (candidate) => {
+    if (!remoteAccessToken || typeof candidate !== 'string' || !candidate) return false;
+    const a = Buffer.from(remoteAccessToken, 'utf8');
+    const b = Buffer.from(candidate.trim(), 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+  const readCookieValue = (cookieHeader, name) => {
+    if (typeof cookieHeader !== 'string' || !cookieHeader) return '';
+    for (const part of cookieHeader.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq < 0) continue;
+      if (part.slice(0, eq).trim() === name) {
+        return part.slice(eq + 1).trim();
+      }
+    }
+    return '';
+  };
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`Invalid port value: ${port}`);
   }
@@ -261,6 +297,7 @@ export function startStudioStaticServer({
       requirePairingCode: effectiveRequirePairingCode,
       autoExitIdleMs,
       onIdleExit,
+      ...(trustedProxyPeers ? { trustedProxyPeers } : {}),
     });
     const workspaceFs = createStudioWorkspaceFsHandler({
       allowLocalFs: loopbackHost,
@@ -316,7 +353,20 @@ export function startStudioStaticServer({
       if (isIndexHtml && (!loopbackHost || agentHub.hasTrustedProxyHeader(req))) {
         try {
           const rawHtml = fs.readFileSync(target, 'utf8');
-          const wsToken = agentHub.issueWsBootstrapToken(req);
+          const reqUrl = new URL(req.url || '/', 'http://localhost');
+          const queryAccess = reqUrl.searchParams.get('accessToken') || '';
+          const cookieAccess = readCookieValue(req.headers.cookie, 'brookesia_studio_access');
+          const viaTrustedProxy = agentHub.hasTrustedProxyHeader(req);
+          const remoteAuthorized =
+            viaTrustedProxy ||
+            matchesRemoteAccessToken(queryAccess) ||
+            matchesRemoteAccessToken(cookieAccess);
+          const wsToken = remoteAuthorized ? agentHub.issueWsBootstrapToken(req) : null;
+          const respHeaders = { ...headers };
+          if (!viaTrustedProxy && matchesRemoteAccessToken(queryAccess)) {
+            respHeaders['Set-Cookie'] =
+              `brookesia_studio_access=${remoteAccessToken}; HttpOnly; SameSite=Strict; Path=/`;
+          }
           const injectedHtml = wsToken
             ? (() => {
                 const metaTag = `<meta name="studio-ws-bootstrap" content="${wsToken}" />`;
@@ -325,7 +375,7 @@ export function startStudioStaticServer({
                   : `${metaTag}\n${rawHtml}`;
               })()
             : rawHtml;
-          res.writeHead(200, headers);
+          res.writeHead(200, respHeaders);
           res.end(injectedHtml);
         } catch {
           if (!res.headersSent) {
@@ -377,7 +427,15 @@ export function startStudioStaticServer({
         const addr = server.address();
         const actualPort = typeof addr === 'object' && addr ? addr.port : candidatePort;
         const url = formatHttpUrl(cleanHost, actualPort);
-        resolve({ server, host: cleanHost, port: actualPort, url, distDir: realDist, agentHub });
+        resolve({
+          server,
+          host: cleanHost,
+          port: actualPort,
+          url,
+          distDir: realDist,
+          agentHub,
+          ...(remoteAccessToken ? { remoteAccessToken } : {}),
+        });
       });
     };
 
@@ -398,6 +456,8 @@ Options:
       --project <path>         Open a Studio workspace, Runtime directory, or Brookesia app
       --no-open                Start server without automatically opening a browser
       --require-pairing-code     Always require 6-character pairing code for MCP/RPC access
+      --access-token <token>     Pre-shared access token for non-loopback --host browser sessions
+      --trusted-proxy-ips <list> Comma-separated proxy IPs/IPv4 CIDRs allowed with TRUST_PROXY
       --auto-exit-on-idle[=sec]  Auto-stop after the last browser tab disconnects AND no MCP Agent
                                  is active for <sec> seconds (default: off; 30s when flag set)
       --mcp                      Run as a stdio MCP server bridged to UI Studio
@@ -445,13 +505,15 @@ async function main() {
   let shutdown = () => {};
   const distDir = resolveStudioDistDir(opts.dir);
   const projectContext = explicitContext || detectAppProjectContext();
-  const { server, url, agentHub } = await startStudioStaticServer({
+  const { server, url, agentHub, remoteAccessToken } = await startStudioStaticServer({
     distDir,
     host: opts.host,
     port: opts.port,
     strictPort: opts.strictPort,
     requirePairingCode: opts.requirePairingCode,
     autoExitIdleMs: effectiveAutoExitIdleMs,
+    trustedProxyPeers: opts.trustedProxyPeers || undefined,
+    accessToken: opts.accessToken || undefined,
     projectContext,
     onIdleExit: () => {
       console.log(
@@ -461,10 +523,19 @@ async function main() {
     },
   });
 
+  const launchUrl = remoteAccessToken
+    ? `${url}?accessToken=${encodeURIComponent(remoteAccessToken)}`
+    : url;
+
   console.log('');
   console.log('  Brookesia UI Studio (Local)');
-  console.log(`  URL:   ${url}`);
+  console.log(`  URL:   ${launchUrl}`);
   console.log(`  MCP:   ${url}mcp`);
+  if (remoteAccessToken) {
+    console.log(
+      '  Note:  Non-loopback bind requires the accessToken URL above for browser WS bootstrap.',
+    );
+  }
   if (
     opts.requirePairingCode ||
     !isLoopbackBindHost(opts.host) ||
@@ -488,7 +559,7 @@ async function main() {
   console.log('');
 
   if (opts.open) {
-    openBrowserUrl(url);
+    openBrowserUrl(launchUrl);
   }
 
   let shuttingDown = false;

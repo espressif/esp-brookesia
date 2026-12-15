@@ -264,7 +264,10 @@ function ensureSafeSubdirsNoSymlink(realRoot, relDirParts, createdDirs = null) {
   return cursor;
 }
 
+let activeProjectLockTouch = null;
+
 function readRegularFileBounded(realRoot, absPath, relPosix, acc) {
+  if (typeof activeProjectLockTouch === 'function') activeProjectLockTouch();
   let lst;
   try {
     lst = fs.lstatSync(absPath);
@@ -590,11 +593,48 @@ function syncDirectory(guard, dir) {
 
 const lockWait = new Int32Array(new SharedArrayBuffer(4));
 const MAX_VALID_LOCK_PID = 2147483647;
-// Keep stale threshold strictly below the 10s wait timeout so a recycled-PID orphan lock heals
-// within a single request, while active long operations refresh their claim mtime via guard.onActivity.
+// Keep stale threshold strictly below the 10s wait timeout so even a non-Linux recycled-PID orphan lock
+// heals within a single request, while active operations refresh claim mtime across guard AND file reads.
 const STALE_LOCK_MAX_AGE_MS = 8_000;
 const LOCK_HEARTBEAT_INTERVAL_MS = 1_000;
 const QUARANTINE_TTL_MS = 5 * 60 * 1000;
+const activeLocalLockNames = new Set();
+
+let cachedLinuxBootTimeMs;
+function getLinuxBootTimeMs() {
+  if (cachedLinuxBootTimeMs !== undefined) return cachedLinuxBootTimeMs;
+  if (process.platform !== 'linux') {
+    cachedLinuxBootTimeMs = null;
+    return null;
+  }
+  try {
+    const statText = fs.readFileSync('/proc/stat', 'utf8');
+    const m = /^btime\s+(\d+)/m.exec(statText);
+    cachedLinuxBootTimeMs = m ? Number(m[1]) * 1000 : null;
+  } catch {
+    cachedLinuxBootTimeMs = null;
+  }
+  return cachedLinuxBootTimeMs;
+}
+
+function isLinuxPidReusedAfterLock(pid, lockMtimeMs) {
+  const btimeMs = getLinuxBootTimeMs();
+  if (!btimeMs) return false;
+  try {
+    const statLine = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const rparen = statLine.lastIndexOf(')');
+    if (rparen < 0) return false;
+    const fields = statLine.slice(rparen + 2).trim().split(/\s+/);
+    // Field 22 (starttime in clock ticks after boot) is index 19 after ')'.
+    const startTicks = Number(fields[19]);
+    if (!Number.isFinite(startTicks) || startTicks < 0) return false;
+    // Standard Linux USER_HZ is 100 ticks/sec.
+    const procStartMs = btimeMs + (startTicks / 100) * 1000;
+    return procStartMs > lockMtimeMs + 1000;
+  } catch {
+    return false;
+  }
+}
 
 function isValidLockPid(pid) {
   return Number.isInteger(pid) && pid >= 1 && pid <= MAX_VALID_LOCK_PID;
@@ -671,8 +711,15 @@ function withProjectLock(guard, operation) {
         quarantineLockEntry(file, 'invalid Studio lock entry');
         return [];
       }
-      const ageMs = Date.now() - Number(stat.mtimeMs);
-      if (!processIsAlive(pid) || (pid !== process.pid && ageMs > STALE_LOCK_MAX_AGE_MS)) {
+      const lockMtimeMs = Number(stat.mtimeMs);
+      const ageMs = Date.now() - lockMtimeMs;
+      const isResidualSamePid = pid === process.pid && !activeLocalLockNames.has(name);
+      if (
+        isResidualSamePid ||
+        !processIsAlive(pid) ||
+        isLinuxPidReusedAfterLock(pid, lockMtimeMs) ||
+        (pid !== process.pid && ageMs > STALE_LOCK_MAX_AGE_MS)
+      ) {
         guard.mutate([file], (target) => fs.rmSync(target, { force: true }));
         guard.mutate([file + '.ticket'], (target) => fs.rmSync(target, { force: true }));
         return [];
@@ -693,6 +740,7 @@ function withProjectLock(guard, operation) {
     });
   }
 
+  activeLocalLockNames.add(mine);
   guard.mutate([claim], (target) => fs.writeFileSync(target, '', { flag: 'wx', mode: 0o600 }));
   try {
     const ticket = 1 + Math.max(0, ...contenders().map((entry) => entry.ticket));
@@ -719,25 +767,35 @@ function withProjectLock(guard, operation) {
     }
     let lastHeartbeatAt = Date.now();
     const prevOnActivity = guard.onActivity;
-    guard.onActivity = () => {
+    const prevGlobalTouch = activeProjectLockTouch;
+    const touchClaim = () => {
       const now = Date.now();
       if (now - lastHeartbeatAt >= LOCK_HEARTBEAT_INTERVAL_MS) {
         lastHeartbeatAt = now;
         try {
           const ts = new Date(now);
           fs.utimesSync(claim, ts, ts);
-        } catch {
-          // ignore if claim was already released
+        } catch (err) {
+          if (err && err.code === 'ENOENT') {
+            throw Object.assign(new Error('Studio project lock was lost during operation: ' + root), {
+              statusCode: 409,
+              code: 'PROJECT_LOCK_LOST',
+            });
+          }
         }
       }
       if (typeof prevOnActivity === 'function') prevOnActivity();
     };
+    guard.onActivity = touchClaim;
+    activeProjectLockTouch = touchClaim;
     try {
       return operation();
     } finally {
       guard.onActivity = prevOnActivity;
+      activeProjectLockTouch = prevGlobalTouch;
     }
   } finally {
+    activeLocalLockNames.delete(mine);
     guard.mutate([publication], (target) => fs.rmSync(target, { force: true }));
     guard.mutate([claim], (target) => fs.rmSync(target, { force: true }));
   }

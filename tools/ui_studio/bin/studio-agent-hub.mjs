@@ -657,6 +657,7 @@ export function createStudioAgentHub(hubOpts = {}) {
     const pending = pendingRpcs.get(requestId);
     if (!pending) return false;
     clearTimeout(pending.timer);
+    if (pending.graceTimer) clearTimeout(pending.graceTimer);
     pendingRpcs.delete(requestId);
     if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, requestId);
     const targetSession = sessions.get(pending.sessionId);
@@ -860,6 +861,7 @@ export function createStudioAgentHub(hubOpts = {}) {
   const WS_BOOTSTRAP_TOKEN_TTL_MS = 5 * 60 * 1000;
   const MAX_WS_BOOTSTRAP_TOKENS = 512;
   const MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT = 8;
+  const MAX_WS_BOOTSTRAP_CLIENTS = 2048;
   const WS_BOOTSTRAP_ISSUE_WINDOW_MS = 60 * 1000;
   const WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW = 20;
 
@@ -934,19 +936,37 @@ export function createStudioAgentHub(hubOpts = {}) {
     const clientKey = req ? getClientRateLimitKey(req) : '';
     const host = req ? String(req.headers?.host || '').trim().toLowerCase() : '';
 
-    // If allowedOrigins is configured and a request Host is supplied, only issue tokens for matching hosts.
+    // If allowedOrigins is configured and a request Host is supplied, compare normalized hostnames
+    // (stripping default/forwarded ports) so valid origins with explicit/default ports are never rejected.
     if (host && allowedOrigins.length > 0) {
-      const hostHostname = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.split(':')[0];
+      const hostHostname = (
+        host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.split(':')[0]
+      ).toLowerCase();
       const matchesAllowed =
         isLoopbackHostname(hostHostname) ||
         allowedOrigins.some((origin) => {
           try {
-            return new URL(origin).host.toLowerCase() === host;
+            return new URL(origin).hostname.toLowerCase() === hostHostname;
           } catch {
             return false;
           }
         });
-      if (!matchesAllowed) return null;
+      if (!matchesAllowed) {
+        logger.warn(`[studio-agent-hub] Refusing WS bootstrap token for unlisted Host '${host}'.`);
+        return null;
+      }
+    }
+
+    // Prune stale client issuance windows and bound map size to prevent memory growth under IP floods.
+    for (const [key, timestamps] of wsBootstrapIssuanceByClient.entries()) {
+      const fresh = timestamps.filter((ts) => now - ts < WS_BOOTSTRAP_ISSUE_WINDOW_MS);
+      if (fresh.length === 0) wsBootstrapIssuanceByClient.delete(key);
+      else wsBootstrapIssuanceByClient.set(key, fresh);
+    }
+    while (wsBootstrapIssuanceByClient.size >= MAX_WS_BOOTSTRAP_CLIENTS) {
+      const oldestKey = wsBootstrapIssuanceByClient.keys().next().value;
+      if (!oldestKey) break;
+      wsBootstrapIssuanceByClient.delete(oldestKey);
     }
 
     if (clientKey) {
@@ -1252,9 +1272,34 @@ export function createStudioAgentHub(hubOpts = {}) {
     const timeoutMs = Math.max(1000, Math.min(60000, Number(opts.timeoutMs) || 20000));
     const requestId = crypto.randomUUID();
     const mcpCancelKey = typeof opts.mcpCancelKey === 'string' ? opts.mcpCancelKey : '';
+    const lateCommitGraceMs = method === 'apply_ops' || method === 'undo_redo' ? 1200 : 0;
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        const pending = pendingRpcs.get(requestId);
+        if (!pending) return;
+        if (lateCommitGraceMs > 0 && !pending.timedOut) {
+          pending.timedOut = true;
+          const targetSession = sessions.get(pending.sessionId);
+          if (targetSession) {
+            try {
+              targetSession.socket.write(
+                encodeWsText(JSON.stringify({ type: 'rpc_cancel', requestId, reason: 'timeout' })),
+              );
+            } catch {
+              // ignore socket write error on cancel
+            }
+          }
+          // Hold pending briefly so a late alreadyCommitted:true result resolves instead of prompting duplicate retries.
+          pending.graceTimer = setTimeout(() => {
+            const stale = pendingRpcs.get(requestId);
+            if (!stale) return;
+            pendingRpcs.delete(requestId);
+            if (stale.mcpCancelKey) unregisterCancelKey(stale.mcpCancelKey, requestId);
+            stale.reject(new Error(`UI Studio browser RPC timed out after ${timeoutMs}ms`));
+          }, lateCommitGraceMs);
+          return;
+        }
         cancelPendingRpc(
           requestId,
           'timeout',
@@ -1264,9 +1309,12 @@ export function createStudioAgentHub(hubOpts = {}) {
 
       pendingRpcs.set(requestId, {
         sessionId: target.sessionId,
+        method,
         resolve,
         reject,
         timer,
+        graceTimer: null,
+        timedOut: false,
         ...(mcpCancelKey ? { mcpCancelKey } : {}),
       });
       if (mcpCancelKey) registerCancelKey(mcpCancelKey, requestId);
@@ -2247,22 +2295,27 @@ export function createStudioAgentHub(hubOpts = {}) {
           if (msg.type === 'rpc_result' && typeof msg.requestId === 'string') {
             const pending = pendingRpcs.get(msg.requestId);
             if (!pending || pending.sessionId !== sessionId) return;
-            const resultError =
-              msg.ok === true
-                ? undefined
-                : new Error(
-                    msg.ok === false && typeof msg.error === 'string' && msg.error.trim()
-                      ? msg.error
-                      : 'Studio browser execution failed',
-                  );
             clearTimeout(pending.timer);
+            if (pending.graceTimer) clearTimeout(pending.graceTimer);
             pendingRpcs.delete(msg.requestId);
             if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, msg.requestId);
-            if (resultError) {
-              pending.reject(resultError);
-            } else {
+            if (msg.ok === true) {
               pending.resolve(msg.result);
+              return;
             }
+            const resultError = Object.assign(
+              new Error(
+                msg.ok === false && typeof msg.error === 'string' && msg.error.trim()
+                  ? msg.error
+                  : 'Studio browser execution failed',
+              ),
+              {
+                ...(typeof msg.alreadyCommitted === 'boolean'
+                  ? { alreadyCommitted: msg.alreadyCommitted }
+                  : {}),
+              },
+            );
+            pending.reject(resultError);
           }
         },
         onClose: () => {
@@ -2284,6 +2337,7 @@ export function createStudioAgentHub(hubOpts = {}) {
           for (const [reqId, pending] of pendingRpcs.entries()) {
             if (pending.sessionId === sessionId) {
               clearTimeout(pending.timer);
+              if (pending.graceTimer) clearTimeout(pending.graceTimer);
               pendingRpcs.delete(reqId);
               if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, reqId);
               pending.reject(new Error('UI Studio browser tab disconnected during RPC'));
@@ -2307,6 +2361,7 @@ export function createStudioAgentHub(hubOpts = {}) {
     clearIdleExitTimer();
     for (const [reqId, pending] of pendingRpcs.entries()) {
       clearTimeout(pending.timer);
+      if (pending.graceTimer) clearTimeout(pending.graceTimer);
       if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, reqId);
       pending.reject(new Error('Studio Agent Hub closed'));
     }

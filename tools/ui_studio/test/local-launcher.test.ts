@@ -2157,6 +2157,8 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       mcp: false,
       requirePairingCode: false,
       autoExitIdleMs: 0,
+      trustedProxyPeers: '',
+      accessToken: '',
       help: false,
     });
     expect(
@@ -2167,6 +2169,9 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         '--no-open',
         '--strict-port',
         '--require-pairing-code',
+        '--trusted-proxy-ips=172.17.0.0/16',
+        '--access-token',
+        'secret-tok',
         '--auto-exit-on-idle=15',
         '--project=./my-app',
         '--mcp',
@@ -2183,6 +2188,8 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       mcp: true,
       requirePairingCode: true,
       autoExitIdleMs: 15000,
+      trustedProxyPeers: '172.17.0.0/16',
+      accessToken: 'secret-tok',
       help: false,
     });
     expect(parseStudioCliArgs(['--auto-exit-on-idle']).autoExitIdleMs).toBe(30000);
@@ -4046,14 +4053,16 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     });
     expect(created.ok).toBe(true);
 
-    // 1. Out-of-range PID (4294967296), PID 0, directory lock entry, >24-byte lock file, and stale lock (>60s)
+    // 1. Out-of-range PID (4294967296), PID 0, same-PID residual ticket-0 lock, directory lock entry, >24-byte lock file, and stale lock (>60s)
     const badPidFile = path.join(projectDir, `.studio-lock-4294967296-${crypto.randomUUID()}`);
     const zeroPidFile = path.join(projectDir, `.studio-lock-0-${crypto.randomUUID()}`);
+    const samePidResidual = path.join(projectDir, `.studio-lock-${process.pid}-${crypto.randomUUID()}`);
     const dirLockEntry = path.join(projectDir, `.studio-lock-${process.pid}-${crypto.randomUUID()}`);
     const hugeLockEntry = path.join(projectDir, `.studio-lock-${process.pid}-${crypto.randomUUID()}`);
     const staleLockEntry = path.join(projectDir, `.studio-lock-1-${crypto.randomUUID()}`);
     fs.writeFileSync(badPidFile, '1');
     fs.writeFileSync(zeroPidFile, '1');
+    fs.writeFileSync(samePidResidual, '');
     fs.mkdirSync(dirLockEntry);
     fs.writeFileSync(hugeLockEntry, 'x'.repeat(64));
     fs.writeFileSync(staleLockEntry, '1');
@@ -4066,6 +4075,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     expect(reopened.detectedLayout).toBe('full-studio');
     expect(fs.existsSync(badPidFile)).toBe(false);
     expect(fs.existsSync(zeroPidFile)).toBe(false);
+    expect(fs.existsSync(samePidResidual)).toBe(false);
     expect(fs.existsSync(dirLockEntry)).toBe(false);
     expect(fs.existsSync(hugeLockEntry)).toBe(false);
     expect(fs.existsSync(staleLockEntry)).toBe(false);
@@ -4124,6 +4134,57 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           outDir,
         }),
       ).toThrow(/symlink/i);
+    }
+  });
+
+  it('requires pre-shared accessToken on non-loopback static server before issuing WS bootstrap tokens and reclaims empty build locks', async () => {
+    const fakeDist = makeFakeStudioDist();
+    // 1. Empty orphaned SHA256SUMS.txt.lock older than 500ms is reclaimed immediately
+    const relOut = makeTempDir('brookesia-empty-lock-');
+    const emptyLock = path.join(relOut, 'SHA256SUMS.txt.lock');
+    fs.writeFileSync(emptyLock, '', 'utf8');
+    const oldTs = new Date(Date.now() - 2000);
+    fs.utimesSync(emptyLock, oldTs, oldTs);
+    const t0 = Date.now();
+    const pkgRes = buildOfflineReleaseBundle({
+      version: '1.2.3',
+      platform: 'portable',
+      distDir: fakeDist,
+      outDir: relOut,
+    });
+    expect(pkgRes.ok).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(5000);
+
+    // 2. Non-loopback static server requires ?accessToken=... (or cookie) before injecting WS bootstrap token
+    const srv = await startStudioStaticServer({
+      distDir: fakeDist,
+      host: '0.0.0.0',
+      port: 0,
+    });
+    try {
+      expect(srv.remoteAccessToken).toBeTruthy();
+      const base = `http://127.0.0.1:${srv.port}`;
+      const unauthHtml = await (await fetch(`${base}/`)).text();
+      expect(unauthHtml).not.toContain('studio-ws-bootstrap');
+
+      const authRes = await fetch(
+        `${base}/?accessToken=${encodeURIComponent(srv.remoteAccessToken)}`,
+      );
+      const authHtml = await authRes.text();
+      expect(authHtml).toContain('studio-ws-bootstrap');
+      const setCookie = authRes.headers.get('set-cookie') || '';
+      expect(setCookie).toContain('brookesia_studio_access=');
+      expect(setCookie).toContain('HttpOnly');
+
+      // Cookie alone authorizes subsequent reconnect page fetch without repeating query token
+      const cookiePair = setCookie.split(';')[0];
+      const cookieHtml = await (
+        await fetch(`${base}/`, { headers: { Cookie: cookiePair } })
+      ).text();
+      expect(cookieHtml).toContain('studio-ws-bootstrap');
+    } finally {
+      srv.agentHub.closeAll();
+      await new Promise<void>((resolve) => srv.server.close(() => resolve()));
     }
   });
 });

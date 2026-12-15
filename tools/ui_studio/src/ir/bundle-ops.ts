@@ -1421,9 +1421,14 @@ export function buildScreenLayerTree(screen: JsonUiScreenAsset): StudioTreeItem 
   const legacyChildren = Array.isArray(screen.children) ? screen.children : [];
   const rootChildrenSource: JsonUiNode[] = [...rootNodeChildren];
   if (legacyChildren.length > 0) {
-    const seen = new Set(rootNodeChildren);
+    const seenObjs = new Set(rootNodeChildren);
+    const seenIds = new Set(
+      rootNodeChildren.map((c) => (typeof c?.id === 'string' && c.id ? c.id : '')).filter(Boolean),
+    );
     for (const child of legacyChildren) {
-      if (!seen.has(child)) rootChildrenSource.push(child);
+      if (seenObjs.has(child)) continue;
+      if (typeof child?.id === 'string' && child.id && seenIds.has(child.id)) continue;
+      rootChildrenSource.push(child);
     }
   }
   const rootPath = `/${screen.id}`;
@@ -4700,6 +4705,18 @@ function collectRawConstantMaps(bundle: JsonUiPackageBundle): Record<string, unk
   return Object.keys(merged).length > 0 ? [merged] : [];
 }
 
+function getPerScopeConstantSets(
+  scopes: ReturnType<typeof listManifestScopes>,
+): Array<Record<string, unknown> | undefined> {
+  const sets: Array<Record<string, unknown> | undefined> = [];
+  for (const scope of scopes) {
+    if (scope.constants) sets.push(scope.constants);
+    const rawMerged = mergeRawConstantMapsForAssets(scope.assets);
+    if (Object.keys(rawMerged).length > 0) sets.push(rawMerged);
+  }
+  return sets;
+}
+
 function getScopedConstantSetsForAsset(
   scopes: ReturnType<typeof listManifestScopes>,
   fallbackSets: Array<Record<string, unknown> | undefined>,
@@ -4708,28 +4725,43 @@ function getScopedConstantSetsForAsset(
 ): Array<Record<string, unknown> | undefined> {
   const matchingScopes = scopes.filter((scope) => scope.assets.includes(targetAsset));
   if (matchingScopes.length === 0) {
-    // For unregistered/orphan assets (especially imageSets), do NOT guess cross-variant ownership
-    // via a union of all variant scopes; use literal matching only when strictForOrphan is set.
+    // Never merge unrelated variants into a single last-writer-wins map for orphan assets:
+    // evaluate each scope independently (or empty when strictForOrphan is explicitly requested).
     return options?.strictForOrphan ? [] : fallbackSets;
   }
-  const sets: Array<Record<string, unknown> | undefined> = [];
-  for (const scope of matchingScopes) {
-    if (scope.constants) sets.push(scope.constants);
-    const rawMerged = mergeRawConstantMapsForAssets(scope.assets);
-    if (Object.keys(rawMerged).length > 0) sets.push(rawMerged);
-  }
+  const sets = getPerScopeConstantSets(matchingScopes);
   return sets.length > 0 ? sets : options?.strictForOrphan ? [] : fallbackSets;
+}
+
+function resolveDistinctImageIdsAcrossScopes(
+  rawId: string,
+  scopes: ReturnType<typeof listManifestScopes>,
+): Set<string> {
+  const resolvedSet = new Set<string>();
+  const trimmed = rawId.trim();
+  for (const scope of scopes) {
+    const rawMerged = mergeRawConstantMapsForAssets(scope.assets);
+    for (const constants of [scope.constants, Object.keys(rawMerged).length > 0 ? rawMerged : undefined]) {
+      if (!constants) continue;
+      const strVal = resolveStudioString(trimmed, constants);
+      if (strVal) resolvedSet.add(strVal);
+      const chained = resolveConstantChain(trimmed, constants);
+      if (chained) resolvedSet.add(chained);
+    }
+  }
+  return resolvedSet;
 }
 
 export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<string, number> {
   const counts = new Map<string, number>();
   const scopes = listManifestScopes(bundle);
-  const fallbackConstantSets: Array<Record<string, unknown> | undefined> = [
-    ...(scopes.length > 0
-      ? scopes.map((s) => s.constants)
-      : [getStudioConstants(bundle, { width: 480, height: 480, density: 1 })]),
-    ...collectRawConstantMaps(bundle),
-  ];
+  const fallbackConstantSets: Array<Record<string, unknown> | undefined> =
+    scopes.length > 0
+      ? getPerScopeConstantSets(scopes)
+      : [
+          getStudioConstants(bundle, { width: 480, height: 480, density: 1 }),
+          ...collectRawConstantMaps(bundle),
+        ];
   const makeRecorder =
     (constantSets: Array<Record<string, unknown> | undefined>) => (src: unknown) => {
       if (typeof src !== 'string') return;
@@ -4777,12 +4809,13 @@ export function deleteImageAssetFromBundle(
   imageId: string,
 ): { bundle: JsonUiPackageBundle; error?: string } {
   const scopes = listManifestScopes(bundle);
-  const fallbackConstantSets: Array<Record<string, unknown> | undefined> = [
-    ...(scopes.length > 0
-      ? scopes.map((s) => s.constants)
-      : [getStudioConstants(bundle, { width: 480, height: 480, density: 1 })]),
-    ...collectRawConstantMaps(bundle),
-  ];
+  const fallbackConstantSets: Array<Record<string, unknown> | undefined> =
+    scopes.length > 0
+      ? getPerScopeConstantSets(scopes)
+      : [
+          getStudioConstants(bundle, { width: 480, height: 480, density: 1 }),
+          ...collectRawConstantMaps(bundle),
+        ];
   const matchesTargetId = (
     rawId: unknown,
     constantSets: Array<Record<string, unknown> | undefined>,
@@ -4863,26 +4896,53 @@ export function deleteImageAssetFromBundle(
   const nextBinary = { ...bundle.binaryAssets };
   const nextScopedBundle = withBinaryAssets(nextFiles, bundle);
   const nextScopes = listManifestScopes(nextScopedBundle);
-  const nextFallbackSets: Array<Record<string, unknown> | undefined> = [
-    ...(nextScopes.length > 0
-      ? nextScopes.map((s) => s.constants)
-      : [getStudioConstants(nextScopedBundle, { width: 480, height: 480, density: 1 })]),
-    ...collectRawConstantMaps(nextScopedBundle),
-  ];
+  const nextFallbackSets: Array<Record<string, unknown> | undefined> =
+    nextScopes.length > 0
+      ? getPerScopeConstantSets(nextScopes)
+      : [
+          getStudioConstants(nextScopedBundle, { width: 480, height: 480, density: 1 }),
+          ...collectRawConstantMaps(nextScopedBundle),
+        ];
   const removedTargets: Array<{ dir: string; rawSrc: string; resolvedKey: string }> = [];
   const remainingResolvedKeys = new Set<string>();
   const emptyStandaloneFiles = new Set<string>();
   const emptyInlineRefs: Array<{ container: unknown[]; imgSet: JsonUiImageSetAsset }> = [];
   for (const { dir, imgSet, filePath, inlineContainer } of collectEditableImageSets(nextFiles)) {
-    const imgSetConstantSets = getScopedConstantSetsForAsset(
-      nextScopes,
-      nextFallbackSets,
-      imgSet,
-      { strictForOrphan: true },
-    );
-    const matchedItems = imgSet.images.filter((i) => matchesTargetId(i.id, imgSetConstantSets));
+    const imgSetMatchingScopes = nextScopes.filter((scope) => scope.assets.includes(imgSet));
+    const isOrphanImgSet = imgSetMatchingScopes.length === 0;
+    const imgSetConstantSets = isOrphanImgSet
+      ? []
+      : getScopedConstantSetsForAsset(nextScopes, nextFallbackSets, imgSet);
+
+    const itemMatchesTarget = (rawId: unknown): 'match' | 'ambiguous' | 'no' => {
+      if (typeof rawId !== 'string') return 'no';
+      const trimmed = rawId.trim();
+      if (trimmed === imageId) return 'match';
+      if (!isOrphanImgSet) {
+        return matchesTargetId(trimmed, imgSetConstantSets) ? 'match' : 'no';
+      }
+      // For unregistered/orphan imageSets: single unambiguous constant resolution can be deleted;
+      // multi-variant ambiguous resolution must fail loudly instead of guessing or silently skipping.
+      const distinctResolved = resolveDistinctImageIdsAcrossScopes(trimmed, nextScopes);
+      if (!distinctResolved.has(imageId)) return 'no';
+      return distinctResolved.size === 1 ? 'match' : 'ambiguous';
+    };
+
+    for (const item of imgSet.images) {
+      if (itemMatchesTarget(item.id) === 'ambiguous') {
+        return {
+          bundle,
+          error: localize(
+            `图片 "${imageId}" 在未登记图集 "${filePath ?? 'inline'}" 中通过跨变体多解常量 "${item.id}" 定义，无法唯一确定归属；请先在 root.json 登记该图集或改为字面量 ID 后再删除`,
+            `Image "${imageId}" is defined via ambiguous cross-variant constant "${item.id}" in unregistered imageSet "${filePath ?? 'inline'}"; register the imageSet in root.json or use a literal ID before deleting`,
+          ),
+        };
+      }
+    }
+
+    const matchedItems = imgSet.images.filter((i) => itemMatchesTarget(i.id) === 'match');
     if (matchedItems.length > 0) {
-      imgSet.images = imgSet.images.filter((i) => !matchesTargetId(i.id, imgSetConstantSets));
+      imgSet.images = imgSet.images.filter((i) => itemMatchesTarget(i.id) !== 'match');
       for (const target of matchedItems) {
         removedTargets.push({
           dir,

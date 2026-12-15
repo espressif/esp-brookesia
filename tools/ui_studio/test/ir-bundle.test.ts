@@ -936,8 +936,8 @@ describe('Brookesia UI Studio IR operations', () => {
     expect(lightFlow.transitions?.some((t) => t.from?.includes('home_2') && t.to === 'dest_a')).toBe(true);
     expect(darkFlow.transitions?.some((t) => t.from?.includes('home_2') && t.to === 'dest_b')).toBe(true);
 
-    // 5. Orphan/unregistered imageSets with constant IDs are NOT deleted by cross-variant union guesswork
-    const orphanImgBundle = {
+    // 5. Orphan/unregistered imageSets: single unambiguous constant deletes cleanly; ambiguous multi-variant errors loudly
+    const singleScopeOrphanBundle = {
       files: {
         'root.json': {
           version: '0.1.1',
@@ -947,26 +947,92 @@ describe('Brookesia UI Studio IR operations', () => {
           ],
         },
         'screens/home.json': { type: 'viewScreen', id: 'home', children: [] },
-        // Unregistered orphan imageSet using ${constant.targetId}
-        'images/orphan_dark.json': {
+        'images/orphan_single.json': {
+          type: 'imageSet',
+          images: [{ id: '${constant.targetId}', src: 'logo.png', width: 16, height: 16 }],
+        },
+      },
+      binaryAssets: { 'images/logo.png': new Uint8Array([1, 2, 3]) },
+    };
+    const delSingleOrphan = deleteImageAssetFromBundle(singleScopeOrphanBundle, 'logo');
+    expect(delSingleOrphan.error).toBeUndefined();
+    expect(delSingleOrphan.bundle.files['images/orphan_single.json']).toBeUndefined();
+    expect(delSingleOrphan.bundle.binaryAssets?.['images/logo.png']).toBeUndefined();
+
+    const ambiguousOrphanBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['screens/home.json'],
+          variants: [
+            { when: 'theme == "light"', assets: [{ type: 'constant', data: { targetId: 'logo' } }] },
+            { when: 'theme == "dark"', assets: [{ type: 'constant', data: { targetId: 'banner' } }] },
+          ],
+        },
+        'screens/home.json': { type: 'viewScreen', id: 'home', children: [] },
+        'images/orphan_ambiguous.json': {
           type: 'imageSet',
           images: [{ id: '${constant.targetId}', src: 'banner.png', width: 16, height: 16 }],
         },
       },
       binaryAssets: { 'images/banner.png': new Uint8Array([9, 8, 7]) },
     };
-    const delOrphanRes = deleteImageAssetFromBundle(orphanImgBundle, 'logo');
-    expect(delOrphanRes.error).toBeUndefined();
-    expect(delOrphanRes.bundle.files['images/orphan_dark.json']).toBeDefined();
-    expect(delOrphanRes.bundle.binaryAssets?.['images/banner.png']).toEqual(new Uint8Array([9, 8, 7]));
+    const delAmbiguousOrphan = deleteImageAssetFromBundle(ambiguousOrphanBundle, 'logo');
+    expect(delAmbiguousOrphan.error).toBeTruthy();
+    expect(delAmbiguousOrphan.bundle.files['images/orphan_ambiguous.json']).toBeDefined();
+    expect(delAmbiguousOrphan.bundle.binaryAssets?.['images/banner.png']).toEqual(new Uint8Array([9, 8, 7]));
 
-    // 6. Hybrid screen with both `node` (empty children) and legacy top-level `children` preserves legacy children in tree
+    // 5b. Orphan screen referencing constant protects BOTH variant targets (no last-writer-wins overwrite)
+    const orphanScreenRefBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [],
+          variants: [
+            {
+              when: 'theme == "light"',
+              assets: [
+                { type: 'constant', data: { targetImg: '${image.logo}' } },
+                { type: 'imageSet', images: [{ id: 'logo', src: 'logo.png', width: 16, height: 16 }] },
+              ],
+            },
+            {
+              when: 'theme == "dark"',
+              assets: [
+                { type: 'constant', data: { targetImg: '${image.banner}' } },
+                { type: 'imageSet', images: [{ id: 'banner', src: 'banner.png', width: 16, height: 16 }] },
+              ],
+            },
+          ],
+        },
+        'screens/orphan_viewer.json': {
+          type: 'viewScreen',
+          id: 'orphan_viewer',
+          children: [{ type: 'image', id: 'pic', imageProps: { src: '${constant.targetImg}' } }],
+        },
+      },
+      binaryAssets: { 'logo.png': new Uint8Array([1]), 'banner.png': new Uint8Array([2]) },
+    };
+    expect(deleteImageAssetFromBundle(orphanScreenRefBundle, 'logo').error).toBeTruthy();
+    expect(deleteImageAssetFromBundle(orphanScreenRefBundle, 'banner').error).toBeTruthy();
+
+    // 6. Hybrid screen with both `node` and legacy top-level `children` preserves unique legacy children and deduplicates by ID
     const hybridScreen: JsonUiScreenAsset = {
       type: 'viewScreen',
       id: 'hybrid',
-      node: { type: 'container', id: 'root', children: [] },
-      children: [{ type: 'label', id: 'legacy_lbl', labelProps: { text: 'Hi' } }],
+      node: {
+        type: 'container',
+        id: 'root',
+        children: [{ type: 'label', id: 'dup_lbl', labelProps: { text: 'New' } }],
+      },
+      children: [
+        { type: 'label', id: 'dup_lbl', labelProps: { text: 'Old Clone' } },
+        { type: 'label', id: 'legacy_lbl', labelProps: { text: 'Hi' } },
+      ],
     };
-    expect(buildScreenLayerTree(hybridScreen).children.map((c) => c.path)).toEqual(['/hybrid/legacy_lbl']);
+    expect(buildScreenLayerTree(hybridScreen).children.map((c) => c.path)).toEqual([
+      '/hybrid/dup_lbl',
+      '/hybrid/legacy_lbl',
+    ]);
   });
 });
