@@ -546,6 +546,7 @@ export class StudioWasmBridge {
     signal?: AbortSignal,
   ) {
     return this.enqueue(async () => {
+      signal?.throwIfAborted();
       if (!this.matchesLoadedBundle(bundle, resolution)) return null;
       const snapshot = await this.captureRgbaSnapshotInternal(signal);
       signal?.throwIfAborted();

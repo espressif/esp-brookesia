@@ -339,6 +339,14 @@ export async function inspectLocalProjectForSave(dirPath: string) {
   }
 }
 
+function sameUint8Array(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export async function saveLocalProjectViaServer(opts: {
   dirPath: string;
   subfolderName?: string;
@@ -349,6 +357,7 @@ export async function saveLocalProjectViaServer(opts: {
   exclusiveCreate?: boolean;
   expectedRevision?: string;
   keepalive?: boolean;
+  baseSnapshot?: { bundle: JsonUiPackageBundle; meta: StudioSidecarMeta; projectName?: string } | null;
 }): Promise<{
   dirPath: string;
   dirName: string;
@@ -358,28 +367,81 @@ export async function saveLocalProjectViaServer(opts: {
   savedAt: number;
   latestMtimeMs: number;
   revision: string;
+  keepaliveUsed?: boolean;
 }> {
   const layout: ArchiveExportLayout =
     opts.layout === 'runtime-only' ? 'runtime-only' : 'full-studio';
   const archiveEntries = bundleToArchiveEntries(opts.bundle, opts.meta, layout);
-  const encoded = archiveEntries.map((entry) => ({
-    path: entry.path,
-    base64: uint8ArrayToBase64(entry.data),
-  }));
-  const bodyText = JSON.stringify({
-    dirPath: opts.dirPath,
-    subfolderName: opts.subfolderName || '',
-    layout,
-    entries: encoded,
-    createIfMissing: opts.createIfMissing !== false,
-    exclusiveCreate: opts.exclusiveCreate === true,
-    expectedRevision: opts.expectedRevision,
-  });
-  // Browsers enforce a ~64 KiB body limit on fetch({ keepalive: true }); avoid hard-rejecting
-  // large bundles on unload by using keepalive only when the serialized payload fits safely.
-  const canUseKeepalive =
-    opts.keepalive === true && new TextEncoder().encode(bodyText).byteLength <= 60 * 1024;
-  const res = await fetch(apiUrl('/__studio_fs/save'), {
+  const MAX_KEEPALIVE_BODY_BYTES = 60 * 1024;
+  const encoder = new TextEncoder();
+
+  // When keepalive is requested on an already-bound Full Studio project with a known base snapshot,
+  // compute a compact delta (changed/removed entries only) so large binary-rich projects still fit
+  // under Chromium's 64 KiB global keepalive budget on visibilitychange/pagehide.
+  let endpoint = '/__studio_fs/save';
+  let bodyText = '';
+  let canUseKeepalive = false;
+
+  if (
+    opts.keepalive === true &&
+    layout === 'full-studio' &&
+    opts.expectedRevision &&
+    opts.baseSnapshot &&
+    opts.createIfMissing === false
+  ) {
+    const baseMeta = opts.baseSnapshot.projectName
+      ? { ...opts.baseSnapshot.meta, projectName: opts.baseSnapshot.projectName }
+      : opts.baseSnapshot.meta;
+    const baseEntries = bundleToArchiveEntries(opts.baseSnapshot.bundle, baseMeta, 'full-studio');
+    const baseMap = new Map(baseEntries.map((e) => [e.path.toLowerCase(), e]));
+    const nextMap = new Map(archiveEntries.map((e) => [e.path.toLowerCase(), e]));
+    const upsertEntries: Array<{ path: string; base64: string }> = [];
+    const deletePaths: string[] = [];
+    for (const entry of archiveEntries) {
+      const prev = baseMap.get(entry.path.toLowerCase());
+      if (!prev || prev.path !== entry.path || !sameUint8Array(prev.data, entry.data)) {
+        upsertEntries.push({ path: entry.path, base64: uint8ArrayToBase64(entry.data) });
+      }
+    }
+    for (const prev of baseEntries) {
+      if (!nextMap.has(prev.path.toLowerCase())) {
+        deletePaths.push(prev.path);
+      }
+    }
+    const deltaBody = JSON.stringify({
+      dirPath: opts.dirPath,
+      expectedRevision: opts.expectedRevision,
+      upsertEntries,
+      deletePaths,
+    });
+    if (encoder.encode(deltaBody).byteLength <= MAX_KEEPALIVE_BODY_BYTES) {
+      endpoint = '/__studio_fs/save-delta';
+      bodyText = deltaBody;
+      canUseKeepalive = true;
+    }
+  }
+
+  let encodedLength = archiveEntries.length;
+  if (!bodyText) {
+    const encoded = archiveEntries.map((entry) => ({
+      path: entry.path,
+      base64: uint8ArrayToBase64(entry.data),
+    }));
+    encodedLength = encoded.length;
+    bodyText = JSON.stringify({
+      dirPath: opts.dirPath,
+      subfolderName: opts.subfolderName || '',
+      layout,
+      entries: encoded,
+      createIfMissing: opts.createIfMissing !== false,
+      exclusiveCreate: opts.exclusiveCreate === true,
+      expectedRevision: opts.expectedRevision,
+    });
+    canUseKeepalive =
+      opts.keepalive === true && encoder.encode(bodyText).byteLength <= MAX_KEEPALIVE_BODY_BYTES;
+  }
+
+  const res = await fetch(apiUrl(endpoint), {
     method: 'POST',
     ...(canUseKeepalive ? { keepalive: true } : {}),
     headers: { 'Content-Type': 'application/json' },
@@ -414,10 +476,11 @@ export async function saveLocalProjectViaServer(opts: {
     dirPath: data.dirPath || opts.dirPath,
     dirName: data.dirName || opts.dirPath,
     layout: data.layout === 'runtime-only' ? 'runtime-only' : 'full-studio',
-    fileCount: data.fileCount ?? encoded.length,
+    fileCount: data.fileCount ?? encodedLength,
     auxiliaryFiles: data.auxiliaryFiles ?? [],
     savedAt,
     latestMtimeMs: savedAt,
     revision: data.revision || '',
+    keepaliveUsed: canUseKeepalive,
   };
 }

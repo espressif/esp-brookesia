@@ -2215,6 +2215,16 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         /Expected a directory path for --(?:project|dir)/,
       );
     }
+    for (const args of [
+      ['--access-token'],
+      ['--access-token', '--mcp'],
+      ['--trusted-proxy-ips'],
+      ['--trusted-proxy-ips', '--no-open'],
+    ]) {
+      expect(() => parseStudioCliArgs(args)).toThrow(
+        /Expected a value for --(?:access-token|trusted-proxy-ips)/,
+      );
+    }
   });
 
   it('exits before startup when the standalone launcher receives a nonexistent project path', () => {
@@ -4185,6 +4195,110 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     } finally {
       srv.agentHub.closeAll();
       await new Promise<void>((resolve) => srv.server.close(() => resolve()));
+    }
+
+    // 3. Delta save endpoint (/__studio_fs/save-delta) saves small JSON edits on a >150 KiB project with tiny payload,
+    // and async HTTP lock wait yields the event loop instead of freezing timers.
+    const bigProjDir = makeTempDir('brookesia-delta-and-async-lock-');
+    const bigBinary = Buffer.alloc(150 * 1024, 0xab).toString('base64');
+    const initialSaved = saveLocalProjectDirectory({
+      dirPath: bigProjDir,
+      layout: 'full-studio',
+      entries: [
+        {
+          path: 'runtime/root.json',
+          base64: Buffer.from(JSON.stringify({ version: '0.1.1', assets: ['screens/home.json'] })).toString('base64'),
+        },
+        {
+          path: 'runtime/screens/home.json',
+          base64: Buffer.from(JSON.stringify({ type: 'viewScreen', id: 'home', children: [] })).toString('base64'),
+        },
+        { path: 'runtime/images/hero.png', base64: bigBinary },
+        {
+          path: 'studio.meta.json',
+          base64: Buffer.from(
+            JSON.stringify({ schemaVersion: '0.1.0', canvasResolution: { width: 480, height: 480, density: 1 } }),
+          ).toString('base64'),
+        },
+      ],
+      createIfMissing: true,
+    });
+    expect(initialSaved.ok).toBe(true);
+
+    const localSrv = await startStudioStaticServer({ distDir: fakeDist, host: '127.0.0.1', port: 0 });
+    try {
+      const base = `http://127.0.0.1:${localSrv.port}`;
+      const deltaPayload = JSON.stringify({
+        dirPath: bigProjDir,
+        expectedRevision: initialSaved.revision,
+        upsertEntries: [
+          {
+            path: 'runtime/screens/home.json',
+            base64: Buffer.from(
+              JSON.stringify({ type: 'viewScreen', id: 'home', children: [{ type: 'label', id: 't' }] }),
+            ).toString('base64'),
+          },
+        ],
+        deletePaths: [],
+      });
+      expect(Buffer.byteLength(deltaPayload, 'utf8')).toBeLessThan(2048);
+      const deltaRes = await fetch(`${base}/__studio_fs/save-delta`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: base },
+        body: deltaPayload,
+      });
+      expect(deltaRes.status).toBe(200);
+      const deltaJson = await deltaRes.json();
+      expect(deltaJson.ok).toBe(true);
+      expect(deltaJson.revision).not.toBe(initialSaved.revision);
+      const afterDelta = openLocalProjectDirectory(bigProjDir);
+      expect(afterDelta.entries.find((e) => e.path === 'runtime/images/hero.png')?.base64).toBe(bigBinary);
+      expect(
+        Buffer.from(
+          afterDelta.entries.find((e) => e.path === 'runtime/screens/home.json')!.base64,
+          'base64',
+        ).toString('utf8'),
+      ).toContain('"id":"t"');
+
+      // Spawn a live child process holding a fresh lock for ~350ms, verify HTTP /__studio_fs/open yields event loop
+      const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+      const liveLockPath = path.join(bigProjDir, `.studio-lock-${sleeper.pid}-${crypto.randomUUID()}`);
+      try {
+        fs.writeFileSync(liveLockPath, '1', 'utf8');
+        let ticks = 0;
+        const tickTimer = setInterval(() => {
+          ticks += 1;
+        }, 25);
+        setTimeout(() => {
+          try {
+            fs.rmSync(liveLockPath, { force: true });
+          } catch {
+            // ignore
+          }
+        }, 350);
+        const openRes = await fetch(`${base}/__studio_fs/open`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: base },
+          body: JSON.stringify({ dirPath: bigProjDir }),
+        });
+        clearInterval(tickTimer);
+        expect(openRes.status).toBe(200);
+        expect(ticks).toBeGreaterThanOrEqual(4);
+      } finally {
+        try {
+          sleeper.kill();
+        } catch {
+          // ignore
+        }
+        try {
+          fs.rmSync(liveLockPath, { force: true });
+        } catch {
+          // ignore
+        }
+      }
+    } finally {
+      localSrv.agentHub.closeAll();
+      await new Promise<void>((resolve) => localSrv.server.close(() => resolve()));
     }
   });
 });

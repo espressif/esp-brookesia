@@ -1966,13 +1966,14 @@ export function useStudioAgentBridge(
                   deadlineAt: localDeadlineAt,
                   signal: controller.signal,
                 });
-                const reply = result as { ok?: boolean; completedSteps?: number } | undefined;
+                const reply = result as
+                  | { ok?: boolean; completedSteps?: number; error?: string }
+                  | undefined;
                 const alreadyCommitted =
-                  reply?.ok === true &&
-                  (method === 'apply_ops' ||
-                    (method === 'undo_redo' && (reply.completedSteps ?? 0) > 0));
+                  (method === 'apply_ops' && reply?.ok === true) ||
+                  (method === 'undo_redo' && (reply?.completedSteps ?? 0) > 0);
                 if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
-                  if (!isCancelledOrExpired() || alreadyCommitted) {
+                  if (!isCancelledOrExpired()) {
                     ws.send(
                       JSON.stringify({
                         type: 'rpc_result',
@@ -1982,6 +1983,32 @@ export function useStudioAgentBridge(
                         result,
                       }),
                     );
+                  } else if (alreadyCommitted) {
+                    // Preserve committed/partially-committed structured result even when local deadline expired.
+                    if (reply?.ok === false) {
+                      ws.send(
+                        JSON.stringify({
+                          type: 'rpc_result',
+                          requestId,
+                          ok: false,
+                          alreadyCommitted: true,
+                          error:
+                            reply.error ||
+                            'RPC timed out after partially committing workspace changes.',
+                          result,
+                        }),
+                      );
+                    } else {
+                      ws.send(
+                        JSON.stringify({
+                          type: 'rpc_result',
+                          requestId,
+                          ok: true,
+                          alreadyCommitted: true,
+                          result,
+                        }),
+                      );
+                    }
                   } else {
                     const reason = controller.signal.reason;
                     ws.send(

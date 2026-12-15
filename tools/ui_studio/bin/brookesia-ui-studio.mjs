@@ -54,6 +54,14 @@ export function parseStudioCliArgs(argv) {
     }
     return value;
   }
+  function optionValue(flag, value) {
+    if (!value?.trim() || value.trimStart().startsWith('-')) {
+      throw new Error(
+        `Expected a value for ${flag}, got ${JSON.stringify(value) ?? '(missing)'}`,
+      );
+    }
+    return value.trim();
+  }
   const opts = {
     host: '127.0.0.1',
     port: 5178,
@@ -111,13 +119,16 @@ export function parseStudioCliArgs(argv) {
     } else if (arg === '--require-pairing-code') {
       opts.requirePairingCode = true;
     } else if (arg === '--trusted-proxy-ips') {
-      opts.trustedProxyPeers = argv[++i] ?? '';
+      opts.trustedProxyPeers = optionValue('--trusted-proxy-ips', argv[++i]);
     } else if (arg.startsWith('--trusted-proxy-ips=')) {
-      opts.trustedProxyPeers = arg.slice('--trusted-proxy-ips='.length);
+      opts.trustedProxyPeers = optionValue(
+        '--trusted-proxy-ips',
+        arg.slice('--trusted-proxy-ips='.length),
+      );
     } else if (arg === '--access-token') {
-      opts.accessToken = argv[++i] ?? '';
+      opts.accessToken = optionValue('--access-token', argv[++i]);
     } else if (arg.startsWith('--access-token=')) {
-      opts.accessToken = arg.slice('--access-token='.length);
+      opts.accessToken = optionValue('--access-token', arg.slice('--access-token='.length));
     } else if (arg === '--auto-exit-on-idle') {
       opts.autoExitIdleMs = 30000;
     } else if (arg.startsWith('--auto-exit-on-idle=')) {
@@ -249,10 +260,12 @@ export function startStudioStaticServer({
   const effectiveRequirePairingCode = Boolean(requirePairingCode) || !loopbackHost;
   // In explicit non-loopback mode without a reverse proxy, require a pre-shared startup access token
   // (query `?accessToken=` -> HttpOnly SameSite=Strict cookie) before injecting a WS bootstrap token.
-  const remoteAccessToken = !loopbackHost
-    ? String(accessToken || process.env.BROOKESIA_STUDIO_ACCESS_TOKEN || '').trim() ||
-      crypto.randomBytes(16).toString('base64url')
-    : '';
+  const explicitAccessToken = String(
+    accessToken || process.env.BROOKESIA_STUDIO_ACCESS_TOKEN || '',
+  ).trim();
+  const remoteAccessToken =
+    explicitAccessToken ||
+    (!loopbackHost ? crypto.randomBytes(16).toString('base64url') : '');
   const matchesRemoteAccessToken = (candidate) => {
     if (!remoteAccessToken || typeof candidate !== 'string' || !candidate) return false;
     const a = Buffer.from(remoteAccessToken, 'utf8');
@@ -357,13 +370,15 @@ export function startStudioStaticServer({
           const queryAccess = reqUrl.searchParams.get('accessToken') || '';
           const cookieAccess = readCookieValue(req.headers.cookie, 'brookesia_studio_access');
           const viaTrustedProxy = agentHub.hasTrustedProxyHeader(req);
-          const remoteAuthorized =
-            viaTrustedProxy ||
-            matchesRemoteAccessToken(queryAccess) ||
-            matchesRemoteAccessToken(cookieAccess);
+          // If an explicit access token is configured, require it even behind a proxy to prevent anonymous floods.
+          const remoteAuthorized = explicitAccessToken
+            ? matchesRemoteAccessToken(queryAccess) || matchesRemoteAccessToken(cookieAccess)
+            : viaTrustedProxy ||
+              matchesRemoteAccessToken(queryAccess) ||
+              matchesRemoteAccessToken(cookieAccess);
           const wsToken = remoteAuthorized ? agentHub.issueWsBootstrapToken(req) : null;
           const respHeaders = { ...headers };
-          if (!viaTrustedProxy && matchesRemoteAccessToken(queryAccess)) {
+          if (matchesRemoteAccessToken(queryAccess)) {
             respHeaders['Set-Cookie'] =
               `brookesia_studio_access=${remoteAccessToken}; HttpOnly; SameSite=Strict; Path=/`;
           }
@@ -489,6 +504,8 @@ async function main() {
       dir: opts.dir,
       requirePairingCode: opts.requirePairingCode,
       project: opts.project,
+      trustedProxyPeers: opts.trustedProxyPeers || undefined,
+      accessToken: opts.accessToken || undefined,
       autoExitIdleMs: opts.autoExitIdleMs || undefined,
     });
     return;

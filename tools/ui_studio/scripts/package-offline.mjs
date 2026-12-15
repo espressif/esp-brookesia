@@ -24,6 +24,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import * as zlib from 'node:zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -764,6 +765,33 @@ function isLockPidAlive(pid) {
   }
 }
 
+const LOCK_HEARTBEAT_WORKER_CODE = `
+const fs = require('node:fs');
+const { workerData } = require('node:worker_threads');
+const lost = new Int32Array(workerData.lostFlagBuf);
+const expectedDev = BigInt(workerData.dev);
+const expectedIno = BigInt(workerData.ino);
+function pulse() {
+  try {
+    const st = fs.lstatSync(workerData.lockPath, { bigint: true });
+    if (st.dev !== expectedDev || st.ino !== expectedIno) {
+      Atomics.store(lost, 0, 1);
+      return;
+    }
+    if (fs.readFileSync(workerData.lockPath, 'utf8').trim() !== workerData.ownerToken) {
+      Atomics.store(lost, 0, 1);
+      return;
+    }
+    const now = new Date();
+    fs.utimesSync(workerData.lockPath, now, now);
+  } catch {
+    Atomics.store(lost, 0, 1);
+  }
+}
+const timer = setInterval(pulse, workerData.intervalMs);
+timer.unref();
+`;
+
 function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {}, fn) {
   const ownerToken = `${process.pid}:${crypto.randomBytes(8).toString('hex')}`;
   const deadline = Date.now() + waitMs;
@@ -778,17 +806,22 @@ function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {
       if (!err || err.code !== 'EEXIST') throw err;
       let reclaimed = false;
       try {
-        const st = fs.lstatSync(lockPath);
-        const ageMs = Date.now() - st.mtimeMs;
+        const st = fs.lstatSync(lockPath, { bigint: true });
+        const ageMs = Date.now() - Number(st.mtimeMs);
         let deadOwner = false;
+        let expectedContent = '';
         try {
-          const content = fs.readFileSync(lockPath, 'utf8').trim();
-          if (!content) {
+          expectedContent = fs.readFileSync(lockPath, 'utf8').trim();
+          if (!expectedContent) {
             // Creator crashed between openSync('wx') and writeFileSync; give brief 500ms write grace then reclaim.
             if (ageMs > 500) deadOwner = true;
           } else {
-            const ownerPid = Number(content.split(':')[0]);
-            if (Number.isInteger(ownerPid) && ownerPid !== process.pid && !isLockPidAlive(ownerPid)) {
+            const ownerPid = Number(expectedContent.split(':')[0]);
+            if (
+              Number.isInteger(ownerPid) &&
+              ownerPid !== process.pid &&
+              !isLockPidAlive(ownerPid)
+            ) {
               deadOwner = true;
             }
           }
@@ -796,8 +829,30 @@ function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {
           // ignore transient read error
         }
         if (deadOwner || ageMs > staleMs) {
-          fs.rmSync(lockPath, { force: true });
-          reclaimed = true;
+          // Re-verify mtime and inode immediately before reclaiming, and rename-verify before unlink to prevent TOCTOU.
+          const st2 = fs.lstatSync(lockPath, { bigint: true });
+          const age2 = Date.now() - Number(st2.mtimeMs);
+          if (st2.dev === st.dev && st2.ino === st.ino && (deadOwner || age2 > staleMs)) {
+            const reclaimPath = `${lockPath}.reclaim.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+            try {
+              fs.renameSync(lockPath, reclaimPath);
+              const renamedStat = fs.lstatSync(reclaimPath, { bigint: true });
+              const renamedContent = fs.readFileSync(reclaimPath, 'utf8').trim();
+              if (
+                renamedStat.dev === st.dev &&
+                renamedStat.ino === st.ino &&
+                renamedContent === expectedContent
+              ) {
+                fs.rmSync(reclaimPath, { force: true });
+                reclaimed = true;
+              } else {
+                // Lock was replaced in micro-window; restore it immediately.
+                fs.renameSync(reclaimPath, lockPath);
+              }
+            } catch {
+              reclaimed = true;
+            }
+          }
         }
       } catch {
         reclaimed = true;
@@ -809,24 +864,51 @@ function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {
       Atomics.wait(checksumWaitBuf, 0, 0, 25);
     }
   }
-  const refreshLock = () => {
-    try {
-      const now = new Date();
-      fs.futimesSync(lockFd, now, now);
-    } catch {
-      try {
-        const now = new Date();
-        fs.utimesSync(lockPath, now, now);
-      } catch {
-        // ignore
-      }
+
+  const lostFlagBuf = new SharedArrayBuffer(4);
+  const lostFlag = new Int32Array(lostFlagBuf);
+  let heartbeatWorker = null;
+  if (staleMs >= 30_000 && lockStat) {
+    heartbeatWorker = new Worker(LOCK_HEARTBEAT_WORKER_CODE, {
+      eval: true,
+      workerData: {
+        lockPath,
+        ownerToken,
+        dev: String(lockStat.dev),
+        ino: String(lockStat.ino),
+        intervalMs: 5000,
+        lostFlagBuf,
+      },
+    });
+    heartbeatWorker.unref();
+  }
+
+  const assertStillOwnedAndRefresh = () => {
+    if (Atomics.load(lostFlag, 0) !== 0) {
+      throw new Error(`[package-offline] Build lock ownership lost: ${lockPath}`);
     }
+    const pathStat = fs.lstatSync(lockPath, { bigint: true });
+    if (
+      !lockStat ||
+      pathStat.dev !== lockStat.dev ||
+      pathStat.ino !== lockStat.ino ||
+      fs.readFileSync(lockPath, 'utf8').trim() !== ownerToken
+    ) {
+      Atomics.store(lostFlag, 0, 1);
+      throw new Error(`[package-offline] Build lock ownership lost: ${lockPath}`);
+    }
+    const now = new Date();
+    fs.utimesSync(lockPath, now, now);
   };
+
   try {
-    return fn(refreshLock);
+    const result = fn(assertStillOwnedAndRefresh);
+    assertStillOwnedAndRefresh();
+    return result;
   } finally {
-    // Check file identity via open fd BEFORE closing so we only release our exact inode,
-    // and move to a unique releasing path before unlinking to avoid read-then-unlink TOCTOU.
+    if (heartbeatWorker) {
+      void heartbeatWorker.terminate();
+    }
     let sameIdentity = false;
     try {
       const pathStat = fs.lstatSync(lockPath, { bigint: true });
@@ -850,7 +932,6 @@ function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {
         if (fs.readFileSync(releasePath, 'utf8').trim() === ownerToken) {
           fs.rmSync(releasePath, { force: true });
         } else {
-          // Another process replaced the lock in the tiny window; restore it immediately.
           fs.renameSync(releasePath, lockPath);
         }
       } catch {

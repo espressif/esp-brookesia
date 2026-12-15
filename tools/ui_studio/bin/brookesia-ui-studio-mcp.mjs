@@ -245,6 +245,8 @@ export function createStudioMcpRuntime(cfg = {}) {
           port: defaultPort,
           strictPort,
           requirePairingCode,
+          trustedProxyPeers: cfg.trustedProxyPeers,
+          accessToken: cfg.accessToken,
           projectContext,
           autoExitIdleMs,
           onIdleExit: () => {
@@ -263,7 +265,10 @@ export function createStudioMcpRuntime(cfg = {}) {
         ownedServer = started;
         activeBaseUrl = started.url.replace(/\/$/, '');
         if (autoOpen && !shuttingDown) {
-          openBrowserUrl(started.url);
+          const openTarget = started.remoteAccessToken
+            ? `${started.url}?accessToken=${encodeURIComponent(started.remoteAccessToken)}`
+            : started.url;
+          openBrowserUrl(openTarget);
           openedBrowser = true;
           lastAutoOpenAt = Date.now();
         }

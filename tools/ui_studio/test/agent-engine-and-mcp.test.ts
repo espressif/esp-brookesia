@@ -12859,8 +12859,63 @@ describe('Studio Agent Hub regressions', () => {
           headers: { host: 'allowed.example:8443', 'x-forwarded-for': '198.51.100.99' },
           socket: { remoteAddress: '172.17.0.2' },
         };
-        // Explicit port on Host matches hostname in allowedOrigins cleanly
-        expect(containerHub.issueWsBootstrapToken(floodReq)).toBeTruthy();
+        // Explicit port on Host matches hostname in allowedOrigins cleanly on BOTH issue AND consume!
+        const portIssueTok = containerHub.issueWsBootstrapToken(floodReq);
+        expect(portIssueTok).toBeTruthy();
+        const portConsumeSock = makeSock('172.17.0.2');
+        containerSrv.emit(
+          'upgrade',
+          {
+            url: '/__studio_agent/ws',
+            headers: {
+              'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+              host: 'allowed.example',
+              origin: 'https://allowed.example',
+              'x-forwarded-for': '198.51.100.99',
+              'sec-websocket-protocol': `brookesia-studio, ws-token.${portIssueTok}`,
+            },
+            socket: { remoteAddress: '172.17.0.2' },
+          },
+          portConsumeSock,
+          Buffer.alloc(0),
+        );
+        expect(portConsumeSock.written.join('')).toContain('101 Switching Protocols');
+
+        // Distributed flood from 550 distinct IPs must NOT evict an earlier legitimate client's token
+        const victimReq = {
+          headers: { host: 'allowed.example', 'x-forwarded-for': '198.51.100.200' },
+          socket: { remoteAddress: '172.17.0.2' },
+        };
+        const victimTok = containerHub.issueWsBootstrapToken(victimReq);
+        expect(victimTok).toBeTruthy();
+        for (let i = 0; i < 550; i++) {
+          containerHub.issueWsBootstrapToken({
+            headers: {
+              host: 'allowed.example',
+              'x-forwarded-for': `10.${(i >> 8) & 255}.${i & 255}.1`,
+            },
+            socket: { remoteAddress: '172.17.0.2' },
+          });
+        }
+        const victimSock = makeSock('172.17.0.2');
+        containerSrv.emit(
+          'upgrade',
+          {
+            url: '/__studio_agent/ws',
+            headers: {
+              'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+              host: 'allowed.example',
+              origin: 'https://allowed.example',
+              'x-forwarded-for': '198.51.100.200',
+              'sec-websocket-protocol': `brookesia-studio, ws-token.${victimTok}`,
+            },
+            socket: { remoteAddress: '172.17.0.2' },
+          },
+          victimSock,
+          Buffer.alloc(0),
+        );
+        expect(victimSock.written.join('')).toContain('101 Switching Protocols');
+
         let nullSeen = false;
         for (let i = 0; i < 25; i++) {
           if (containerHub.issueWsBootstrapToken(floodReq) === null) {
@@ -12922,6 +12977,65 @@ describe('Studio Agent Hub regressions', () => {
             ),
           );
           await expect(rpcPromise).resolves.toEqual({ ok: true, applied: 1 });
+
+          // 8. Partial undo_redo error with alreadyCommitted:true propagates structured flags through HTTP /__studio_agent/rpc
+          capturedReqId = '';
+          let rpcHttpStatus = 0;
+          let rpcHttpBody = '';
+          const rpcReq = new EventEmitter() as EventEmitter & {
+            method: string;
+            url: string;
+            headers: Record<string, string>;
+            socket: { remoteAddress: string };
+          };
+          rpcReq.method = 'POST';
+          rpcReq.url = '/__studio_agent/rpc';
+          rpcReq.headers = { host: '127.0.0.1:5178', 'content-type': 'application/json' };
+          rpcReq.socket = { remoteAddress: '127.0.0.1' };
+          let resolveHttpDone!: () => void;
+          const httpDone = new Promise<void>((r) => {
+            resolveHttpDone = r;
+          });
+          const rpcRes = {
+            writeHead: (code: number) => {
+              rpcHttpStatus = code;
+            },
+            setHeader: () => {},
+            end: (chunk?: string | Buffer) => {
+              rpcHttpBody += chunk ? chunk.toString() : '';
+              resolveHttpDone();
+            },
+          };
+          graceHub.handleHttpRequest(rpcReq, rpcRes);
+          rpcReq.emit(
+            'data',
+            Buffer.from(JSON.stringify({ method: 'undo_redo', params: { action: 'undo', steps: 2 } })),
+          );
+          rpcReq.emit('end');
+          await new Promise((r) => setTimeout(r, 30));
+          expect(capturedReqId).toBeTruthy();
+          graceSock.emit(
+            'data',
+            encodeMaskedClientWsText(
+              JSON.stringify({
+                type: 'rpc_result',
+                requestId: capturedReqId,
+                ok: false,
+                alreadyCommitted: true,
+                error: 'Partial undo failed on step 2',
+                result: { ok: false, completedSteps: 1 },
+              }),
+            ),
+          );
+          await httpDone;
+          expect(rpcHttpStatus).toBe(200);
+          const parsedErrBody = JSON.parse(rpcHttpBody);
+          expect(parsedErrBody).toMatchObject({
+            ok: false,
+            alreadyCommitted: true,
+            commitStatus: 'committed',
+            partialResult: { ok: false, completedSteps: 1 },
+          });
         } finally {
           graceHub.closeAll();
         }

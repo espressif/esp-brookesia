@@ -1753,6 +1753,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           createIfMissing: false,
           expectedRevision: diskRevisionRef.current,
           keepalive: saveOpts?.keepalive === true,
+          baseSnapshot: diskSnapshotRef.current,
         });
         if (boundWorkspaceRef.current === linkedLocalDir) {
           diskRevisionRef.current = saved.revision;
@@ -1859,7 +1860,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         }
       }
       // Key disk flush off `diskSavePendingFlushRef` (covering both pending debounce AND hidden->pagehide
-      // in-flight transitions) without silently retrying an earlier disk save that already failed.
+      // in-flight transitions) without racing an already-in-flight save on the same expectedRevision
+      // and without silently retrying an earlier disk save that already failed.
       if (
         curLinked &&
         !diskConflictRef.current &&
@@ -1868,10 +1870,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       ) {
         if (hadPendingDisk) cancelDiskAutoSaveTimer();
         if (preferSerializedQueue) {
+          // On visibilitychange('hidden'), delta save uses keepalive:true for <= 60 KiB deltas (even
+          // on large binary-rich projects) while preserving strict serialization on diskSaveChainRef.
           void queueDiskAutoSave(curLinked, curName, curBundle, curMeta, workspaceGenRef.current, {
             keepalive: true,
           });
-        } else if (!diskSaveInFlightKeepaliveRef.current) {
+        } else if (!diskSaveInFlightRef.current && !diskSaveInFlightKeepaliveRef.current) {
           diskSavePendingFlushRef.current = false;
           void saveLocalProjectViaServer({
             dirPath: curLinked.dirPath,
@@ -1881,6 +1885,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             createIfMissing: false,
             expectedRevision: diskRevisionRef.current,
             keepalive: true,
+            baseSnapshot: diskSnapshotRef.current,
           }).catch((err) => {
             console.warn('[UI Studio] Best-effort disk flush on unload failed:', err);
           });
