@@ -1716,6 +1716,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
   // Screen selection only changes the recovery snapshot. Disk saves are serialized so each
   // edit uses the revision returned by the previous save from this tab.
+  const diskSaveInFlightRef = useRef(false);
+
   function queueDiskAutoSave(
     linkedLocalDir: LinkedLocalDirectory,
     projectName: string,
@@ -1735,6 +1737,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (!workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta))
         return { ok: true };
       setSaveState((prev) => ({ ...prev, status: 'saving' }));
+      diskSaveInFlightRef.current = true;
       try {
         const saved = await saveLocalProjectViaServer({
           dirPath: targetDirPath,
@@ -1757,6 +1760,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
         }
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      } finally {
+        diskSaveInFlightRef.current = false;
       }
     });
     diskSaveChainRef.current = savedToDisk;
@@ -1805,7 +1810,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   appProjectRootRef.current = appProjectRoot;
 
   useEffect(() => {
-    const flushPendingPersistence = () => {
+    const flushPendingPersistence = (preferSerializedQueue = false) => {
       if (!diskHydratedRef.current || workspaceLoadInProgress() || crashRecoveryBackupRef.current) {
         return;
       }
@@ -1819,44 +1824,61 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
 
       const hadPendingDisk = diskAutoSaveTimerRef.current !== null;
       const hadPendingBackup = browserBackupTimerRef.current !== null;
+      const hasUnsavedDiskChanges = Boolean(
+        curLinked &&
+          workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta),
+      );
       if (hadPendingBackup) {
         cancelBrowserBackupTimer();
       }
-      if (hadPendingBackup || hadPendingDisk) {
-        saveWorkspaceSnapshot(curName, curBundle, curMeta, curScreen, {
+      if (hadPendingBackup || hadPendingDisk || diskSaveInFlightRef.current || hasUnsavedDiskChanges) {
+        const backupRes = saveWorkspaceSnapshot(curName, curBundle, curMeta, curScreen, {
           appProjectRoot: curAppRoot,
           linkedDirPath: curLinked?.dirPath,
           baseDiskRevision: diskRevisionRef.current,
-          pendingDiskChanges: curLinked
-            ? workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta)
-            : undefined,
+          pendingDiskChanges: curLinked ? hasUnsavedDiskChanges : undefined,
           runtimeSource: curRuntimeSource,
         });
+        if (!backupRes.ok) {
+          console.warn('[UI Studio] Failed to flush browser recovery snapshot on exit.');
+        }
       }
-      if (
-        hadPendingDisk &&
-        curLinked &&
-        !diskConflictRef.current &&
-        workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta)
-      ) {
+      if (hadPendingDisk && curLinked && !diskConflictRef.current && hasUnsavedDiskChanges) {
         cancelDiskAutoSaveTimer();
-        void saveLocalProjectViaServer({
-          dirPath: curLinked.dirPath,
-          layout: 'full-studio',
-          bundle: curBundle,
-          meta: { ...curMeta, projectName: curName },
-          createIfMissing: false,
-          expectedRevision: diskRevisionRef.current,
-          keepalive: true,
-        }).catch(() => undefined);
+        if (preferSerializedQueue) {
+          // On visibilitychange('hidden'), flush through the serialized chain without the 64 KiB keepalive cap.
+          void queueDiskAutoSave(curLinked, curName, curBundle, curMeta, workspaceGenRef.current);
+        } else if (!diskSaveInFlightRef.current) {
+          // On pagehide/beforeunload, never race an in-flight save on the same expectedRevision;
+          // saveLocalProjectViaServer automatically gates keepalive to <= 60 KiB payloads.
+          void saveLocalProjectViaServer({
+            dirPath: curLinked.dirPath,
+            layout: 'full-studio',
+            bundle: curBundle,
+            meta: { ...curMeta, projectName: curName },
+            createIfMissing: false,
+            expectedRevision: diskRevisionRef.current,
+            keepalive: true,
+          }).catch((err) => {
+            console.warn('[UI Studio] Best-effort disk flush on unload failed:', err);
+          });
+        }
       }
     };
 
-    window.addEventListener('pagehide', flushPendingPersistence);
-    window.addEventListener('beforeunload', flushPendingPersistence);
+    const onPageExit = () => flushPendingPersistence(false);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingPersistence(true);
+      }
+    };
+    window.addEventListener('pagehide', onPageExit);
+    window.addEventListener('beforeunload', onPageExit);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('pagehide', flushPendingPersistence);
-      window.removeEventListener('beforeunload', flushPendingPersistence);
+      window.removeEventListener('pagehide', onPageExit);
+      window.removeEventListener('beforeunload', onPageExit);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 

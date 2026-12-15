@@ -1417,11 +1417,15 @@ function collectDirectChildAndSlotNodes(node: JsonUiNode | undefined): JsonUiNod
 }
 
 export function buildScreenLayerTree(screen: JsonUiScreenAsset): StudioTreeItem {
-  const rootChildrenSource = screen.node
-    ? collectDirectChildAndSlotNodes(screen.node)
-    : Array.isArray(screen.children)
-      ? screen.children
-      : [];
+  const rootNodeChildren = screen.node ? collectDirectChildAndSlotNodes(screen.node) : [];
+  const legacyChildren = Array.isArray(screen.children) ? screen.children : [];
+  const rootChildrenSource: JsonUiNode[] = [...rootNodeChildren];
+  if (legacyChildren.length > 0) {
+    const seen = new Set(rootNodeChildren);
+    for (const child of legacyChildren) {
+      if (!seen.has(child)) rootChildrenSource.push(child);
+    }
+  }
   const rootPath = `/${screen.id}`;
 
   function walk(node: JsonUiNode, parentPath: string, depth: number): StudioTreeItem {
@@ -2352,12 +2356,7 @@ export function renameNodeInBundle(
     };
   }
 
-  const siblingNodes: JsonUiNode[] = [
-    ...(parentNode.children ?? []),
-    ...(parentNode.slots && typeof parentNode.slots === 'object'
-      ? Object.values(parentNode.slots).flatMap((list) => (Array.isArray(list) ? list : []))
-      : []),
-  ];
+  const siblingNodes = collectDirectChildAndSlotNodes(parentNode);
   if (siblingNodes.some((c) => c.id === trimmed)) {
     return {
       bundle,
@@ -4705,16 +4704,21 @@ function getScopedConstantSetsForAsset(
   scopes: ReturnType<typeof listManifestScopes>,
   fallbackSets: Array<Record<string, unknown> | undefined>,
   targetAsset: unknown,
+  options?: { strictForOrphan?: boolean },
 ): Array<Record<string, unknown> | undefined> {
   const matchingScopes = scopes.filter((scope) => scope.assets.includes(targetAsset));
-  if (matchingScopes.length === 0) return fallbackSets;
+  if (matchingScopes.length === 0) {
+    // For unregistered/orphan assets (especially imageSets), do NOT guess cross-variant ownership
+    // via a union of all variant scopes; use literal matching only when strictForOrphan is set.
+    return options?.strictForOrphan ? [] : fallbackSets;
+  }
   const sets: Array<Record<string, unknown> | undefined> = [];
   for (const scope of matchingScopes) {
     if (scope.constants) sets.push(scope.constants);
     const rawMerged = mergeRawConstantMapsForAssets(scope.assets);
     if (Object.keys(rawMerged).length > 0) sets.push(rawMerged);
   }
-  return sets.length > 0 ? sets : fallbackSets;
+  return sets.length > 0 ? sets : options?.strictForOrphan ? [] : fallbackSets;
 }
 
 export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<string, number> {
@@ -4874,6 +4878,7 @@ export function deleteImageAssetFromBundle(
       nextScopes,
       nextFallbackSets,
       imgSet,
+      { strictForOrphan: true },
     );
     const matchedItems = imgSet.images.filter((i) => matchesTargetId(i.id, imgSetConstantSets));
     if (matchedItems.length > 0) {

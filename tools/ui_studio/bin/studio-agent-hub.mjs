@@ -406,6 +406,15 @@ export function createStudioAgentHub(hubOpts = {}) {
         : trustProxy
           ? 'x-forwarded-for'
           : '';
+  const rawTrustedProxyPeers =
+    hubOpts.trustedProxyPeers ?? process.env.BROOKESIA_STUDIO_TRUSTED_PROXY_IPS ?? '';
+  const trustedProxyPeers = (
+    Array.isArray(rawTrustedProxyPeers)
+      ? rawTrustedProxyPeers
+      : String(rawTrustedProxyPeers)
+          .split(',')
+          .map((s) => s.trim())
+  ).filter(Boolean);
 
   const envAllowedOrigins = String(process.env.BROOKESIA_STUDIO_ALLOWED_ORIGINS || '')
     .split(',')
@@ -846,9 +855,67 @@ export function createStudioAgentHub(hubOpts = {}) {
     return crypto.timingSafeEqual(bufA, bufB);
   }
 
-  const wsBootstrapTokens = new Map(); // token -> { expiresAt: number }
+  const wsBootstrapTokens = new Map(); // token -> { expiresAt: number, clientKey: string, host: string }
+  const wsBootstrapIssuanceByClient = new Map(); // clientKey -> number[] timestamps
   const WS_BOOTSTRAP_TOKEN_TTL_MS = 5 * 60 * 1000;
   const MAX_WS_BOOTSTRAP_TOKENS = 512;
+  const MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT = 8;
+  const WS_BOOTSTRAP_ISSUE_WINDOW_MS = 60 * 1000;
+  const WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW = 20;
+
+  function parseIpv4ToUint32(ip) {
+    const clean = String(ip || '')
+      .trim()
+      .replace(/^::ffff:/i, '');
+    const parts = clean.split('.');
+    if (parts.length !== 4) return null;
+    let out = 0;
+    for (const part of parts) {
+      if (!/^\d{1,3}$/.test(part)) return null;
+      const num = Number(part);
+      if (num < 0 || num > 255) return null;
+      out = ((out << 8) | num) >>> 0;
+    }
+    return out;
+  }
+
+  function ipMatchesRule(remoteIp, rule) {
+    const cleanRemote = String(remoteIp || '')
+      .trim()
+      .toLowerCase();
+    const cleanRule = String(rule || '')
+      .trim()
+      .toLowerCase();
+    if (!cleanRemote || !cleanRule) return false;
+    if (cleanRemote === cleanRule || cleanRemote.replace(/^::ffff:/, '') === cleanRule) {
+      return true;
+    }
+    const slashIdx = cleanRule.indexOf('/');
+    if (slashIdx > 0) {
+      const baseIp = parseIpv4ToUint32(cleanRule.slice(0, slashIdx));
+      const remoteV4 = parseIpv4ToUint32(cleanRemote);
+      const prefixBits = Number(cleanRule.slice(slashIdx + 1));
+      if (
+        baseIp !== null &&
+        remoteV4 !== null &&
+        Number.isInteger(prefixBits) &&
+        prefixBits >= 0 &&
+        prefixBits <= 32
+      ) {
+        const mask = prefixBits === 0 ? 0 : (~0 << (32 - prefixBits)) >>> 0;
+        return (remoteV4 & mask) === (baseIp & mask);
+      }
+    }
+    return false;
+  }
+
+  function isTrustedProxyPeer(remoteAddress) {
+    const remote = String(remoteAddress || '').trim();
+    if (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1') {
+      return true;
+    }
+    return trustedProxyPeers.some((rule) => ipMatchesRule(remote, rule));
+  }
 
   function pruneWsBootstrapTokens(now = Date.now()) {
     for (const [tok, info] of wsBootstrapTokens.entries()) {
@@ -861,15 +928,59 @@ export function createStudioAgentHub(hubOpts = {}) {
     }
   }
 
-  function issueWsBootstrapToken() {
+  function issueWsBootstrapToken(req) {
     const now = Date.now();
     pruneWsBootstrapTokens(now);
+    const clientKey = req ? getClientRateLimitKey(req) : '';
+    const host = req ? String(req.headers?.host || '').trim().toLowerCase() : '';
+
+    // If allowedOrigins is configured and a request Host is supplied, only issue tokens for matching hosts.
+    if (host && allowedOrigins.length > 0) {
+      const hostHostname = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.split(':')[0];
+      const matchesAllowed =
+        isLoopbackHostname(hostHostname) ||
+        allowedOrigins.some((origin) => {
+          try {
+            return new URL(origin).host.toLowerCase() === host;
+          } catch {
+            return false;
+          }
+        });
+      if (!matchesAllowed) return null;
+    }
+
+    if (clientKey) {
+      const recent = (wsBootstrapIssuanceByClient.get(clientKey) || []).filter(
+        (ts) => now - ts < WS_BOOTSTRAP_ISSUE_WINDOW_MS,
+      );
+      if (recent.length >= WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW) {
+        wsBootstrapIssuanceByClient.set(clientKey, recent);
+        return null;
+      }
+      recent.push(now);
+      wsBootstrapIssuanceByClient.set(clientKey, recent);
+
+      // Cap active tokens per clientKey so one IP spamming GET / cannot evict other clients' tokens.
+      const ownTokens = [];
+      for (const [tok, info] of wsBootstrapTokens.entries()) {
+        if (info.clientKey === clientKey) ownTokens.push(tok);
+      }
+      while (ownTokens.length >= MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT) {
+        const oldestOwn = ownTokens.shift();
+        if (oldestOwn) wsBootstrapTokens.delete(oldestOwn);
+      }
+    }
+
     const token = crypto.randomBytes(24).toString('base64url');
-    wsBootstrapTokens.set(token, { expiresAt: now + WS_BOOTSTRAP_TOKEN_TTL_MS });
+    wsBootstrapTokens.set(token, {
+      expiresAt: now + WS_BOOTSTRAP_TOKEN_TTL_MS,
+      clientKey,
+      host,
+    });
     return token;
   }
 
-  function consumeWsBootstrapToken(rawToken) {
+  function consumeWsBootstrapToken(rawToken, req) {
     if (typeof rawToken !== 'string') return false;
     const clean = rawToken.trim();
     if (!clean) return false;
@@ -877,14 +988,24 @@ export function createStudioAgentHub(hubOpts = {}) {
     pruneWsBootstrapTokens(now);
     const entry = wsBootstrapTokens.get(clean);
     if (!entry) return false;
+    if (now >= entry.expiresAt) {
+      wsBootstrapTokens.delete(clean);
+      return false;
+    }
+    if (req && entry.clientKey && getClientRateLimitKey(req) !== entry.clientKey) {
+      return false;
+    }
+    if (req && entry.host) {
+      const reqHost = String(req.headers?.host || '').trim().toLowerCase();
+      if (reqHost && reqHost !== entry.host) return false;
+    }
     wsBootstrapTokens.delete(clean);
-    return now < entry.expiresAt;
+    return true;
   }
 
   function hasTrustedProxyHeader(req) {
     if (!trustProxyHeader) return false;
-    const remote = String(req?.socket?.remoteAddress || '');
-    if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') {
+    if (!isTrustedProxyPeer(req?.socket?.remoteAddress)) {
       return false;
     }
     const val = req?.headers?.[trustProxyHeader];
@@ -1902,11 +2023,31 @@ export function createStudioAgentHub(hubOpts = {}) {
         return;
       }
 
+      // Validate Sec-WebSocket-Key BEFORE consuming any single-use wsToken so malformed handshakes cannot burn it.
+      const wsKey = req.headers['sec-websocket-key'];
+      if (!wsKey || typeof wsKey !== 'string') {
+        socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      const rawProtocols = String(req.headers['sec-websocket-protocol'] || '')
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const selectedSubprotocol = rawProtocols.includes('brookesia-studio')
+        ? 'brookesia-studio'
+        : '';
+      const protocolTokenEntry = rawProtocols.find((p) => p.startsWith('ws-token.'));
+      const protocolBootstrapToken = protocolTokenEntry
+        ? protocolTokenEntry.slice('ws-token.'.length)
+        : '';
+
       const wsLoopback = isLoopbackRequest(req, trustProxyHeader);
       if (!wsLoopback) {
         // Guard against DNS rebinding, spoofed Origin headers, and unauthenticated remote WS tab injection:
         // non-loopback upgrades must present either:
-        //   (a) a single-use server-issued wsToken (injected into served index.html only in remote/trusted-proxy mode),
+        //   (a) a single-use server-issued wsToken (via Sec-WebSocket-Protocol `ws-token.<tok>` or query fallback),
         //   (b) a valid resumable (code, resumeToken) pair for a recently disconnected tab, or
         //   (c) an active non-expired pairing code.
         const wsClientKey = getClientRateLimitKey(req);
@@ -1916,7 +2057,7 @@ export function createStudioAgentHub(hubOpts = {}) {
           socket.destroy();
           return;
         }
-        const wsBootstrapToken = urlObj.searchParams.get('wsToken') || '';
+        const wsBootstrapToken = protocolBootstrapToken || urlObj.searchParams.get('wsToken') || '';
         const wsResumeToken =
           urlObj.searchParams.get('resumeToken') ||
           String(req.headers['x-studio-resume-token'] || '');
@@ -1924,7 +2065,7 @@ export function createStudioAgentHub(hubOpts = {}) {
         const bootstrapAllowed =
           Boolean(wsBootstrapToken) &&
           (!trustProxyHeader || hasTrustedProxyHeader(req)) &&
-          consumeWsBootstrapToken(wsBootstrapToken);
+          consumeWsBootstrapToken(wsBootstrapToken, req);
         const resumeAllowed = !bootstrapAllowed && matchesResumablePairing(wsCode, wsResumeToken);
         const matched =
           !bootstrapAllowed && !resumeAllowed && wsCode
@@ -1939,13 +2080,6 @@ export function createStudioAgentHub(hubOpts = {}) {
         }
       }
 
-      const wsKey = req.headers['sec-websocket-key'];
-      if (!wsKey || typeof wsKey !== 'string') {
-        socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
-        socket.destroy();
-        return;
-      }
-
       const accept = crypto
         .createHash('sha1')
         .update(wsKey + WS_GUID)
@@ -1956,6 +2090,7 @@ export function createStudioAgentHub(hubOpts = {}) {
           'Upgrade: websocket',
           'Connection: Upgrade',
           `Sec-WebSocket-Accept: ${accept}`,
+          ...(selectedSubprotocol ? [`Sec-WebSocket-Protocol: ${selectedSubprotocol}`] : []),
           '\r\n',
         ].join('\r\n'),
       );

@@ -316,11 +316,15 @@ export function startStudioStaticServer({
       if (isIndexHtml && (!loopbackHost || agentHub.hasTrustedProxyHeader(req))) {
         try {
           const rawHtml = fs.readFileSync(target, 'utf8');
-          const wsToken = agentHub.issueWsBootstrapToken();
-          const metaTag = `<meta name="studio-ws-bootstrap" content="${wsToken}" />`;
-          const injectedHtml = rawHtml.includes('</head>')
-            ? rawHtml.replace('</head>', `    ${metaTag}\n  </head>`)
-            : `${metaTag}\n${rawHtml}`;
+          const wsToken = agentHub.issueWsBootstrapToken(req);
+          const injectedHtml = wsToken
+            ? (() => {
+                const metaTag = `<meta name="studio-ws-bootstrap" content="${wsToken}" />`;
+                return rawHtml.includes('</head>')
+                  ? rawHtml.replace('</head>', `    ${metaTag}\n  </head>`)
+                  : `${metaTag}\n${rawHtml}`;
+              })()
+            : rawHtml;
           res.writeHead(200, headers);
           res.end(injectedHtml);
         } catch {

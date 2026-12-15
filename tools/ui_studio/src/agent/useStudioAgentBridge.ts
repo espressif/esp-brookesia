@@ -1754,7 +1754,7 @@ export function useStudioAgentBridge(
       }, delayMs);
     };
 
-    const resolveWsUrl = async (): Promise<string | null> => {
+    const resolveWsUrl = async (): Promise<{ href: string; bootstrapToken: string } | null> => {
       if (!appBase) return null;
 
       // Always connect strictly to the same-origin Studio Agent Hub; never trust URL query overrides.
@@ -1787,9 +1787,8 @@ export function useStudioAgentBridge(
           typeof document !== 'undefined'
             ? document.querySelector('meta[name="studio-ws-bootstrap"]')
             : null;
-        const bootstrapToken = metaEl?.getAttribute('content')?.trim() || '';
+        let bootstrapToken = metaEl?.getAttribute('content')?.trim() || '';
         if (bootstrapToken) {
-          wsUrl.searchParams.set('wsToken', bootstrapToken);
           metaEl?.removeAttribute('content');
         }
         const storedResume = readStoredPairingResume();
@@ -1797,7 +1796,25 @@ export function useStudioAgentBridge(
           wsUrl.searchParams.set('code', storedResume.pairingCode);
           wsUrl.searchParams.set('resumeToken', storedResume.resumeToken);
         }
-        return wsUrl.href;
+        // If reconnecting in remote/hosted mode after a pre-welcome drop or Hub restart, refresh the
+        // single-use bootstrap token from the same-origin page HTML instead of deadlocking reconnects.
+        if (!bootstrapToken && cfg.requirePairingCode && typeof window !== 'undefined') {
+          try {
+            const pageRes = await fetch(new URL('./', appBase), {
+              cache: 'no-store',
+              mode: 'same-origin',
+              credentials: 'same-origin',
+            });
+            if (pageRes.ok) {
+              const html = await pageRes.text();
+              const match = /<meta\s+name="studio-ws-bootstrap"\s+content="([^"]+)"/i.exec(html);
+              if (match?.[1]) bootstrapToken = match[1].trim();
+            }
+          } catch {
+            // ignore; fallback to stored resume credentials or next backoff attempt
+          }
+        }
+        return { href: wsUrl.href, bootstrapToken };
       } catch {
         return null;
       }
@@ -1805,9 +1822,9 @@ export function useStudioAgentBridge(
 
     const connect = async () => {
       if (disposed) return;
-      const wsUrl = await resolveWsUrl();
+      const wsTarget = await resolveWsUrl();
       if (disposed) return;
-      if (!wsUrl) {
+      if (!wsTarget) {
         if (hasEverFoundHub) {
           // Previously connected Hub is temporarily offline (e.g. restarting > 2.5s); keep retrying with backoff
           setConnectionStatus('disconnected');
@@ -1819,7 +1836,9 @@ export function useStudioAgentBridge(
       }
 
       setConnectionStatus('connecting');
-      const ws = new WebSocket(wsUrl);
+      const ws = wsTarget.bootstrapToken
+        ? new WebSocket(wsTarget.href, ['brookesia-studio', `ws-token.${wsTarget.bootstrapToken}`])
+        : new WebSocket(wsTarget.href);
       let wsClosed = false;
       wsRef.current = ws;
 
@@ -1944,21 +1963,33 @@ export function useStudioAgentBridge(
                   reply?.ok === true &&
                   (method === 'apply_ops' ||
                     (method === 'undo_redo' && (reply.completedSteps ?? 0) > 0));
-                if (
-                  (!isCancelledOrExpired() || alreadyCommitted) &&
-                  !disposed &&
-                  !wsClosed &&
-                  ws.readyState === WebSocket.OPEN
-                ) {
-                  ws.send(JSON.stringify({ type: 'rpc_result', requestId, ok: true, result }));
+                if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
+                  if (!isCancelledOrExpired() || alreadyCommitted) {
+                    ws.send(JSON.stringify({ type: 'rpc_result', requestId, ok: true, result }));
+                  } else {
+                    const reason = controller.signal.reason;
+                    ws.send(
+                      JSON.stringify({
+                        type: 'rpc_result',
+                        requestId,
+                        ok: false,
+                        alreadyCommitted: false,
+                        error:
+                          reason instanceof Error
+                            ? reason.message
+                            : 'RPC timed out or was cancelled during execution.',
+                      }),
+                    );
+                  }
                 }
               } catch (err) {
-                if (!isCancelledOrExpired() && ws.readyState === WebSocket.OPEN) {
+                if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
                   ws.send(
                     JSON.stringify({
                       type: 'rpc_result',
                       requestId,
                       ok: false,
+                      alreadyCommitted: false,
                       error: err instanceof Error ? err.message : String(err),
                     }),
                   );

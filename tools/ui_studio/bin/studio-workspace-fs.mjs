@@ -34,6 +34,7 @@ const RUNTIME_SOURCE_FILE = '.brookesia-studio-runtime-source';
 const TRANSACTION_FILE = '.studio-tx.json';
 const CREATION_FILE = '.studio-create.json';
 const LOCK_ENTRY = /^\.studio-lock-(\d+)-[0-9a-f-]{36}$/;
+const QUARANTINED_LOCK_ENTRY = /^\.studio-lock-\d+-[0-9a-f-]{36}\.invalid-\d+-[0-9a-f]{8}$/;
 const STAGING_ENTRY = /^\.studio-tmp-[0-9a-f-]{36}$/;
 const IGNORED_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', MANAGED_OUTPUTS_FILE]);
 
@@ -515,13 +516,18 @@ function createDirectoryGuard(root) {
   verify(root);
   const guard = {
     root,
-    verify,
+    onActivity: null,
+    verify(dir) {
+      if (typeof guard.onActivity === 'function') guard.onActivity();
+      return verify(dir);
+    },
     removeEmptyDirectory(dir) {
-      verify(dir);
+      guard.verify(dir);
       guard.mutate([dir], (target) => fs.rmdirSync(target));
       identities.delete(dir);
     },
     mutate(targets, action) {
+      if (typeof guard.onActivity === 'function') guard.onActivity();
       const handles = new Map();
       try {
         for (const target of targets) {
@@ -584,7 +590,11 @@ function syncDirectory(guard, dir) {
 
 const lockWait = new Int32Array(new SharedArrayBuffer(4));
 const MAX_VALID_LOCK_PID = 2147483647;
-const STALE_LOCK_MAX_AGE_MS = 60_000;
+// Keep stale threshold strictly below the 10s wait timeout so a recycled-PID orphan lock heals
+// within a single request, while active long operations refresh their claim mtime via guard.onActivity.
+const STALE_LOCK_MAX_AGE_MS = 8_000;
+const LOCK_HEARTBEAT_INTERVAL_MS = 1_000;
+const QUARANTINE_TTL_MS = 5 * 60 * 1000;
 
 function isValidLockPid(pid) {
   return Number.isInteger(pid) && pid >= 1 && pid <= MAX_VALID_LOCK_PID;
@@ -639,6 +649,18 @@ function withProjectLock(guard, operation) {
   function contenders() {
     guard.verify(root);
     return fs.readdirSync(root).flatMap((name) => {
+      if (QUARANTINED_LOCK_ENTRY.test(name)) {
+        const qFile = path.join(root, name);
+        const qStat = lstat(qFile);
+        if (qStat && Date.now() - Number(qStat.mtimeMs) > QUARANTINE_TTL_MS) {
+          try {
+            guard.mutate([qFile], (target) => fs.rmSync(target, { recursive: true, force: true }));
+          } catch {
+            // ignore concurrent removal
+          }
+        }
+        return [];
+      }
       const match = LOCK_ENTRY.exec(name);
       if (!match || name === mine) return [];
       const file = path.join(root, name);
@@ -695,10 +717,29 @@ function withProjectLock(guard, operation) {
       }
       Atomics.wait(lockWait, 0, 0, 20);
     }
-    return operation();
+    let lastHeartbeatAt = Date.now();
+    const prevOnActivity = guard.onActivity;
+    guard.onActivity = () => {
+      const now = Date.now();
+      if (now - lastHeartbeatAt >= LOCK_HEARTBEAT_INTERVAL_MS) {
+        lastHeartbeatAt = now;
+        try {
+          const ts = new Date(now);
+          fs.utimesSync(claim, ts, ts);
+        } catch {
+          // ignore if claim was already released
+        }
+      }
+      if (typeof prevOnActivity === 'function') prevOnActivity();
+    };
+    try {
+      return operation();
+    } finally {
+      guard.onActivity = prevOnActivity;
+    }
   } finally {
     guard.mutate([publication], (target) => fs.rmSync(target, { force: true }));
-    guard.mutate([claim], (target) => fs.unlinkSync(target));
+    guard.mutate([claim], (target) => fs.rmSync(target, { force: true }));
   }
 }
 
@@ -1402,7 +1443,11 @@ function prepareExclusiveCreation(guard, target) {
   function checkEmpty(dir) {
     guard.verify(dir);
     for (const name of fs.readdirSync(dir)) {
-      if (dir === root && (name === CREATION_FILE || LOCK_ENTRY.test(name))) continue;
+      if (
+        dir === root &&
+        (name === CREATION_FILE || LOCK_ENTRY.test(name) || QUARANTINED_LOCK_ENTRY.test(name))
+      )
+        continue;
       const child = path.join(dir, name);
       if (!lstat(child)?.isDirectory()) throw projectDirectoryExists(target);
       checkEmpty(child);
@@ -1643,7 +1688,11 @@ function saveToProjectRoot({
       (lstat(path.join(realRoot, RUNTIME_SOURCE_FILE)) ||
         (!creating &&
           !managed.derivativeExport &&
-          fs.readdirSync(realRoot).some((name) => !LOCK_ENTRY.test(name.replace(/\.ticket$/, '')))))
+          fs.readdirSync(realRoot).some(
+            (name) =>
+              !LOCK_ENTRY.test(name.replace(/\.ticket$/, '')) &&
+              !QUARANTINED_LOCK_ENTRY.test(name),
+          )))
     ) {
       throw runtimeExportTargetRequired(realRoot);
     }

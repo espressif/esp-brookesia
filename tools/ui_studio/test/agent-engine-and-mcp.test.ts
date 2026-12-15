@@ -12793,6 +12793,83 @@ describe('Studio Agent Hub regressions', () => {
       });
       expect(await mcp.handleRpcMessage({ jsonrpc: '2.0', method: 'notifications/initialized' })).toBeNull();
       await mcp.shutdown();
+
+      // 6. Malformed upgrade missing Sec-WebSocket-Key returns 400 WITHOUT burning wsToken; Sec-WebSocket-Protocol token works
+      const containerHub = createStudioAgentHub({
+        wsHeartbeatIntervalMs: 0,
+        requirePairingCode: true,
+        allowedOrigins: ['https://allowed.example'],
+        trustProxyHeader: 'x-forwarded-for',
+        trustedProxyPeers: ['172.17.0.0/16'],
+        logger: { info() {}, warn() {}, error() {} },
+      });
+      const containerSrv = http.createServer();
+      containerHub.attachServer(containerSrv);
+      try {
+        const containerReqMeta = {
+          headers: { host: 'allowed.example', 'x-forwarded-for': '198.51.100.42' },
+          socket: { remoteAddress: '172.17.0.2' },
+        };
+        const tok = containerHub.issueWsBootstrapToken(containerReqMeta);
+        expect(tok).toBeTruthy();
+
+        // Missing Sec-WebSocket-Key -> 400, token NOT consumed
+        const badKeySock = makeSock('172.17.0.2');
+        containerSrv.emit(
+          'upgrade',
+          {
+            url: '/__studio_agent/ws',
+            headers: {
+              host: 'allowed.example',
+              origin: 'https://allowed.example',
+              'x-forwarded-for': '198.51.100.42',
+              'sec-websocket-protocol': `brookesia-studio, ws-token.${tok}`,
+            },
+            socket: { remoteAddress: '172.17.0.2' },
+          },
+          badKeySock,
+          Buffer.alloc(0),
+        );
+        expect(badKeySock.written.join('')).toContain('400 Bad Request');
+
+        // Same token now succeeds with valid Sec-WebSocket-Key from trusted 172.17.0.0/16 container proxy
+        const goodContainerSock = makeSock('172.17.0.2');
+        containerSrv.emit(
+          'upgrade',
+          {
+            url: '/__studio_agent/ws',
+            headers: {
+              'sec-websocket-key': crypto.randomBytes(16).toString('base64'),
+              host: 'allowed.example',
+              origin: 'https://allowed.example',
+              'x-forwarded-for': '198.51.100.42',
+              'sec-websocket-protocol': `brookesia-studio, ws-token.${tok}`,
+            },
+            socket: { remoteAddress: '172.17.0.2' },
+          },
+          goodContainerSock,
+          Buffer.alloc(0),
+        );
+        const goodResp = goodContainerSock.written.join('');
+        expect(goodResp).toContain('101 Switching Protocols');
+        expect(goodResp).toContain('Sec-WebSocket-Protocol: brookesia-studio');
+
+        // Per-IP issuance rate limit stops flood after 20 tokens and returns null
+        const floodReq = {
+          headers: { host: 'allowed.example', 'x-forwarded-for': '198.51.100.99' },
+          socket: { remoteAddress: '172.17.0.2' },
+        };
+        let nullSeen = false;
+        for (let i = 0; i < 25; i++) {
+          if (containerHub.issueWsBootstrapToken(floodReq) === null) {
+            nullSeen = true;
+            break;
+          }
+        }
+        expect(nullSeen).toBe(true);
+      } finally {
+        containerHub.closeAll();
+      }
     } finally {
       hub.closeAll();
     }

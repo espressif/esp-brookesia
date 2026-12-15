@@ -42,7 +42,9 @@ const fatalTextDecoder = new TextDecoder('utf-8', { fatal: true });
 export const MAX_ZIP_ENTRY_COUNT = 500;
 export const MAX_ZIP_SINGLE_ENTRY_BYTES = 16 * 1024 * 1024;
 export const MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024;
-export const MAX_ARCHIVE_INPUT_BYTES = MAX_ZIP_TOTAL_BYTES;
+export const MAX_ZIP_HEADER_OVERHEAD_BYTES = 2 * 1024 * 1024;
+export const MAX_ARCHIVE_INPUT_BYTES = MAX_ZIP_TOTAL_BYTES + MAX_ZIP_HEADER_OVERHEAD_BYTES;
+const MAX_ZIP_RAW_CD_ENTRIES = MAX_ZIP_ENTRY_COUNT * 4;
 export const MIN_CANVAS_RESOLUTION_PX = 120;
 export const MAX_CANVAS_RESOLUTION_PX = 2048;
 export const MIN_CANVAS_DENSITY = 0.25;
@@ -269,6 +271,14 @@ export function buildZipArchive(entries: ArchiveEntry[]): Uint8Array {
   ev.setUint16(20, 0, true); // comment length
 
   const totalSize = centralOffset + centralSize + eocd.length;
+  if (totalSize > MAX_ARCHIVE_INPUT_BYTES) {
+    throw new Error(
+      tr(
+        `生成的 ZIP 归档体积 (${totalSize} 字节) 超过输入安全上限 (${MAX_ARCHIVE_INPUT_BYTES} 字节)`,
+        `Generated ZIP archive size (${totalSize} bytes) exceeds archive input limit (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+      ),
+    );
+  }
   const output = new Uint8Array(totalSize);
   let cursor = 0;
   for (const part of [...localParts, ...centralParts, eocd]) {
@@ -384,11 +394,11 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
       ),
     );
   }
-  if (entryCount > MAX_ZIP_ENTRY_COUNT) {
+  if (entryCount > MAX_ZIP_RAW_CD_ENTRIES) {
     throw new Error(
       tr(
-        `ZIP 条目数量 (${entryCount}) 超过安全上限 (${MAX_ZIP_ENTRY_COUNT})`,
-        `ZIP entry count (${entryCount}) exceeds limit (${MAX_ZIP_ENTRY_COUNT}).`,
+        `ZIP 条目数量 (${entryCount}) 超过安全上限 (${MAX_ZIP_RAW_CD_ENTRIES})`,
+        `ZIP entry count (${entryCount}) exceeds limit (${MAX_ZIP_RAW_CD_ENTRIES}).`,
       ),
     );
   }
@@ -454,6 +464,15 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
 
     if (fileName.endsWith('/')) {
       continue;
+    }
+
+    if (entries.length >= MAX_ZIP_ENTRY_COUNT) {
+      throw new Error(
+        tr(
+          `ZIP 文件条目数量超过安全上限 (${MAX_ZIP_ENTRY_COUNT})`,
+          `ZIP file entry count exceeds limit (${MAX_ZIP_ENTRY_COUNT}).`,
+        ),
+      );
     }
 
     const normalizedPath = fileName.replace(/\\/g, '/').replace(/^\/+/, '');

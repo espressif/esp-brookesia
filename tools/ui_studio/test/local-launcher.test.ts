@@ -4070,6 +4070,20 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     expect(fs.existsSync(hugeLockEntry)).toBe(false);
     expect(fs.existsSync(staleLockEntry)).toBe(false);
 
+    // 1b. Quarantined .invalid-* entries do NOT block runtime-only export in an otherwise empty directory
+    const rtDir = makeTempDir('brookesia-rt-quarantined-');
+    fs.writeFileSync(
+      path.join(rtDir, `.studio-lock-0-${crypto.randomUUID()}.invalid-${Date.now()}-deadbeef`),
+      '1',
+    );
+    const rtExport = saveLocalProjectDirectory({
+      dirPath: rtDir,
+      layout: 'runtime-only',
+      entries: [jsonEntry('root.json', { version: '0.1.1', assets: [] })],
+      createIfMissing: true,
+    });
+    expect(rtExport.ok).toBe(true);
+
     // 2. canvasResolution integer & range bounds in workspace-fs
     const badResDir = makeTempDir('brookesia-bad-res-');
     expect(() =>

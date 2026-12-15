@@ -285,5 +285,29 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
       makeMetaEntries({ width: 480, height: 480, density: 1.875 }),
     );
     expect(validMeta.studioMeta?.canvasResolution).toEqual({ width: 480, height: 480, density: 1.875 });
+
+    // 11. Directory entries do not consume the 500-file limit in parseZipArchive, and header overhead fits under MAX_ARCHIVE_INPUT_BYTES
+    const dirPlusFiles = [
+      { path: 'runtime/', data: new Uint8Array(0), method: 0 as const },
+      ...Array.from({ length: 500 }, (_, idx) => ({
+        path: `runtime/f_${idx}.txt`,
+        data: new Uint8Array([idx & 0xff]),
+        method: 0 as const,
+      })),
+    ];
+    const parsedDirPlus500 = await parseZipArchive(buildTestZip(dirPlusFiles));
+    expect(parsedDirPlus500).toHaveLength(500);
+
+    // 64 MiB payload (4 x 16 MiB entries) exported via STORE + ZIP headers must re-import cleanly
+    const sixteenMiB = new Uint8Array(16 * 1024 * 1024);
+    const maxPayloadZip = buildZipArchive([
+      { path: 'a.bin', data: sixteenMiB },
+      { path: 'b.bin', data: sixteenMiB },
+      { path: 'c.bin', data: sixteenMiB },
+      { path: 'd.bin', data: sixteenMiB },
+    ]);
+    expect(maxPayloadZip.byteLength).toBeGreaterThan(64 * 1024 * 1024);
+    const reparsedMax = await parseZipArchive(maxPayloadZip);
+    expect(reparsedMax).toHaveLength(4);
   });
 });

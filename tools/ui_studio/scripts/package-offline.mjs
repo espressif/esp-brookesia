@@ -754,42 +754,55 @@ function writeFileAtomic(filePath, data, encoding) {
 
 const checksumWaitBuf = new Int32Array(new SharedArrayBuffer(4));
 
-function updateChecksumsAtomically(sumsPath, zipFileName, sha256) {
-  const lockPath = `${sumsPath}.lock`;
-  const deadline = Date.now() + 15000;
+function isLockPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid < 1 || pid > 2147483647) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {}, fn) {
+  const ownerToken = `${process.pid}:${crypto.randomBytes(8).toString('hex')}`;
+  const deadline = Date.now() + waitMs;
   let lockFd = null;
   while (lockFd === null) {
     try {
       lockFd = fs.openSync(lockPath, 'wx', 0o600);
-      fs.writeFileSync(lockFd, `${process.pid}\n`, 'utf8');
+      fs.writeFileSync(lockFd, `${ownerToken}\n`, 'utf8');
     } catch (err) {
       if (!err || err.code !== 'EEXIST') throw err;
+      let reclaimed = false;
       try {
         const st = fs.lstatSync(lockPath);
-        if (Date.now() - st.mtimeMs > 30000) {
+        let deadOwner = false;
+        try {
+          const content = fs.readFileSync(lockPath, 'utf8').trim();
+          const ownerPid = Number(content.split(':')[0]);
+          if (Number.isInteger(ownerPid) && ownerPid !== process.pid && !isLockPidAlive(ownerPid)) {
+            deadOwner = true;
+          }
+        } catch {
+          // ignore transient read error
+        }
+        if (deadOwner || Date.now() - st.mtimeMs > staleMs) {
           fs.rmSync(lockPath, { force: true });
-          continue;
+          reclaimed = true;
         }
       } catch {
-        continue;
+        reclaimed = true;
       }
+      if (reclaimed) continue;
       if (Date.now() >= deadline) {
-        throw new Error(`[package-offline] Timed out waiting for checksum lock: ${lockPath}`);
+        throw new Error(`[package-offline] Timed out waiting for lock: ${lockPath}`);
       }
       Atomics.wait(checksumWaitBuf, 0, 0, 25);
     }
   }
   try {
-    const checksumLine = `${sha256}  ${zipFileName}`;
-    const existingLines = fs.existsSync(sumsPath)
-      ? fs
-          .readFileSync(sumsPath, 'utf8')
-          .split(/\r?\n/)
-          .filter((l) => l.trim() && !l.endsWith(`  ${zipFileName}`))
-      : [];
-    existingLines.push(checksumLine);
-    existingLines.sort();
-    writeFileAtomic(sumsPath, existingLines.join('\n') + '\n', 'utf8');
+    return fn();
   } finally {
     try {
       fs.closeSync(lockFd);
@@ -797,11 +810,34 @@ function updateChecksumsAtomically(sumsPath, zipFileName, sha256) {
       // ignore
     }
     try {
-      fs.rmSync(lockPath, { force: true });
+      // Verify we still own the lockfile before unlinking so a timed-out holder cannot delete a successor's lock.
+      const current = fs.readFileSync(lockPath, 'utf8').trim();
+      if (current === ownerToken) {
+        fs.rmSync(lockPath, { force: true });
+      }
     } catch {
       // ignore
     }
   }
+}
+
+function updateChecksumsAtomically(sumsPath, zipFileName, sha256) {
+  return withExclusiveLockFile(
+    `${sumsPath}.lock`,
+    { waitMs: 20000, staleMs: 10000 },
+    () => {
+      const checksumLine = `${sha256}  ${zipFileName}`;
+      const existingLines = fs.existsSync(sumsPath)
+        ? fs
+            .readFileSync(sumsPath, 'utf8')
+            .split(/\r?\n/)
+            .filter((l) => l.trim() && !l.endsWith(`  ${zipFileName}`))
+        : [];
+      existingLines.push(checksumLine);
+      existingLines.sort();
+      writeFileAtomic(sumsPath, existingLines.join('\n') + '\n', 'utf8');
+    },
+  );
 }
 
 function verifyRequiredZipAssets(bytes, bundleName, requiredAssets) {
@@ -904,9 +940,11 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   const outDir = resolveReleaseOutput(root, bundleName);
   const outZip = resolveReleaseOutput(root, `${bundleName}.zip`);
   const sumsPath = resolveReleaseOutput(root, 'SHA256SUMS.txt');
+  const buildLockPath = resolveReleaseOutput(root, `${bundleName}.build.lock`);
 
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
+  return withExclusiveLockFile(buildLockPath, { waitMs: 30000, staleMs: 15000 }, () => {
+    fs.rmSync(outDir, { recursive: true, force: true });
+    fs.mkdirSync(outDir, { recursive: true });
 
   // 1. Copy prebuilt frontend + LVGL 9.5 WASM
   fs.cpSync(distDir, path.join(outDir, 'dist'), {
@@ -1005,18 +1043,19 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
   const sha256 = crypto.createHash('sha256').update(zipBytes).digest('hex');
   updateChecksumsAtomically(sumsPath, path.basename(outZip), sha256);
 
-  return {
-    ok: true,
-    version,
-    platform,
-    bundledRuntime,
-    offlineDir: outDir,
-    offlineZip: outZip,
-    checksumFile: sumsPath,
-    sha256,
-    fileCount: entries.length,
-    zipBytes: zipBytes.length,
-  };
+    return {
+      ok: true,
+      version,
+      platform,
+      bundledRuntime,
+      offlineDir: outDir,
+      offlineZip: outZip,
+      checksumFile: sumsPath,
+      sha256,
+      fileCount: entries.length,
+      zipBytes: zipBytes.length,
+    };
+  });
 }
 
 const isDirectEntry = (() => {

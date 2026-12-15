@@ -935,5 +935,38 @@ describe('Brookesia UI Studio IR operations', () => {
     const darkFlow = dupMultiFlow.bundle.files['flows/dark.json'] as JsonUiScreenFlow;
     expect(lightFlow.transitions?.some((t) => t.from?.includes('home_2') && t.to === 'dest_a')).toBe(true);
     expect(darkFlow.transitions?.some((t) => t.from?.includes('home_2') && t.to === 'dest_b')).toBe(true);
+
+    // 5. Orphan/unregistered imageSets with constant IDs are NOT deleted by cross-variant union guesswork
+    const orphanImgBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            { type: 'constant', data: { targetId: 'logo' } },
+            'screens/home.json',
+          ],
+        },
+        'screens/home.json': { type: 'viewScreen', id: 'home', children: [] },
+        // Unregistered orphan imageSet using ${constant.targetId}
+        'images/orphan_dark.json': {
+          type: 'imageSet',
+          images: [{ id: '${constant.targetId}', src: 'banner.png', width: 16, height: 16 }],
+        },
+      },
+      binaryAssets: { 'images/banner.png': new Uint8Array([9, 8, 7]) },
+    };
+    const delOrphanRes = deleteImageAssetFromBundle(orphanImgBundle, 'logo');
+    expect(delOrphanRes.error).toBeUndefined();
+    expect(delOrphanRes.bundle.files['images/orphan_dark.json']).toBeDefined();
+    expect(delOrphanRes.bundle.binaryAssets?.['images/banner.png']).toEqual(new Uint8Array([9, 8, 7]));
+
+    // 6. Hybrid screen with both `node` (empty children) and legacy top-level `children` preserves legacy children in tree
+    const hybridScreen: JsonUiScreenAsset = {
+      type: 'viewScreen',
+      id: 'hybrid',
+      node: { type: 'container', id: 'root', children: [] },
+      children: [{ type: 'label', id: 'legacy_lbl', labelProps: { text: 'Hi' } }],
+    };
+    expect(buildScreenLayerTree(hybridScreen).children.map((c) => c.path)).toEqual(['/hybrid/legacy_lbl']);
   });
 });

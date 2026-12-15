@@ -366,19 +366,24 @@ export async function saveLocalProjectViaServer(opts: {
     path: entry.path,
     base64: uint8ArrayToBase64(entry.data),
   }));
+  const bodyText = JSON.stringify({
+    dirPath: opts.dirPath,
+    subfolderName: opts.subfolderName || '',
+    layout,
+    entries: encoded,
+    createIfMissing: opts.createIfMissing !== false,
+    exclusiveCreate: opts.exclusiveCreate === true,
+    expectedRevision: opts.expectedRevision,
+  });
+  // Browsers enforce a ~64 KiB body limit on fetch({ keepalive: true }); avoid hard-rejecting
+  // large bundles on unload by using keepalive only when the serialized payload fits safely.
+  const canUseKeepalive =
+    opts.keepalive === true && new TextEncoder().encode(bodyText).byteLength <= 60 * 1024;
   const res = await fetch(apiUrl('/__studio_fs/save'), {
     method: 'POST',
-    ...(opts.keepalive ? { keepalive: true } : {}),
+    ...(canUseKeepalive ? { keepalive: true } : {}),
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      dirPath: opts.dirPath,
-      subfolderName: opts.subfolderName || '',
-      layout,
-      entries: encoded,
-      createIfMissing: opts.createIfMissing !== false,
-      exclusiveCreate: opts.exclusiveCreate === true,
-      expectedRevision: opts.expectedRevision,
-    }),
+    body: bodyText,
   });
   const data = (await res.json()) as {
     ok?: boolean;
