@@ -376,57 +376,84 @@ function BufferedActionInput({
   testId,
   value,
   placeholder,
+  validate,
   onCommit,
 }: {
   testId: string;
   value: string;
   placeholder: string;
+  validate?: (nextValue: string) => string | null;
   onCommit: (nextValue: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const cancelledRef = useRef(false);
   useEffect(() => {
     setDraft(value);
+    setValidationError(null);
   }, [value]);
 
   const flush = () => {
     if (cancelledRef.current) {
       cancelledRef.current = false;
       setDraft(value);
+      setValidationError(null);
       return;
     }
     if (draft !== value) {
+      if (validate) {
+        const err = validate(draft);
+        if (err) {
+          setDraft(value);
+          setValidationError(err);
+          return;
+        }
+      }
+      setValidationError(null);
       onCommit(draft);
     }
   };
 
   return (
-    <input
-      data-testid={testId}
-      className='prop-input'
-      placeholder={placeholder}
-      value={draft}
-      onFocus={() => {
-        cancelledRef.current = false;
-      }}
-      onChange={(e) => {
-        cancelledRef.current = false;
-        setDraft(e.target.value);
-      }}
-      onBlur={flush}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          cancelledRef.current = true;
-          setDraft(value);
-          e.currentTarget.blur();
-        }
-      }}
-    />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, width: '100%' }}>
+      <input
+        data-testid={testId}
+        className='prop-input'
+        placeholder={placeholder}
+        value={draft}
+        onFocus={() => {
+          cancelledRef.current = false;
+          setValidationError(null);
+        }}
+        onChange={(e) => {
+          cancelledRef.current = false;
+          setValidationError(null);
+          setDraft(e.target.value);
+        }}
+        onBlur={flush}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelledRef.current = true;
+            setDraft(value);
+            setValidationError(null);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      {validationError && (
+        <span
+          data-testid={`${testId}-error`}
+          style={{ fontSize: 10, color: '#f87171', lineHeight: 1.3 }}
+        >
+          {validationError}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -1852,6 +1879,22 @@ export function InteractionInspector({
                       testId={`anim-id-${aIdx}`}
                       value={anim.id ?? ''}
                       placeholder='anim_1'
+                      validate={(nextRaw) => {
+                        const trimmedNew = nextRaw.trim();
+                        if (!trimmedNew) {
+                          return tr('动画 ID 不能为空', 'Animation ID cannot be empty');
+                        }
+                        const duplicate = animations.some(
+                          (a, idx) => idx !== aIdx && (a.id ?? '').trim() === trimmedNew,
+                        );
+                        if (duplicate) {
+                          return tr(
+                            `动画 ID "${trimmedNew}" 已存在，请换一个唯一名称`,
+                            `Animation ID "${trimmedNew}" already exists on this widget`,
+                          );
+                        }
+                        return null;
+                      }}
                       onCommit={(nextRaw) => {
                         const trimmedNew = nextRaw.trim();
                         const trimmedOld = (anim.id ?? '').trim();

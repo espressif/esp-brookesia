@@ -134,6 +134,7 @@ import {
   deleteScreenFromBundle,
   deleteTemplateFromBundle,
   deriveCompanionTextBindingKey,
+  detachTemplateAndUnbindInBundle,
   detachTemplateInstanceInBundle,
   diagnoseBundleCompatibility,
   resolveScreenFlowTransitionForSource,
@@ -4606,6 +4607,26 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     [commitScreenTransform],
   );
 
+  const handleDetachTemplateAndUnbind = useCallback(
+    (instancePath: string, relPath: string, bindingField: string) => {
+      const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
+      commitScreenTransform(
+        instancePath,
+        (latest) =>
+          detachTemplateAndUnbindInBundle(
+            latest,
+            instancePath,
+            relPath,
+            bindingField,
+            sidecarMetaRef.current.canvasResolution,
+          ),
+        undefined,
+        { label: bi(`拆离并解绑组件实例 ${id}`, `Detach & unbind component instance ${id}`) },
+      );
+    },
+    [commitScreenTransform],
+  );
+
   const handleDetachTemplate = useCallback(
     (instancePath: string) => {
       const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
@@ -6792,9 +6813,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       if (!trimmedNew || trimmedNew === trimmedOld) return;
       const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitBundleTransform(
-        (latest) =>
-          renameAnimationIdInBundle(latest, primarySelectedPath, trimmedOld, trimmedNew, animIdx)
-            .bundle,
+        (latest) => {
+          const res = renameAnimationIdInBundle(
+            latest,
+            primarySelectedPath,
+            trimmedOld,
+            trimmedNew,
+            animIdx,
+          );
+          if (res.error) {
+            setKernelError(res.error);
+            return latest;
+          }
+          return res.bundle;
+        },
         undefined,
         undefined,
         {
@@ -11757,6 +11789,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             onPushOverridesToTemplate={handlePushOverridesToTemplate}
             onUpdateTemplateMaster={handleUpdateTemplateMaster}
             onDetachTemplate={handleDetachTemplate}
+            onDetachTemplateAndUnbind={handleDetachTemplateAndUnbind}
             onUploadImageAndBind={(f, targetPath) => void handleUploadImageFile(f, targetPath)}
             onResetToBenchmark={() => {
               if (workspaceEditsBlocked()) return;

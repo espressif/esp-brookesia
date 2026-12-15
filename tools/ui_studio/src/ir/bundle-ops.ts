@@ -7556,8 +7556,9 @@ export function syncActionRenameInFlows(
 
 /**
  * Rename an animation ID on `targetNodePath` and update every `startAnimation` / `stopAnimation`
- * effect in the same screen that targets it (both `target: 'self'` on the same node and explicit
- * `target: targetNodePath` from any sibling/ancestor/descendant node).
+ * effect in the same screen (across `children`, `slots`, and `templateRef.overrides[].events`)
+ * that targets it (both `target: 'self'` on the same node and explicit `target: targetNodePath`).
+ * Refuses empty or duplicate target IDs and never trusts a mismatched `animIndex`.
  */
 export function renameAnimationIdInBundle(
   bundle: JsonUiPackageBundle,
@@ -7565,21 +7566,59 @@ export function renameAnimationIdInBundle(
   oldId: string,
   newId: string,
   animIndex?: number,
-): { bundle: JsonUiPackageBundle; updatedEffects: number } {
+): { bundle: JsonUiPackageBundle; renamed: boolean; updatedEffects: number; error?: string } {
   const trimmedOld = oldId.trim();
   const trimmedNew = newId.trim();
-  if (!trimmedNew || trimmedOld === trimmedNew) {
-    return { bundle, updatedEffects: 0 };
+  if (!trimmedNew) {
+    return {
+      bundle,
+      renamed: false,
+      updatedEffects: 0,
+      error: 'Animation ID must not be empty.',
+    };
+  }
+  if (trimmedOld === trimmedNew) {
+    return { bundle, renamed: false, updatedEffects: 0 };
   }
   const screenId = targetNodePath.split('/').filter(Boolean)[0];
   if (!screenId) {
-    return { bundle, updatedEffects: 0 };
+    return { bundle, renamed: false, updatedEffects: 0 };
   }
 
   let updatedEffects = 0;
   let renamed = false;
+  let renameError: string | undefined;
 
-  const rewriteEffects = (events: JsonUiEventBinding[] | undefined, nodePath: string) => {
+  const renameInAnimationList = (
+    list: JsonUiAnimation[] | undefined,
+  ): JsonUiAnimation[] | undefined => {
+    if (!Array.isArray(list)) return list;
+    let idx = -1;
+    if (
+      animIndex !== undefined &&
+      animIndex >= 0 &&
+      animIndex < list.length &&
+      (list[animIndex]?.id ?? '').trim() === trimmedOld
+    ) {
+      idx = animIndex;
+    } else {
+      idx = list.findIndex((a) => (a.id ?? '').trim() === trimmedOld);
+    }
+    if (idx < 0) return list;
+    const duplicate = list.some(
+      (a, i) => i !== idx && (a.id ?? '').trim() === trimmedNew,
+    );
+    if (duplicate) {
+      renameError = `Animation ID "${trimmedNew}" already exists on ${targetNodePath}.`;
+      return list;
+    }
+    const nextAnims = [...list];
+    nextAnims[idx] = { ...nextAnims[idx], id: trimmedNew };
+    renamed = true;
+    return nextAnims;
+  };
+
+  const rewriteEffects = (events: JsonUiEventBinding[] | undefined, ownerPath: string) => {
     if (!Array.isArray(events) || !trimmedOld) return events;
     let changed = false;
     const nextEvents = events.map((ev) => {
@@ -7590,7 +7629,7 @@ export function renameAnimationIdInBundle(
           (eff.type === 'startAnimation' || eff.type === 'stopAnimation') &&
           eff.animationId === trimmedOld &&
           (eff.target === targetNodePath ||
-            (nodePath === targetNodePath && (!eff.target || eff.target === 'self')))
+            (ownerPath === targetNodePath && (!eff.target || eff.target === 'self')))
         ) {
           effChanged = true;
           updatedEffects += 1;
@@ -7608,20 +7647,47 @@ export function renameAnimationIdInBundle(
   const walk = (node: JsonUiNode, currentPath: string): JsonUiNode => {
     let nextNode = node;
     if (currentPath === targetNodePath && Array.isArray(node.animations)) {
-      const idx =
-        animIndex !== undefined && animIndex >= 0 && animIndex < node.animations.length
-          ? animIndex
-          : node.animations.findIndex((a) => (a.id ?? '').trim() === trimmedOld);
-      if (idx >= 0) {
-        const nextAnims = [...node.animations];
-        nextAnims[idx] = { ...nextAnims[idx], id: trimmedNew };
+      const nextAnims = renameInAnimationList(node.animations);
+      if (nextAnims !== node.animations) {
         nextNode = { ...nextNode, animations: nextAnims };
-        renamed = true;
       }
     }
     const nextEvents = rewriteEffects(nextNode.events, currentPath);
     if (nextEvents !== nextNode.events) {
       nextNode = { ...nextNode, events: nextEvents };
+    }
+    if (nextNode.overrides && typeof nextNode.overrides === 'object') {
+      let overridesChanged = false;
+      const nextOverrides: Record<string, unknown> = { ...nextNode.overrides };
+      for (const [key, rawOv] of Object.entries(nextNode.overrides)) {
+        if (!rawOv || typeof rawOv !== 'object' || Array.isArray(rawOv)) continue;
+        const ov = rawOv as Record<string, unknown>;
+        const cleanKey = key.replace(/^\/+|\/+$/g, '');
+        const ownerPath = !cleanKey || cleanKey === '.' ? currentPath : `${currentPath}/${cleanKey}`;
+        let ovChanged = false;
+        let nextOv = ov;
+        if (ownerPath === targetNodePath && Array.isArray(ov.animations)) {
+          const nextAnims = renameInAnimationList(ov.animations as JsonUiAnimation[]);
+          if (nextAnims !== ov.animations) {
+            nextOv = { ...nextOv, animations: nextAnims };
+            ovChanged = true;
+          }
+        }
+        if (Array.isArray(ov.events)) {
+          const updatedOvEvents = rewriteEffects(ov.events as JsonUiEventBinding[], ownerPath);
+          if (updatedOvEvents !== ov.events) {
+            nextOv = { ...nextOv, events: updatedOvEvents };
+            ovChanged = true;
+          }
+        }
+        if (ovChanged) {
+          nextOverrides[key] = nextOv;
+          overridesChanged = true;
+        }
+      }
+      if (overridesChanged) {
+        nextNode = { ...nextNode, overrides: nextOverrides as JsonUiNode['overrides'] };
+      }
     }
     if (Array.isArray(nextNode.children)) {
       let childChanged = false;
@@ -7633,6 +7699,54 @@ export function renameAnimationIdInBundle(
       });
       if (childChanged) {
         nextNode = { ...nextNode, children: nextChildren };
+      }
+    }
+    if (nextNode.slots && typeof nextNode.slots === 'object') {
+      let slotsChanged = false;
+      const nextSlots: Record<string, JsonUiNode[]> = { ...nextNode.slots };
+      for (const [slotName, slotItems] of Object.entries(nextNode.slots)) {
+        if (!Array.isArray(slotItems)) continue;
+        let itemChanged = false;
+        const mapped = slotItems.map((ch) => {
+          const childPath = `${currentPath}/${ch.id || ''}`;
+          const updatedChild = walk(ch, childPath);
+          if (updatedChild !== ch) itemChanged = true;
+          return updatedChild;
+        });
+        if (itemChanged) {
+          nextSlots[slotName] = mapped;
+          slotsChanged = true;
+        }
+      }
+      if (slotsChanged) {
+        nextNode = { ...nextNode, slots: nextSlots };
+      }
+    }
+    const tplRef = nextNode.templateRef as
+      | { slots?: Record<string, JsonUiNode[]>; [k: string]: unknown }
+      | undefined;
+    if (tplRef?.slots && typeof tplRef.slots === 'object') {
+      let tplSlotsChanged = false;
+      const nextTplSlots: Record<string, JsonUiNode[]> = { ...tplRef.slots };
+      for (const [slotName, slotItems] of Object.entries(tplRef.slots)) {
+        if (!Array.isArray(slotItems)) continue;
+        let itemChanged = false;
+        const mapped = slotItems.map((ch) => {
+          const childPath = `${currentPath}/${ch.id || ''}`;
+          const updatedChild = walk(ch, childPath);
+          if (updatedChild !== ch) itemChanged = true;
+          return updatedChild;
+        });
+        if (itemChanged) {
+          nextTplSlots[slotName] = mapped;
+          tplSlotsChanged = true;
+        }
+      }
+      if (tplSlotsChanged) {
+        nextNode = {
+          ...nextNode,
+          templateRef: { ...tplRef, slots: nextTplSlots },
+        } as JsonUiNode;
       }
     }
     return nextNode;
@@ -7650,16 +7764,48 @@ export function renameAnimationIdInBundle(
         const updated = walk(cloned as unknown as JsonUiNode, screenRootPath);
         Object.assign(cloned, updated);
       }
-      if (renamed || updatedEffects > 0) {
+      if (renameError) {
+        return { bundle, renamed: false, updatedEffects: 0, error: renameError };
+      }
+      if (renamed) {
         nextFiles[filePath] = cloned;
       }
       break;
     }
   }
 
-  return renamed || updatedEffects > 0
-    ? { bundle: { ...bundle, files: nextFiles }, updatedEffects }
-    : { bundle, updatedEffects: 0 };
+  return renamed
+    ? { bundle: { ...bundle, files: nextFiles }, renamed: true, updatedEffects }
+    : { bundle, renamed: false, updatedEffects: 0 };
+}
+
+/**
+ * Detach a `templateRef` instance into standalone nodes and remove `bindingField` from the target
+ * descendant (or root when `relativeTargetPath === '.'`) in one atomic JSON UI 0.1.1-valid transform.
+ * Required when unbinding a master-inherited binding because JSON UI 0.1.1 `overrides` only merge.
+ */
+export function detachTemplateAndUnbindInBundle(
+  bundle: JsonUiPackageBundle,
+  instancePath: string,
+  relativeTargetPath: string,
+  bindingField: string,
+  resolution?: CanvasResolution,
+): JsonUiPackageBundle {
+  const detached = detachTemplateInstanceInBundle(bundle, instancePath, resolution);
+  const cleanRel = normalizeTemplateOverridePath(relativeTargetPath);
+  const targetPath = !cleanRel || cleanRel === '.' ? instancePath : `${instancePath}/${cleanRel}`;
+  return updateNodeInBundle(detached, targetPath, (node) => {
+    if (!node.bindings || !(bindingField in node.bindings)) return node;
+    const nextBindings = { ...node.bindings };
+    delete nextBindings[bindingField];
+    const nextNode = { ...node };
+    if (Object.keys(nextBindings).length > 0) {
+      nextNode.bindings = nextBindings;
+    } else {
+      delete nextNode.bindings;
+    }
+    return nextNode;
+  });
 }
 
 type FlowActionRename = {

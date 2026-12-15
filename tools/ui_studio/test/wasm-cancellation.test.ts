@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { captureStudioWasmScreenshot } from '../src/agent/useStudioAgentBridge.ts';
+import { detachTemplateAndUnbindInBundle } from '../src/ir/bundle-ops.ts';
 import {
   type BrookesiaGuiWasmModule,
   StudioWasmBridge,
@@ -321,6 +322,65 @@ it.runIf(existsSync(wasmEntry))(
       );
       expect(actual?.snapshot?.pixels).toHaveLength(bytes);
       expect(actual).toEqual(baseline);
+
+      // Verify C++ brookesia_gui_interface rejects empty/null binding sentinels in template overrides,
+      // while detachTemplateAndUnbindInBundle produces a valid JSON UI 0.1.1 bundle accepted by WASM.
+      const makeOverrideBundle = (overrideVal: unknown) => ({
+        files: {
+          'root.json': { version: '0.1.1', assets: ['tpl.json', 'screen.json'] },
+          'tpl.json': {
+            type: 'viewTemplate',
+            id: 'card',
+            node: {
+              type: 'container',
+              children: [
+                {
+                  type: 'label',
+                  id: 'val',
+                  labelProps: { text: '0' },
+                  bindings: { 'labelProps.text': 'temp_val' },
+                },
+              ],
+            },
+          },
+          'screen.json': {
+            type: 'viewScreen',
+            id: 'home',
+            children: [
+              {
+                type: 'templateRef',
+                id: 'c1',
+                templateId: 'card',
+                ...(overrideVal !== undefined
+                  ? { overrides: { val: { bindings: { 'labelProps.text': overrideVal } } } }
+                  : {}),
+              },
+              { type: 'templateRef', id: 'c2', templateId: 'card' },
+            ],
+          },
+        },
+      });
+      await expect(bridge.loadBundle(makeOverrideBundle(''))).rejects.toThrow(
+        /Binding store key must not be empty/i,
+      );
+      await expect(bridge.loadBundle(makeOverrideBundle(null))).rejects.toThrow(
+        /Binding expressions must be strings/i,
+      );
+      const detached = detachTemplateAndUnbindInBundle(
+        makeOverrideBundle(undefined),
+        '/home/c1',
+        'val',
+        'labelProps.text',
+        resolution,
+      );
+      const detachedFrames = await bridge.loadBundle(detached);
+      expect(detachedFrames.map((f) => f.path)).toEqual([
+        '/home',
+        '/home/c1',
+        '/home/c1/val',
+        '/home/c2',
+        '/home/c2/val',
+      ]);
     } finally {
       await bridge.shutdown();
     }

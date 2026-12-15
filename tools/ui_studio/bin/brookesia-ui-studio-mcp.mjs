@@ -50,7 +50,9 @@ function redactUrlCredentials(rawUrl, baseUrl) {
     }
     return parsed.toString();
   } catch {
-    return String(rawUrl).replace(/([?&](?:code|pairingCode|sessionCode|token|accessToken)=)[^&#]*/gi, '$1***');
+    return String(rawUrl)
+      .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/@?#\s]+)@/g, '$1***@')
+      .replace(/([?&](?:code|pairingCode|sessionCode|token|accessToken)=)[^&#]*/gi, '$1***');
   }
 }
 
@@ -104,27 +106,30 @@ export function createStudioMcpRuntime(cfg = {}) {
   const autoExitIdleMs =
     Number.isSafeInteger(requestedIdleMs) && requestedIdleMs > 0 ? requestedIdleMs : 0;
   const rawExplicitUrl = (cfg.studioUrl || process.env.BROOKESIA_STUDIO_URL || '').trim();
-  let explicitUrl = rawExplicitUrl.replace(/\/+$/, '');
+  let explicitUrl = '';
+  let explicitUrlError = null;
   let codeFromExplicitUrl = '';
   let explicitAuthHeader = '';
-  const safeDecodeUserInfo = (part) => {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  };
   if (rawExplicitUrl) {
     try {
       const parsedExplicit = new URL(rawExplicitUrl);
+      if (parsedExplicit.protocol !== 'http:' && parsedExplicit.protocol !== 'https:') {
+        throw new Error(`Unsupported protocol "${parsedExplicit.protocol}"`);
+      }
       codeFromExplicitUrl = (
         parsedExplicit.searchParams.get('code') ||
         parsedExplicit.searchParams.get('sessionCode') ||
         ''
       ).trim();
       if (parsedExplicit.username || parsedExplicit.password) {
-        const user = safeDecodeUserInfo(parsedExplicit.username);
-        const pass = safeDecodeUserInfo(parsedExplicit.password);
+        let user;
+        let pass;
+        try {
+          user = decodeURIComponent(parsedExplicit.username);
+          pass = decodeURIComponent(parsedExplicit.password);
+        } catch {
+          throw new Error('Malformed percent-encoding in URL credentials');
+        }
         explicitAuthHeader = `Basic ${Buffer.from(`${user}:${pass}`, 'utf8').toString('base64')}`;
         parsedExplicit.username = '';
         parsedExplicit.password = '';
@@ -134,8 +139,11 @@ export function createStudioMcpRuntime(cfg = {}) {
       // Strip trailing /mcp if user pasted the Streamable HTTP MCP URL into BROOKESIA_STUDIO_URL
       parsedExplicit.pathname = parsedExplicit.pathname.replace(/\/mcp\/?$/, '');
       explicitUrl = parsedExplicit.toString().replace(/\/+$/, '');
-    } catch {
-      // Keep raw value; redactUrlCredentials will mask any sensitive query/userinfo in errors
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      explicitUrlError = new Error(
+        `Invalid BROOKESIA_STUDIO_URL (${redactUrlCredentials(rawExplicitUrl)}): ${detail}. Provide a valid http(s):// URL without malformed credentials.`,
+      );
     }
   }
   const authHeadersForBase = (baseUrl) =>
@@ -318,6 +326,9 @@ export function createStudioMcpRuntime(cfg = {}) {
   }
 
   async function ensureConnectedStudioReady(sessionCode = '', waitMs = 12000, isCancelled = null) {
+    if (explicitUrlError) {
+      throw explicitUrlError;
+    }
     if (shuttingDown || isCancelled?.()) {
       throw new Error('UI Studio MCP request was cancelled by client');
     }

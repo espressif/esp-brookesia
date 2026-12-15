@@ -398,6 +398,11 @@ interface RichInspectorProps {
     patch: TemplateMasterPatch,
   ) => void;
   onDetachTemplate: (instancePath: string) => void;
+  onDetachTemplateAndUnbind?: (
+    instancePath: string,
+    relPath: string,
+    bindingField: string,
+  ) => void;
   onUploadImageAndBind: (file: File, targetPath: string) => void;
   onResetToBenchmark: () => void;
   rightTab: 'design' | 'interaction';
@@ -450,6 +455,7 @@ export function RichInspector({
   onPushOverridesToTemplate,
   onUpdateTemplateMaster,
   onDetachTemplate,
+  onDetachTemplateAndUnbind,
   onUploadImageAndBind,
   onResetToBenchmark,
   rightTab,
@@ -2378,18 +2384,48 @@ export function RichInspector({
                                                 )}
                                               </div>
                                               {inheritedBind && !overrideBind && (
-                                                <span
+                                                <div
                                                   style={{
-                                                    fontSize: 10,
-                                                    color: 'var(--text-muted)',
-                                                    lineHeight: 1.35,
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    gap: 6,
                                                   }}
                                                 >
-                                                  {tr(
-                                                    `当前继承母版绑定 "${inheritedBind}"（覆盖层仅支持改写键名，如需解绑请编辑母版或拆离实例）`,
-                                                    `Inherits master binding "${inheritedBind}" (overrides can only remap the key; edit the master or detach to unbind)`,
+                                                  <span
+                                                    style={{
+                                                      fontSize: 10,
+                                                      color: 'var(--text-muted)',
+                                                      lineHeight: 1.35,
+                                                    }}
+                                                  >
+                                                    {tr(
+                                                      `继承母版 "${inheritedBind}"（JSON UI 0.1.1 覆盖层不可删除母版绑定）`,
+                                                      `Inherits master "${inheritedBind}" (JSON UI 0.1.1 overrides cannot delete master bindings)`,
+                                                    )}
+                                                  </span>
+                                                  {onDetachTemplateAndUnbind && (
+                                                    <button
+                                                      type='button'
+                                                      data-testid={`override-binding-detach-unbind-${desc.relativePath}`}
+                                                      className='mini-pill-btn'
+                                                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                                                      title={tr(
+                                                        `将此实例拆离为独立控件并移除 "${inheritedBind}" 绑定`,
+                                                        `Detach this instance and unbind "${inheritedBind}"`,
+                                                      )}
+                                                      onClick={() =>
+                                                        onDetachTemplateAndUnbind(
+                                                          primarySelectedPath,
+                                                          desc.relativePath,
+                                                          bindField,
+                                                        )
+                                                      }
+                                                    >
+                                                      {tr('拆离并解绑', 'Detach & Unbind')}
+                                                    </button>
                                                   )}
-                                                </span>
+                                                </div>
                                               )}
                                             </div>
                                           </>

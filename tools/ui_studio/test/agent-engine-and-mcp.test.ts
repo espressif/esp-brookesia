@@ -22100,6 +22100,43 @@ describe('Studio Agent browser regressions', () => {
     }
   });
 
+  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL or malformed userinfo encoding', async () => {
+    const badPortRuntime = createStudioMcpRuntime({
+      studioUrl: 'http://alice:TopSecretPass99@127.0.0.1:99999',
+      autoOpen: false,
+    });
+    const badEncRuntime = createStudioMcpRuntime({
+      studioUrl: 'http://alice:bad%zzPass@127.0.0.1:5178',
+      autoOpen: false,
+    });
+    try {
+      const r1 = await badPortRuntime.handleRpcMessage({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'studio_get_context', arguments: {} },
+      });
+      const text1 = r1.result.content[0].text;
+      expect(text1).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
+      expect(text1).not.toContain('TopSecretPass99');
+      expect(text1).toContain('***@');
+
+      const r2 = await badEncRuntime.handleRpcMessage({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'studio_get_context', arguments: {} },
+      });
+      const text2 = r2.result.content[0].text;
+      expect(text2).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
+      expect(text2).toMatch(/Malformed percent-encoding/);
+      expect(text2).not.toContain('bad%zzPass');
+    } finally {
+      await badPortRuntime.shutdown();
+      await badEncRuntime.shutdown();
+    }
+  });
+
   browserTest(
     'cancels buffered inspector inputs on Escape, allows typing commas in dropdown options, and keeps event/animation IDs unique',
     async (ctx) => {

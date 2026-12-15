@@ -3,6 +3,7 @@ import { createClimateHubBenchmarkBundle } from '../src/ir/benchmark-climate-hub
 import {
   collectOutOfBoundsFrames,
   createScreenInBundle,
+  detachTemplateAndUnbindInBundle,
   diagnoseBundleCompatibility,
   ensureMainScreenFlow,
   findActionSourcesInBundle,
@@ -278,5 +279,133 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
     expect(screen.children[0].events?.[0].effects?.[0].animationId).toBe('card_fade');
     expect(screen.children[1].events?.[0].effects?.[0].animationId).toBe('card_fade');
     expect(screen.children[1].events?.[0].effects?.[1].animationId).toBe('card_fade');
+
+    // Duplicate target ID must be rejected by the helper itself, and a mismatched animIndex must not rename the wrong item.
+    const dupScreen = importJsonUiPayload(
+      JSON.stringify({
+        type: 'viewScreen',
+        id: 'dup_screen',
+        children: [
+          {
+            type: 'button',
+            id: 'card',
+            animations: [
+              { id: 'anim_1', trigger: 'manual', property: 'opacity', fromMode: 'absolute', from: 100, toMode: 'absolute', to: 255, duration: 200, delay: 0, easing: 'easeOut', repeat: 0, playback: false },
+              { id: 'anim_2', trigger: 'manual', property: 'opacity', fromMode: 'absolute', from: 100, toMode: 'absolute', to: 255, duration: 200, delay: 0, easing: 'easeOut', repeat: 0, playback: false },
+            ],
+          },
+        ],
+      }),
+    );
+    const dupRes = renameAnimationIdInBundle(dupScreen, '/dup_screen/card', 'anim_1', 'anim_2', 0);
+    expect(dupRes.renamed).toBe(false);
+    expect(dupRes.error).toMatch(/already exists/i);
+    // Passing wrong animIndex=1 when renaming anim_1 must still target anim_1, not anim_2.
+    const safeIdx = renameAnimationIdInBundle(dupScreen, '/dup_screen/card', 'anim_1', 'anim_renamed', 1);
+    expect(safeIdx.renamed).toBe(true);
+    const safeScreen = Object.values(safeIdx.bundle.files).find(
+      (f) => (f as { type?: string }).type === 'viewScreen',
+    ) as { children: Array<{ animations?: Array<{ id: string }> }> };
+    expect(safeScreen.children[0].animations?.map((a) => a.id)).toEqual(['anim_renamed', 'anim_2']);
+
+    // Effects inside slots and templateRef.overrides[].events, plus target animation inside slots, are all updated.
+    const slotBundle = importJsonUiPayload(
+      JSON.stringify({
+        type: 'viewScreen',
+        id: 'slot_screen',
+        children: [
+          {
+            type: 'templateRef',
+            id: 'shell',
+            templateId: 'shell_tpl',
+            overrides: {
+              header_btn: {
+                events: [
+                  {
+                    type: 'clicked',
+                    effects: [{ type: 'startAnimation', target: '/slot_screen/shell/slotted_card', animationId: 'pulse_1' }],
+                  },
+                ],
+              },
+            },
+            slots: {
+              body: [
+                {
+                  type: 'button',
+                  id: 'slotted_card',
+                  animations: [
+                    { id: 'pulse_1', trigger: 'manual', property: 'opacity', fromMode: 'absolute', from: 120, toMode: 'absolute', to: 255, duration: 200, delay: 0, easing: 'easeOut', repeat: 0, playback: false },
+                  ],
+                  events: [
+                    {
+                      type: 'clicked',
+                      effects: [{ type: 'startAnimation', target: 'self', animationId: 'pulse_1' }],
+                    },
+                  ],
+                },
+                {
+                  type: 'button',
+                  id: 'slotted_trigger',
+                  events: [
+                    {
+                      type: 'clicked',
+                      effects: [{ type: 'stopAnimation', target: '/slot_screen/shell/slotted_card', animationId: 'pulse_1' }],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const slotRes = renameAnimationIdInBundle(slotBundle, '/slot_screen/shell/slotted_card', 'pulse_1', 'pulse_v2');
+    expect(slotRes.renamed).toBe(true);
+    expect(slotRes.updatedEffects).toBe(3);
+    const slotOut = JSON.stringify(slotRes.bundle.files);
+    expect(slotOut).not.toContain('pulse_1');
+    expect(slotOut).toContain('pulse_v2');
+  });
+
+  it('detaches a template instance and removes an inherited binding without affecting other instances', () => {
+    const bundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['templates/card.json', 'screens/home.json'],
+        },
+        'templates/card.json': {
+          type: 'viewTemplate',
+          id: 'card',
+          node: {
+            type: 'container',
+            children: [
+              {
+                type: 'label',
+                id: 'val',
+                labelProps: { text: '0' },
+                bindings: { 'labelProps.text': 'temp_val' },
+              },
+            ],
+          },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            { type: 'templateRef', id: 'card_a', templateId: 'card' },
+            { type: 'templateRef', id: 'card_b', templateId: 'card' },
+          ],
+        },
+      },
+    };
+    const next = detachTemplateAndUnbindInBundle(bundle, '/home/card_a', 'val', 'labelProps.text');
+    expect(diagnoseBundleCompatibility(next)).toEqual([]);
+    const home = next.files['screens/home.json'] as {
+      children: Array<{ id: string; type: string; children?: Array<{ id: string; bindings?: Record<string, string> }> }>;
+    };
+    expect(home.children[0].type).toBe('container');
+    expect(home.children[0].children?.[0].bindings).toBeUndefined();
+    expect(home.children[1].type).toBe('templateRef');
   });
 });
