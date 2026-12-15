@@ -11,7 +11,7 @@ import { createServer as createViteServer } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'playwright';
 import { createStudioMcpRuntime } from '../bin/brookesia-ui-studio-mcp.mjs';
-import { startStudioStaticServer } from '../bin/brookesia-ui-studio.mjs';
+import { REQUIRED_STUDIO_ASSETS, startStudioStaticServer } from '../bin/brookesia-ui-studio.mjs';
 import { createStudioAgentHub } from '../bin/studio-agent-hub.mjs';
 import {
   formatMcpToolResult,
@@ -110,6 +110,7 @@ function connectRawWsClient(
   origin = `http://127.0.0.1:${port}`,
   requestPath = '/__studio_agent/ws',
   respondToHeartbeat?: 'pong' | 'state_sync',
+  headers?: http.OutgoingHttpHeaders,
 ): Promise<{
   socket: net.Socket;
   messages: Array<Record<string, unknown>>;
@@ -131,6 +132,7 @@ function connectRawWsClient(
         'Sec-WebSocket-Version': '13',
         'Sec-WebSocket-Key': key,
         Origin: origin,
+        ...headers,
       },
     });
 
@@ -1985,12 +1987,23 @@ describe('Studio Agent Collaboration Engine (0->1 Generation & Selection Micro-E
             (m) => m.type === 'rpc_cancel' && m.requestId === applyRpc.requestId,
           );
           expect(cancelMsg.requestId).toBe(applyRpc.requestId);
+          tabA.sendJson({
+            type: 'rpc_result',
+            requestId: applyRpc.requestId,
+            ok: false,
+            alreadyCommitted: false,
+            error: 'Edit cancelled before commit',
+          });
           const inflightResp = await inflightPromise;
           const inflightJson = (await inflightResp.json()) as {
             result?: { isError?: boolean; content?: Array<{ text?: string }> };
           };
           expect(inflightJson.result?.isError).toBe(true);
           expect(inflightJson.result?.content?.[0]?.text).toMatch(/cancelled/i);
+          expect(JSON.parse(inflightJson.result!.content![0].text!)).toMatchObject({
+            alreadyCommitted: false,
+            commitStatus: 'not_committed',
+          });
 
           // Disconnect sticky-a -> next call MUST fail loudly instead of silently migrating to sticky-b
           tabA.socket.destroy();
@@ -11711,11 +11724,274 @@ describe('Studio Agent Hub regressions', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     activeCleanups.push(async () => {
       hub.closeAll();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
     });
     const port = (server.address() as net.AddressInfo).port;
-    return { port, url: `http://127.0.0.1:${port}` };
+    return { hub, port, url: `http://127.0.0.1:${port}` };
   }
+
+  async function publishedStudio(host: string, proxyHeader: string, origins = '') {
+    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-published-'));
+    activeCleanups.push(() => fs.promises.rm(distDir, { recursive: true, force: true }));
+    for (const asset of REQUIRED_STUDIO_ASSETS) {
+      fs.mkdirSync(path.dirname(path.join(distDir, asset)), { recursive: true });
+      fs.writeFileSync(path.join(distDir, asset), asset === 'index.html' ? '<head></head>' : '');
+    }
+    vi.stubEnv('BROOKESIA_STUDIO_TRUST_PROXY', proxyHeader);
+    vi.stubEnv('BROOKESIA_STUDIO_ACCESS_TOKEN', '');
+    vi.stubEnv('BROOKESIA_STUDIO_ALLOWED_ORIGINS', origins);
+    try {
+      const studio = await startStudioStaticServer({ distDir, host, port: 0 });
+      activeCleanups.push(async () => {
+        studio.agentHub.closeAll();
+        await new Promise<void>((resolve) => studio.server.close(() => resolve()));
+      });
+      return studio;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it.each([
+    ['127.0.0.1', 'x-forwarded-for'],
+    ['0.0.0.0', ''],
+  ])(
+    'requires startup authorization for pages and local WS on a published listener (%s)',
+    async (host, proxyHeader) => {
+      const studio = await publishedStudio(host, proxyHeader);
+      const base = `http://127.0.0.1:${studio.port}`;
+      const headers: Record<string, string> = proxyHeader ? { [proxyHeader]: '192.0.2.8' } : {};
+      const anonymous = await fetch(base, { headers });
+      expect(await anonymous.text()).not.toContain('studio-ws-bootstrap');
+      expect(Boolean(studio.remoteAccessToken)).toBe(true);
+      expect((await fetch(`${base}/__studio_fs/status`)).status).toBe(403);
+      await expect(connectRawWsClient(studio.port)).rejects.toThrow(/403/);
+      const start = new URL(base);
+      start.searchParams.set('accessToken', studio.remoteAccessToken);
+      const authorized = await fetch(start, { headers });
+      expect(await authorized.text()).toContain('studio-ws-bootstrap');
+      const cookie = authorized.headers.get('set-cookie')!.split(';')[0];
+      const reload = await fetch(base, { headers: { ...headers, Cookie: cookie } });
+      const ticket = /name="studio-ws-bootstrap" content="([^"]+)"/.exec(await reload.text())?.[1];
+      expect(Boolean(ticket)).toBe(true);
+      const tab = await connectRawWsClient(studio.port, base, undefined, undefined, {
+        ...headers,
+        'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${ticket}`,
+      });
+      await tab.waitForMessage((message) => message.type === 'welcome');
+    },
+  );
+
+  it('serves the launch page for unlisted hosts and connects listed IPv4 and IPv6 hosts', async () => {
+    const { port, remoteAccessToken } = await publishedStudio(
+      '127.0.0.1',
+      'x-forwarded-for',
+      'https://192.0.2.1,https://[2001:db8::10]:8443',
+    );
+    function launch(host: string) {
+      return new Promise<{ status?: number; ticket?: string }>((resolve, reject) => {
+        const path = '/?accessToken=' + encodeURIComponent(remoteAccessToken);
+        http.get({ host: '127.0.0.1', port, path, headers: { Host: host } }, (response) => {
+          let html = '';
+          response.setEncoding('utf8').on('data', (chunk) => (html += chunk));
+          response.on('end', () => resolve({
+            status: response.statusCode,
+            ticket: /name="studio-ws-bootstrap" content="([^"]+)"/.exec(html)?.[1],
+          }));
+        }).on('error', reject);
+      });
+    }
+    for (const host of ['192.0.2.1:443', '[2001:db8::10]:8443', '[2001:0db8::10]:8443']) {
+      const { status, ticket } = await launch(host);
+      expect(status).toBe(200);
+      expect(Boolean(ticket)).toBe(true);
+      const tab = await connectRawWsClient(port, `https://${host}`, undefined, undefined, {
+        Host: host,
+        'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${ticket}`,
+      });
+      await tab.waitForMessage((message) => message.type === 'welcome');
+    }
+    expect(await launch('[2001:db8::11]:8443')).toEqual({ status: 200, ticket: undefined });
+  });
+
+  it('reserves bootstrap space per source beyond the old global ticket cap', () => {
+    const hub = createStudioAgentHub();
+    const issue = (source: string) =>
+      Boolean(hub.issueWsBootstrapToken({ headers: {}, socket: { remoteAddress: source } }));
+    try {
+      for (let i = 0; i < 600; i++) expect(issue(`source-${i}`)).toBe(true);
+      for (let i = 0; i < 8; i++) expect(issue('another-source')).toBe(true);
+      expect(issue('another-source')).toBe(false);
+      expect(issue('source-0')).toBe(true);
+    } finally {
+      hub.closeAll();
+    }
+  });
+
+  it('charges only successful issuances to the per-client minute window', async () => {
+    const { hub, port } = await openHub({ requireWsBootstrap: true });
+    const issue = () => hub.issueWsBootstrapToken({
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { host: `127.0.0.1:${port}` },
+    });
+    const ticket = issue();
+    for (let i = 1; i < 8; i++) expect(Boolean(issue())).toBe(true);
+    for (let i = 0; i < 20; i++) expect(issue()).toBeNull();
+    await connectRawWsClient(port, undefined, undefined, undefined, {
+      'Sec-WebSocket-Protocol': `brookesia-studio, ws-token.${ticket}`,
+    });
+    expect(Boolean(issue())).toBe(true);
+  });
+
+  it('keeps active pairing limits until their own time window expires', async () => {
+    const hub = createStudioAgentHub({ maxPairingFailures: 1, pairingRateWindowMs: 1000 });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const status = (clientKey: string) =>
+      hub.invokeSessionRpc('get_context', {}, { clientKey }).catch((error) => error.httpStatus);
+    try {
+      expect(await status('first')).toBe(401);
+      for (let i = 0; i < 2000; i++) await status(`source-${i}`);
+      expect(await status('first')).toBe(429);
+      expect(await status('new')).toBe(429);
+      clock.mockReturnValue(2001);
+      expect(await status('new')).toBe(401);
+      expect(await status('first')).toBe(401);
+    } finally {
+      clock.mockRestore();
+      hub.closeAll();
+    }
+  });
+
+  it('retains the commit result when cancellation arrives during timeout grace', async () => {
+    const { port, url } = await openHub({ requirePairingCode: false });
+    const tab = await connectRawWsClient(port);
+    await tab.waitForMessage((m) => m.type === 'welcome');
+    const post = (path: string, body: object) =>
+      fetch(`${url}/__studio_agent/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => r.json());
+    const cancelKey = 'finished-edit';
+    const pending = post('rpc', { method: 'apply_ops', cancelKey, timeoutMs: 1000 });
+    const request = await tab.waitForMessage((m) => m.type === 'rpc_request');
+    await tab.waitForMessage((m) => m.type === 'rpc_cancel' && m.requestId === request.requestId);
+    expect(await post('cancel', { cancelKey })).toMatchObject({ cancelled: 1 });
+    tab.sendJson({
+      type: 'rpc_result',
+      requestId: request.requestId,
+      ok: true,
+      alreadyCommitted: true,
+      result: { ok: true, changed: true },
+    });
+    expect(await pending).toMatchObject({ ok: true, result: { changed: true } });
+    expect(tab.messages.filter((m) => m.type === 'rpc_cancel')).toHaveLength(1);
+  });
+
+  it.each(['committed', 'not_committed', 'unknown'])(
+    'preserves %s through stdio after cancelling an in-flight edit',
+    async (commitStatus) => {
+      const { port, url } = await openHub({ requirePairingCode: false, lateCommitGraceMs: 300 });
+      const tab = await connectRawWsClient(port);
+      await tab.waitForMessage((m) => m.type === 'welcome');
+      tab.sendJson({ type: 'state_sync', kernelStatus: 'ready', focused: true });
+      const stdio = createStudioMcpRuntime({ studioUrl: url, autoOpen: false });
+      activeCleanups.push(() => stdio.shutdown());
+      const pending = stdio.handleRpcMessage({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'studio_undo_redo', arguments: { action: 'undo' } },
+      });
+      const request = await tab.waitForMessage((m) => m.type === 'rpc_request');
+      await stdio.handleRpcMessage({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: 1 },
+      });
+      await tab.waitForMessage((m) => m.type === 'rpc_cancel');
+      const alreadyCommitted = commitStatus === 'committed';
+      const partialResult = { ok: false, completedSteps: alreadyCommitted ? 1 : 0 };
+      if (commitStatus !== 'unknown') {
+        tab.sendJson({
+          type: 'rpc_result',
+          requestId: request.requestId,
+          ok: false,
+          error: 'Operation cancelled',
+          alreadyCommitted,
+          result: partialResult,
+        });
+      }
+      const reply = await pending;
+      expect(reply.result.isError).toBe(true);
+      const payload = JSON.parse(reply.result.content[0].text);
+      expect(payload.commitStatus).toBe(commitStatus);
+      if (commitStatus === 'unknown') expect(payload).not.toHaveProperty('alreadyCommitted');
+      else expect(payload).toMatchObject({ alreadyCommitted, partialResult });
+    },
+  );
+
+  it.each(['immediate result', 'late result', 'no result', 'disconnect'])(
+    'preserves the Hub commit outcome over stdio: %s',
+    async (outcome) => {
+      const { port, url } = await openHub({ requirePairingCode: false });
+      const tab = await connectRawWsClient(port);
+      await tab.waitForMessage((message) => message.type === 'welcome');
+      tab.sendJson({ type: 'state_sync', kernelStatus: 'ready', focused: true });
+      const stdio = createStudioMcpRuntime({ studioUrl: url, autoOpen: false });
+      activeCleanups.push(() => stdio.shutdown());
+      await stdio.ensureConnectedStudioReady();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = stdio.handleRpcMessage({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'studio_undo_redo', arguments: { action: 'undo', steps: 2 } },
+        });
+        const request = await tab.waitForMessage((message) => message.type === 'rpc_request');
+        expect(request.timeoutMs).toBe(25_000);
+        if (outcome !== 'immediate result') {
+          await vi.advanceTimersByTimeAsync(25_000);
+          await tab.waitForMessage((message) => message.type === 'rpc_cancel');
+          await vi.advanceTimersByTimeAsync(3000);
+        }
+        const received = outcome === 'immediate result' || outcome === 'late result';
+        if (received) {
+          tab.sendJson({
+            type: 'rpc_result',
+            requestId: request.requestId,
+            ok: false,
+            alreadyCommitted: true,
+            error: 'One step was committed',
+            result: { completedSteps: 1 },
+          });
+        } else if (outcome === 'disconnect') {
+          tab.socket.destroy();
+        } else {
+          await vi.advanceTimersByTimeAsync(2000);
+        }
+        const reply = await pending;
+        expect(reply.result.isError).toBe(true);
+        const body = JSON.parse(reply.result.content[0].text);
+        if (received) {
+          expect(body).toMatchObject({
+            commitStatus: 'committed',
+            alreadyCommitted: true,
+            partialResult: { completedSteps: 1 },
+          });
+        } else {
+          expect(body.commitStatus).toBe('unknown');
+          expect(body).not.toHaveProperty('alreadyCommitted');
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('expires silent browser sessions and retains tabs that answer with Pong or state', async () => {
     const { port, url } = await openHub({ wsHeartbeatIntervalMs: 200 });
@@ -12961,7 +13237,7 @@ describe('Studio Agent Hub regressions', () => {
             { ops: [] },
             { timeoutMs: 1000, requirePairingCode: false },
           );
-          // Reply with late alreadyCommitted:true 1150ms later (inside the 1200ms commit-grace window)
+          // Reply after timeout but before the commit-grace deadline.
           await new Promise((r) => setTimeout(r, 1150));
           expect(capturedReqId).toBeTruthy();
           graceSock.emit(
@@ -13066,12 +13342,14 @@ describe('Studio Agent browser regressions', () => {
     blockWasm = false,
     mountPath = '/',
     requirePairingCode = false,
+    accessToken,
     waitForKernel = true,
     beforeOpen,
   }: {
     blockWasm?: boolean;
     mountPath?: string;
     requirePairingCode?: boolean;
+    accessToken?: string;
     waitForKernel?: boolean;
     beforeOpen?: (page: Page) => Promise<void>;
   } = {}) {
@@ -13085,7 +13363,7 @@ describe('Studio Agent browser regressions', () => {
 
     const browser = await chromium.launch({ headless: true, executablePath });
     activeCleanups.push(() => browser.close());
-    const started = await startStudioStaticServer({ distDir, port: 0, requirePairingCode });
+    const started = await startStudioStaticServer({ distDir, port: 0, requirePairingCode, accessToken });
     activeCleanups.push(async () => {
       started.agentHub.closeAll();
       await new Promise<void>((resolve) => {
@@ -13116,9 +13394,9 @@ describe('Studio Agent browser regressions', () => {
       await page.route('**/wasm/brookesia_gui_wasm.wasm*', (route) => route.abort('failed'));
     }
     await beforeOpen?.(page);
-    await page.goto(new URL(mountPath === '/' ? './' : 'index.html', url).href, {
-      waitUntil: 'domcontentloaded',
-    });
+    const launchUrl = new URL(mountPath === '/' ? './' : 'index.html', url);
+    if (started.remoteAccessToken) launchUrl.searchParams.set('accessToken', started.remoteAccessToken);
+    await page.goto(launchUrl.href, { waitUntil: 'domcontentloaded' });
     if (waitForKernel) {
       await page
         .getByTestId('studio-statusbar')
@@ -13160,6 +13438,16 @@ describe('Studio Agent browser regressions', () => {
     };
     return { page, post, rpc, apply, waitForLiveScreen, clickWidget, url, mountedRequests };
   }
+
+  browserTest('reconnects on refresh after removing the private launch parameter', async (ctx) => {
+    const studio = await openStudio({ requirePairingCode: true, accessToken: crypto.randomUUID() });
+    if (!studio) return ctx.skip();
+    const { page } = studio;
+    expect(new URL(page.url()).searchParams.has('accessToken')).toBe(false);
+    await page.reload();
+    await page.locator('[data-testid="btn-agent-popover"][title*="Agent 实时桥已连接"]').waitFor();
+    expect(new URL(page.url()).searchParams.has('accessToken')).toBe(false);
+  });
 
   async function decorateWasmModule(page: Page, code: string) {
     await page.route('**/wasm/brookesia_gui_wasm.mjs*', (route) => {
@@ -17515,13 +17803,24 @@ describe('Studio Agent browser regressions', () => {
           await decorateWasmModule(
             page,
             `
-            const ccall = module.ccall;
-            module.ccall = async (name, ...args) => {
-              if (name === 'studio_wasm_capture_rgba' && globalThis.pauseNextWorkspaceCapture) {
+            // The native pixel copy is synchronous. Pause the following cancellable
+            // checkpoint, after the pixels were read but before the RPC reports them.
+            const capture = module._studio_wasm_capture_rgba;
+            module._studio_wasm_capture_rgba = (...args) => {
+              const copied = capture(...args);
+              if (globalThis.pauseNextWorkspaceCapture) {
                 globalThis.pauseNextWorkspaceCapture = false;
-                await globalThis.pauseWorkspaceCapture();
+                const schedule = window.setTimeout;
+                window.setTimeout = (callback, delay, ...rest) => {
+                  if (delay !== 0) return schedule(callback, delay, ...rest);
+                  window.setTimeout = schedule;
+                  return schedule(async () => {
+                    await globalThis.pauseWorkspaceCapture();
+                    callback(...rest);
+                  }, 0);
+                };
               }
-              return ccall(name, ...args);
+              return copied;
             };
           `,
           );
@@ -18517,6 +18816,30 @@ describe('Studio Agent browser regressions', () => {
     expect(copiedUrl.origin).toBe(url.origin);
     expect(copiedUrl.pathname).toBe('/studio/mcp');
     expect(copiedUrl.searchParams.get('code')).toMatch(/^[A-Z0-9]{6}$/);
+  });
+
+  browserTest('reports completed undo when its optional PNG encoding throws', async (ctx) => {
+    const studio = await openStudio();
+    if (!studio) return ctx.skip();
+    const { page, apply, rpc, post } = studio;
+    expect(await apply([{ op: 'set_canvas_spec', projectName: 'Name before undo' }])).toMatchObject({
+      ok: true, changed: true,
+    });
+    const before = await rpc('get_context');
+    await page.evaluate(() => {
+      HTMLCanvasElement.prototype.toDataURL = () => {
+        throw new Error('PNG encoding unavailable');
+      };
+    });
+    const reply = await post('/__studio_agent/rpc', {
+      method: 'undo_redo',
+      params: { action: 'undo', includeScreenshot: true },
+    });
+    expect((await rpc('get_context')).history.index).toBe(before.history.index - 1);
+    expect(reply).toMatchObject({
+      ok: true,
+      result: { ok: true, completedSteps: 1, screenshotWarning: expect.stringMatching(/PNG/) },
+    });
   });
 
   browserTest('keeps cancelled multi-step undo and redo atomic during a WASM boot', async (ctx) => {

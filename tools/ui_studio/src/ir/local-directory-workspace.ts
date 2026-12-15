@@ -340,6 +340,7 @@ export async function inspectLocalProjectForSave(dirPath: string) {
 }
 
 function sameUint8Array(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
   if (a.byteLength !== b.byteLength) return false;
   for (let i = 0; i < a.byteLength; i++) {
     if (a[i] !== b[i]) return false;
@@ -347,107 +348,63 @@ function sameUint8Array(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-export async function saveLocalProjectViaServer(opts: {
-  dirPath: string;
-  subfolderName?: string;
-  layout?: ArchiveExportLayout;
+export type LocalProjectSnapshot = {
   bundle: JsonUiPackageBundle;
   meta: StudioSidecarMeta;
-  createIfMissing?: boolean;
-  exclusiveCreate?: boolean;
-  expectedRevision?: string;
-  keepalive?: boolean;
-  baseSnapshot?: { bundle: JsonUiPackageBundle; meta: StudioSidecarMeta; projectName?: string } | null;
-}): Promise<{
-  dirPath: string;
-  dirName: string;
-  layout: ArchiveExportLayout;
-  fileCount: number;
-  auxiliaryFiles: string[];
-  savedAt: number;
-  latestMtimeMs: number;
-  revision: string;
-  keepaliveUsed?: boolean;
-}> {
-  const layout: ArchiveExportLayout =
-    opts.layout === 'runtime-only' ? 'runtime-only' : 'full-studio';
-  const archiveEntries = bundleToArchiveEntries(opts.bundle, opts.meta, layout);
-  const MAX_KEEPALIVE_BODY_BYTES = 60 * 1024;
-  const encoder = new TextEncoder();
+  projectName?: string;
+};
 
-  // When keepalive is requested on an already-bound Full Studio project with a known base snapshot,
-  // compute a compact delta (changed/removed entries only) so large binary-rich projects still fit
-  // under Chromium's 64 KiB global keepalive budget on visibilitychange/pagehide.
-  let endpoint = '/__studio_fs/save';
-  let bodyText = '';
-  let canUseKeepalive = false;
+export type ProjectDelta = {
+  upsertEntries: Array<{ path: string; base64: string }>;
+  deletePaths: string[];
+};
 
-  if (
-    opts.keepalive === true &&
-    layout === 'full-studio' &&
-    opts.expectedRevision &&
-    opts.baseSnapshot &&
-    opts.createIfMissing === false
-  ) {
-    const baseMeta = opts.baseSnapshot.projectName
-      ? { ...opts.baseSnapshot.meta, projectName: opts.baseSnapshot.projectName }
-      : opts.baseSnapshot.meta;
-    const baseEntries = bundleToArchiveEntries(opts.baseSnapshot.bundle, baseMeta, 'full-studio');
-    const baseMap = new Map(baseEntries.map((e) => [e.path.toLowerCase(), e]));
-    const nextMap = new Map(archiveEntries.map((e) => [e.path.toLowerCase(), e]));
-    const upsertEntries: Array<{ path: string; base64: string }> = [];
-    const deletePaths: string[] = [];
-    for (const entry of archiveEntries) {
-      const prev = baseMap.get(entry.path.toLowerCase());
-      if (!prev || prev.path !== entry.path || !sameUint8Array(prev.data, entry.data)) {
-        upsertEntries.push({ path: entry.path, base64: uint8ArrayToBase64(entry.data) });
-      }
-    }
-    for (const prev of baseEntries) {
-      if (!nextMap.has(prev.path.toLowerCase())) {
-        deletePaths.push(prev.path);
-      }
-    }
-    const deltaBody = JSON.stringify({
-      dirPath: opts.dirPath,
-      expectedRevision: opts.expectedRevision,
-      upsertEntries,
-      deletePaths,
-    });
-    if (encoder.encode(deltaBody).byteLength <= MAX_KEEPALIVE_BODY_BYTES) {
-      endpoint = '/__studio_fs/save-delta';
-      bodyText = deltaBody;
-      canUseKeepalive = true;
+const baseArchives = new WeakMap<LocalProjectSnapshot, ArchiveEntry[]>();
+
+function snapshotEntries(snapshot: LocalProjectSnapshot) {
+  const { bundle, meta, projectName } = snapshot;
+  return bundleToArchiveEntries(
+    bundle,
+    projectName === undefined ? meta : { ...meta, projectName },
+    'full-studio',
+  );
+}
+
+export function prepareProjectDelta(
+  base: LocalProjectSnapshot,
+  next: LocalProjectSnapshot,
+  inFlight?: ProjectDelta,
+): ProjectDelta {
+  let entries = baseArchives.get(base);
+  if (!entries) {
+    entries = snapshotEntries(base);
+    baseArchives.set(base, entries);
+  }
+  const remaining = new Map(entries.map((e) => [e.path.toLowerCase(), e.path]));
+  const unchanged = new Map(entries.map((e) => [e.path.toLowerCase(), e]));
+  // Include paths touched by the unacknowledged save, even if this edit reverts them.
+  // The delta is then valid against either the confirmed or the in-flight snapshot.
+  if (inFlight) {
+    for (const path of [...inFlight.deletePaths, ...inFlight.upsertEntries.map((e) => e.path)]) {
+      remaining.set(path.toLowerCase(), path);
+      unchanged.delete(path.toLowerCase());
     }
   }
-
-  let encodedLength = archiveEntries.length;
-  if (!bodyText) {
-    const encoded = archiveEntries.map((entry) => ({
-      path: entry.path,
-      base64: uint8ArrayToBase64(entry.data),
-    }));
-    encodedLength = encoded.length;
-    bodyText = JSON.stringify({
-      dirPath: opts.dirPath,
-      subfolderName: opts.subfolderName || '',
-      layout,
-      entries: encoded,
-      createIfMissing: opts.createIfMissing !== false,
-      exclusiveCreate: opts.exclusiveCreate === true,
-      expectedRevision: opts.expectedRevision,
-    });
-    canUseKeepalive =
-      opts.keepalive === true && encoder.encode(bodyText).byteLength <= MAX_KEEPALIVE_BODY_BYTES;
+  const upsertEntries: ProjectDelta['upsertEntries'] = [];
+  for (const entry of snapshotEntries(next)) {
+    const key = entry.path.toLowerCase();
+    remaining.delete(key);
+    const prev = unchanged.get(key);
+    if (!prev || prev.path !== entry.path || !sameUint8Array(prev.data, entry.data)) {
+      upsertEntries.push({ path: entry.path, base64: uint8ArrayToBase64(entry.data) });
+    }
   }
+  return { upsertEntries, deletePaths: [...remaining.values()] };
+}
 
-  const res = await fetch(apiUrl(endpoint), {
-    method: 'POST',
-    ...(canUseKeepalive ? { keepalive: true } : {}),
-    headers: { 'Content-Type': 'application/json' },
-    body: bodyText,
-  });
-  const data = (await res.json()) as {
+type SaveResponse = {
+  status: number;
+  data: {
     ok?: boolean;
     error?: string;
     code?: string;
@@ -460,27 +417,148 @@ export async function saveLocalProjectViaServer(opts: {
     auxiliaryFiles?: string[];
     savedAt?: number;
   };
-  if (!res.ok || !data.ok || (layout === 'full-studio' && !data.revision)) {
+};
+
+function savedProject(
+  { status, data }: SaveResponse,
+  dirPath: string,
+  layout: ArchiveExportLayout,
+  keepaliveUsed = false,
+) {
+  if (status < 200 || status >= 300 || !data.ok || (layout === 'full-studio' && !data.revision)) {
     throw Object.assign(
       new Error(
-        data.error || tr(`写入本地目录失败 (${res.status})`, `Failed to write to local directory (${res.status})`),
+        data.error || tr(`写入本地目录失败 (${status})`, `Failed to write to local directory (${status})`),
       ),
-      {
-      statusCode: res.status,
-      code: data.code,
-      latestMtimeMs: data.latestMtimeMs,
-    });
+      { statusCode: status, code: data.code, latestMtimeMs: data.latestMtimeMs },
+    );
   }
   const savedAt = data.latestMtimeMs ?? data.savedAt ?? Date.now();
   return {
-    dirPath: data.dirPath || opts.dirPath,
-    dirName: data.dirName || opts.dirPath,
-    layout: data.layout === 'runtime-only' ? 'runtime-only' : 'full-studio',
-    fileCount: data.fileCount ?? encodedLength,
+    dirPath: data.dirPath || dirPath,
+    dirName: data.dirName || dirPath,
+    layout: data.layout ?? layout,
+    fileCount: data.fileCount ?? 0,
     auxiliaryFiles: data.auxiliaryFiles ?? [],
     savedAt,
     latestMtimeMs: savedAt,
     revision: data.revision || '',
-    keepaliveUsed: canUseKeepalive,
+    keepaliveUsed,
   };
+}
+
+async function postSave(
+  endpoint: string,
+  request: { dirPath: string },
+  layout: ArchiveExportLayout,
+  keepalive: boolean,
+) {
+  const body = JSON.stringify(request);
+  const keepaliveUsed = keepalive && new TextEncoder().encode(body).byteLength <= 60 * 1024;
+  const res = await fetch(apiUrl(endpoint), {
+    method: 'POST',
+    keepalive: keepaliveUsed,
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+  return savedProject(
+    { status: res.status, data: await res.json() },
+    request.dirPath,
+    layout,
+    keepaliveUsed,
+  );
+}
+
+let saveRegistration: ServiceWorkerRegistration | undefined;
+
+export async function startLocalSaveWorker() {
+  try {
+    // No page control or fetch interception. Some browsers deny even reading serviceWorker.
+    saveRegistration = await navigator.serviceWorker?.register('/studio-save-worker.js', {
+      scope: '/__studio_fs/',
+    });
+  } catch {
+    saveRegistration = undefined;
+  }
+}
+
+export function submitProjectDelta(
+  dirPath: string,
+  expectedRevision: string,
+  delta: ProjectDelta,
+  previous?: MessagePort,
+): { saved: Promise<ReturnType<typeof savedProject>>; receipt?: MessagePort } {
+  const request = { dirPath, expectedRevision, ...delta };
+  const worker = saveRegistration?.active;
+  if (!worker || worker.state === 'redundant') {
+    if (previous) throw new Error('The background save worker stopped during a write.');
+    return { saved: postSave('/__studio_fs/save-delta', request, 'full-studio', true) };
+  }
+
+  // Pass the preceding revision directly between worker jobs. It must not depend on a
+  // continuation in a tab which may have closed or been put into the back/forward cache.
+  const reply = new MessageChannel();
+  const receipt = new MessageChannel();
+  try {
+    worker.postMessage({ type: 'save-delta', request }, [
+      reply.port2,
+      receipt.port2,
+      ...(previous ? [previous] : []),
+    ]);
+  } catch (error) {
+    reply.port1.close();
+    receipt.port1.close();
+    if (previous) throw error;
+    return { saved: postSave('/__studio_fs/save-delta', request, 'full-studio', true) };
+  }
+  const saved = new Promise<SaveResponse>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      reply.port1.close();
+      reject(new Error('Timed out waiting for background save.'));
+    }, 60000);
+    reply.port1.onmessage = ({ data }) => {
+      window.clearTimeout(timeout);
+      reply.port1.close();
+      resolve(data);
+    };
+  }).then((response) => savedProject(response, dirPath, 'full-studio'));
+  return { saved, receipt: receipt.port1 };
+}
+
+export async function saveLocalProjectViaServer(opts: {
+  dirPath: string;
+  subfolderName?: string;
+  layout?: ArchiveExportLayout;
+  bundle: JsonUiPackageBundle;
+  meta: StudioSidecarMeta;
+  createIfMissing?: boolean;
+  exclusiveCreate?: boolean;
+  expectedRevision?: string;
+  keepalive?: boolean;
+  baseSnapshot?: LocalProjectSnapshot | null;
+}) {
+  const layout = opts.layout === 'runtime-only' ? 'runtime-only' : 'full-studio';
+  if (
+    opts.keepalive &&
+    layout === 'full-studio' &&
+    opts.expectedRevision &&
+    opts.baseSnapshot &&
+    opts.createIfMissing === false
+  ) {
+    const delta = prepareProjectDelta(opts.baseSnapshot, opts);
+    return submitProjectDelta(opts.dirPath, opts.expectedRevision, delta).saved;
+  }
+  const request = {
+    dirPath: opts.dirPath,
+    subfolderName: opts.subfolderName || '',
+    layout,
+    entries: bundleToArchiveEntries(opts.bundle, opts.meta, layout).map((entry) => ({
+      path: entry.path,
+      base64: uint8ArrayToBase64(entry.data),
+    })),
+    createIfMissing: opts.createIfMissing !== false,
+    exclusiveCreate: opts.exclusiveCreate === true,
+    expectedRevision: opts.expectedRevision,
+  };
+  return postSave('/__studio_fs/save', request, layout, opts.keepalive === true);
 }

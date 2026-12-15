@@ -734,14 +734,11 @@ function assertRegularTree(rootDir, label) {
   }
 }
 
-function writeFileAtomic(filePath, data, encoding) {
+function writeFileAtomic(filePath, data, checkOwnership) {
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   try {
-    if (encoding) {
-      fs.writeFileSync(tmpPath, data, encoding);
-    } else {
-      fs.writeFileSync(tmpPath, data);
-    }
+    fs.writeFileSync(tmpPath, data);
+    checkOwnership();
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try {
@@ -765,187 +762,167 @@ function isLockPidAlive(pid) {
   }
 }
 
-const LOCK_HEARTBEAT_WORKER_CODE = `
-const fs = require('node:fs');
-const { workerData } = require('node:worker_threads');
-const lost = new Int32Array(workerData.lostFlagBuf);
-const expectedDev = BigInt(workerData.dev);
-const expectedIno = BigInt(workerData.ino);
-function pulse() {
+function startLockHeartbeat(lockPath, { dev, ino }, ownerToken, staleMs) {
+  // 0 = awaiting a pulse, 1 = confirmed, -1 = permanently lost or stopped.
+  const status = new Int32Array(new SharedArrayBuffer(4));
+  const intervalMs = 5000;
+  const worker = new Worker(new URL('./package-lock-worker.mjs', import.meta.url), {
+    execArgv: [], // Do not inherit --input-type or eval flags from the caller.
+    workerData: { lockPath, dev, ino, ownerToken, intervalMs, staleMs, status },
+  });
+  const markLost = () => {
+    Atomics.store(status, 0, -1);
+    Atomics.notify(status, 0);
+  };
+  worker.on('error', markLost);
+  worker.once('exit', markLost);
+
+  return {
+    refresh() {
+      // The synchronous builder cannot dispatch 'error' or 'exit' until it
+      // returns. Require a fresh acknowledgement at startup and each checkpoint.
+      if (Atomics.compareExchange(status, 0, 1, 0) < 0) return false;
+      worker.postMessage('refresh');
+      const deadline = performance.now() + intervalMs;
+      while (Atomics.load(status, 0) === 0) {
+        if (Atomics.wait(status, 0, 0, deadline - performance.now()) === 'timed-out') return false;
+      }
+      return Atomics.load(status, 0) === 1;
+    },
+    stop() {
+      markLost();
+      void worker.terminate();
+    },
+  };
+}
+
+function sameFile(current, expected) {
+  return current?.dev === expected.dev && current.ino === expected.ino;
+}
+
+function restoreMovedLock(movedPath, lockPath) {
+  const moved = fs.lstatSync(movedPath, { bigint: true });
+  if (!moved.isFile()) return;
   try {
-    const st = fs.lstatSync(workerData.lockPath, { bigint: true });
-    if (st.dev !== expectedDev || st.ino !== expectedIno) {
-      Atomics.store(lost, 0, 1);
-      return;
-    }
-    if (fs.readFileSync(workerData.lockPath, 'utf8').trim() !== workerData.ownerToken) {
-      Atomics.store(lost, 0, 1);
-      return;
-    }
-    const now = new Date();
-    fs.utimesSync(workerData.lockPath, now, now);
-  } catch {
-    Atomics.store(lost, 0, 1);
+    // link is exclusive: if another owner won the name, leave both files intact.
+    fs.linkSync(movedPath, lockPath);
+  } catch (err) {
+    if (err?.code === 'EEXIST') return;
+    throw err;
+  }
+  if (
+    sameFile(fs.lstatSync(lockPath, { bigint: true }), moved) &&
+    sameFile(fs.lstatSync(movedPath, { bigint: true }), moved)
+  ) {
+    fs.unlinkSync(movedPath);
   }
 }
-const timer = setInterval(pulse, workerData.intervalMs);
-timer.unref();
-`;
+
+function removeMatchingLock(lockPath, stat, token, operation) {
+  const matches = (file) => {
+    const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    return (
+      sameFile(current, stat) &&
+      (operation !== 'reclaim' || current.mtimeNs === stat.mtimeNs) &&
+      fs.readFileSync(file, 'utf8').trim() === token
+    );
+  };
+  if (!matches(lockPath)) return false;
+  const moved = `${lockPath}.${operation}.${process.pid}.${crypto.randomBytes(8).toString('hex')}`;
+  fs.renameSync(lockPath, moved);
+  let verified = false;
+  try {
+    // A replacement or a final in-flight renewal can race the first check.
+    verified = matches(moved);
+    if (verified) fs.unlinkSync(moved);
+    return verified;
+  } finally {
+    if (!verified) restoreMovedLock(moved, lockPath);
+  }
+}
+
+function acquireLockFile(lockPath, waitMs, staleMs) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return fs.openSync(lockPath, 'wx', 0o600);
+    } catch (err) {
+      if (err?.code !== 'EEXIST') throw err;
+    }
+    let reclaimed = false;
+    try {
+      const stat = fs.lstatSync(lockPath, { bigint: true });
+      if (!stat.isFile()) throw new Error(`[package-offline] Not a regular lock file: ${lockPath}`);
+      const token = fs.readFileSync(lockPath, 'utf8').trim();
+      const ageMs = Date.now() - Number(stat.mtimeMs);
+      const pid = Number(token.split(':')[0]);
+      // An empty file may still be between exclusive creation and writing its token.
+      const orphaned = token
+        ? Number.isInteger(pid) && pid !== process.pid && !isLockPidAlive(pid)
+        : ageMs > 500;
+      if (orphaned || ageMs >= staleMs) {
+        reclaimed = removeMatchingLock(lockPath, stat, token, 'reclaim');
+      }
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`[package-offline] Timed out waiting for lock: ${lockPath}`);
+    }
+    if (!reclaimed) Atomics.wait(checksumWaitBuf, 0, 0, 25);
+  }
+}
 
 function withExclusiveLockFile(lockPath, { waitMs = 20000, staleMs = 10000 } = {}, fn) {
   const ownerToken = `${process.pid}:${crypto.randomBytes(8).toString('hex')}`;
-  const deadline = Date.now() + waitMs;
-  let lockFd = null;
-  let lockStat = null;
-  while (lockFd === null) {
-    try {
-      lockFd = fs.openSync(lockPath, 'wx', 0o600);
-      fs.writeFileSync(lockFd, `${ownerToken}\n`, 'utf8');
-      lockStat = fs.fstatSync(lockFd, { bigint: true });
-    } catch (err) {
-      if (!err || err.code !== 'EEXIST') throw err;
-      let reclaimed = false;
-      try {
-        const st = fs.lstatSync(lockPath, { bigint: true });
-        const ageMs = Date.now() - Number(st.mtimeMs);
-        let deadOwner = false;
-        let expectedContent = '';
-        try {
-          expectedContent = fs.readFileSync(lockPath, 'utf8').trim();
-          if (!expectedContent) {
-            // Creator crashed between openSync('wx') and writeFileSync; give brief 500ms write grace then reclaim.
-            if (ageMs > 500) deadOwner = true;
-          } else {
-            const ownerPid = Number(expectedContent.split(':')[0]);
-            if (
-              Number.isInteger(ownerPid) &&
-              ownerPid !== process.pid &&
-              !isLockPidAlive(ownerPid)
-            ) {
-              deadOwner = true;
-            }
-          }
-        } catch {
-          // ignore transient read error
-        }
-        if (deadOwner || ageMs > staleMs) {
-          // Re-verify mtime and inode immediately before reclaiming, and rename-verify before unlink to prevent TOCTOU.
-          const st2 = fs.lstatSync(lockPath, { bigint: true });
-          const age2 = Date.now() - Number(st2.mtimeMs);
-          if (st2.dev === st.dev && st2.ino === st.ino && (deadOwner || age2 > staleMs)) {
-            const reclaimPath = `${lockPath}.reclaim.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
-            try {
-              fs.renameSync(lockPath, reclaimPath);
-              const renamedStat = fs.lstatSync(reclaimPath, { bigint: true });
-              const renamedContent = fs.readFileSync(reclaimPath, 'utf8').trim();
-              if (
-                renamedStat.dev === st.dev &&
-                renamedStat.ino === st.ino &&
-                renamedContent === expectedContent
-              ) {
-                fs.rmSync(reclaimPath, { force: true });
-                reclaimed = true;
-              } else {
-                // Lock was replaced in micro-window; restore it immediately.
-                fs.renameSync(reclaimPath, lockPath);
-              }
-            } catch {
-              reclaimed = true;
-            }
-          }
-        }
-      } catch {
-        reclaimed = true;
-      }
-      if (reclaimed) continue;
-      if (Date.now() >= deadline) {
-        throw new Error(`[package-offline] Timed out waiting for lock: ${lockPath}`);
-      }
-      Atomics.wait(checksumWaitBuf, 0, 0, 25);
-    }
-  }
-
-  const lostFlagBuf = new SharedArrayBuffer(4);
-  const lostFlag = new Int32Array(lostFlagBuf);
-  let heartbeatWorker = null;
-  if (staleMs >= 30_000 && lockStat) {
-    heartbeatWorker = new Worker(LOCK_HEARTBEAT_WORKER_CODE, {
-      eval: true,
-      workerData: {
-        lockPath,
-        ownerToken,
-        dev: String(lockStat.dev),
-        ino: String(lockStat.ino),
-        intervalMs: 5000,
-        lostFlagBuf,
-      },
-    });
-    heartbeatWorker.unref();
-  }
-
-  const assertStillOwnedAndRefresh = () => {
-    if (Atomics.load(lostFlag, 0) !== 0) {
-      throw new Error(`[package-offline] Build lock ownership lost: ${lockPath}`);
-    }
-    const pathStat = fs.lstatSync(lockPath, { bigint: true });
-    if (
-      !lockStat ||
-      pathStat.dev !== lockStat.dev ||
-      pathStat.ino !== lockStat.ino ||
-      fs.readFileSync(lockPath, 'utf8').trim() !== ownerToken
-    ) {
-      Atomics.store(lostFlag, 0, 1);
-      throw new Error(`[package-offline] Build lock ownership lost: ${lockPath}`);
-    }
-    const now = new Date();
-    fs.utimesSync(lockPath, now, now);
-  };
-
+  const lockFd = acquireLockFile(lockPath, waitMs, staleMs);
+  let lockStat;
+  let written = false;
+  let heartbeat;
   try {
-    const result = fn(assertStillOwnedAndRefresh);
-    assertStillOwnedAndRefresh();
+    lockStat = fs.fstatSync(lockFd, { bigint: true });
+    fs.writeFileSync(lockFd, `${ownerToken}\n`, 'utf8');
+    written = true;
+    if (staleMs >= 30_000) {
+      heartbeat = startLockHeartbeat(lockPath, lockStat, ownerToken, staleMs);
+    }
+    const refresh = () => {
+      if (heartbeat) {
+        if (heartbeat.refresh()) return;
+      } else {
+        const current = fs.lstatSync(lockPath, { bigint: true, throwIfNoEntry: false });
+        if (
+          sameFile(current, lockStat) &&
+          Date.now() - Number(current.mtimeMs) < staleMs &&
+          fs.readFileSync(lockPath, 'utf8').trim() === ownerToken
+        ) {
+          const now = new Date();
+          fs.futimesSync(lockFd, now, now);
+          return;
+        }
+      }
+      throw new Error(`[package-offline] Build lock ownership lost: ${lockPath}`);
+    };
+    refresh();
+    const result = fn(refresh);
+    refresh();
     return result;
   } finally {
-    if (heartbeatWorker) {
-      void heartbeatWorker.terminate();
-    }
-    let sameIdentity = false;
+    heartbeat?.stop();
+    fs.closeSync(lockFd);
     try {
-      const pathStat = fs.lstatSync(lockPath, { bigint: true });
-      sameIdentity =
-        Boolean(lockStat) &&
-        pathStat.dev === lockStat.dev &&
-        pathStat.ino === lockStat.ino &&
-        fs.readFileSync(lockPath, 'utf8').trim() === ownerToken;
-    } catch {
-      sameIdentity = false;
-    }
-    try {
-      fs.closeSync(lockFd);
-    } catch {
-      // ignore
-    }
-    if (sameIdentity) {
-      const releasePath = `${lockPath}.rel.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
-      try {
-        fs.renameSync(lockPath, releasePath);
-        if (fs.readFileSync(releasePath, 'utf8').trim() === ownerToken) {
-          fs.rmSync(releasePath, { force: true });
-        } else {
-          fs.renameSync(releasePath, lockPath);
-        }
-      } catch {
-        // ignore ENOENT / concurrent cleanup
-      }
+      if (lockStat) removeMatchingLock(lockPath, lockStat, written ? ownerToken : '', 'rel');
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
     }
   }
 }
 
-function updateChecksumsAtomically(sumsPath, zipFileName, sha256) {
+function updateChecksumsAtomically(sumsPath, zipFileName, sha256, refreshBuildLock) {
   return withExclusiveLockFile(
     `${sumsPath}.lock`,
     { waitMs: 20000, staleMs: 10000 },
-    () => {
+    (refreshSumsLock) => {
       const checksumLine = `${sha256}  ${zipFileName}`;
       const existingLines = fs.existsSync(sumsPath)
         ? fs
@@ -955,7 +932,10 @@ function updateChecksumsAtomically(sumsPath, zipFileName, sha256) {
         : [];
       existingLines.push(checksumLine);
       existingLines.sort();
-      writeFileAtomic(sumsPath, existingLines.join('\n') + '\n', 'utf8');
+      writeFileAtomic(sumsPath, existingLines.join('\n') + '\n', () => {
+        refreshBuildLock();
+        refreshSumsLock();
+      });
     },
   );
 }
@@ -1075,6 +1055,7 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
     recursive: true,
     filter: (src) => requireRegularEntry(src, 'dist'),
   });
+  refreshBuildLock();
 
   // 2. Copy zero-dependency Node Studio server, Agent Hub, MCP & Local Workspace FS
   const outBinDir = path.join(outDir, 'bin');
@@ -1164,11 +1145,11 @@ export function buildOfflineReleaseBundle(opts = parsePackageOfflineArgs()) {
     ...REQUIRED_DIST_ASSETS,
     ...listLocalStudioAssets(bundledIndex.data.toString('utf8')),
   ]);
-  writeFileAtomic(outZip, zipBytes);
+  writeFileAtomic(outZip, zipBytes, refreshBuildLock);
   refreshBuildLock();
 
   const sha256 = crypto.createHash('sha256').update(zipBytes).digest('hex');
-  updateChecksumsAtomically(sumsPath, path.basename(outZip), sha256);
+  updateChecksumsAtomically(sumsPath, path.basename(outZip), sha256, refreshBuildLock);
 
     return {
       ok: true,

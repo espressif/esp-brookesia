@@ -209,12 +209,14 @@ export interface StudioAgentHostAdapter {
     frames: WasmResolvedFrame[];
     commitLabel: string;
     didResetProject?: boolean;
+    onCommit: () => void;
   }) => void;
   restoreHistory: (
     action: 'undo' | 'redo',
     steps: number,
     isCancelled: () => boolean,
     signal?: AbortSignal,
+    onCommit?: (completedSteps: number) => void,
   ) => Promise<number>;
   pushSimVariable?: (
     storeKey: string,
@@ -446,7 +448,12 @@ export function useStudioAgentBridge(
     async (
       method: string,
       params: Record<string, unknown> = {},
-      execCtx: { isCancelled?: () => boolean; deadlineAt?: number; signal?: AbortSignal } = {},
+      execCtx: {
+        isCancelled?: () => boolean;
+        deadlineAt?: number;
+        signal?: AbortSignal;
+        onCommit?: (result: Record<string, unknown>) => void;
+      } = {},
     ): Promise<unknown> => {
       const adapter = hostRef.current;
       const { signal, deadlineAt = 0 } = execCtx;
@@ -454,6 +461,33 @@ export function useStudioAgentBridge(
         signal?.aborted ||
         Boolean(execCtx.isCancelled?.()) ||
         (deadlineAt > 0 && Date.now() >= deadlineAt);
+
+      // The edit is durable in history before the optional preview. A failed preview is not
+      // a failed edit, and the shorter preview budget must also reach the WASM operation.
+      const postCommitScreenshot = async (shape: 'rect' | 'circle') => {
+        if (params.includeScreenshot === false) return {};
+        const remaining = deadlineAt > 0 ? deadlineAt - Date.now() : 30000;
+        if (isCancelled() || remaining < 1500) {
+          return { screenshotWarning: 'PNG preview skipped near the RPC deadline. Call studio_get_screenshot to inspect.' };
+        }
+        const timeout = new AbortController();
+        const timer = window.setTimeout(() => timeout.abort(), Math.min(3500, remaining - 1200));
+        try {
+          const screenshotPngBase64 = await captureScreenshotBase64(
+            shape,
+            signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal,
+          );
+          return screenshotPngBase64
+            ? { screenshotPngBase64 }
+            : { screenshotWarning: 'PNG preview unavailable. Call studio_get_screenshot to inspect.' };
+        } catch (error) {
+          return {
+            screenshotWarning: `PNG preview failed: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        } finally {
+          window.clearTimeout(timer);
+        }
+      };
 
       if (method === 'get_context') {
         const snap = adapter.getSnapshot();
@@ -619,7 +653,10 @@ export function useStudioAgentBridge(
         const steps = Number.isInteger(rawSteps) && rawSteps >= 1 ? Math.min(rawSteps, 50) : 1;
         let completedSteps = 0;
         try {
-          completedSteps = await adapter.restoreHistory(action, steps, isCancelled, signal);
+          completedSteps = await adapter.restoreHistory(action, steps, isCancelled, signal, (count) => {
+            completedSteps = count;
+            execCtx.onCommit?.({ action, completedSteps: count, requestedSteps: steps });
+          });
         } catch (histErr) {
           return {
             ok: false,
@@ -639,10 +676,6 @@ export function useStudioAgentBridge(
           };
         }
         const snap = adapter.getSnapshot();
-        const screenshotPngBase64 =
-          params.includeScreenshot !== false && !isCancelled()
-            ? await captureScreenshotBase64(snap.meta.screenShape ?? 'rect', signal)
-            : undefined;
         return {
           ok: true,
           action,
@@ -656,7 +689,7 @@ export function useStudioAgentBridge(
             total: snap.historyTotal,
             currentLabel: snap.historyLabel,
           },
-          ...(screenshotPngBase64 ? { screenshotPngBase64 } : {}),
+          ...(await postCommitScreenshot(snap.meta.screenShape ?? 'rect')),
         };
       }
 
@@ -1024,6 +1057,8 @@ export function useStudioAgentBridge(
               frames: nextFrames,
               commitLabel: transformed.commitLabel,
               didResetProject: hasResetProject,
+              onCommit: () =>
+                execCtx.onCommit?.({ changed: transformed.changed, commitLabel: transformed.commitLabel }),
             });
             if (hasResetProject) {
               adapter.clearSimVariablesStateOnly?.();
@@ -1053,40 +1088,10 @@ export function useStudioAgentBridge(
             transformed.bundle,
             transformed.meta.canvasResolution.density,
           );
-          let screenshotPngBase64: string | undefined;
-          let screenshotWarning: string | undefined;
-          if (params.includeScreenshot !== false) {
-            const remainingMs =
-              typeof execCtx.deadlineAt === 'number' && execCtx.deadlineAt > 0
-                ? execCtx.deadlineAt - Date.now()
-                : 30000;
-            if (isCancelled() || remainingMs < 1500) {
-              screenshotWarning =
-                'Batch was committed successfully, but post-commit PNG screenshot capture was skipped to stay within the RPC timeout budget. Call studio_get_screenshot to inspect.';
-            } else {
-              const shotBudgetMs = Math.min(3500, Math.max(400, remainingMs - 1200));
-              try {
-                screenshotPngBase64 = await Promise.race<string | undefined>([
-                  captureScreenshotBase64(transformed.meta.screenShape ?? 'rect', signal),
-                  new Promise<undefined>((resolve) =>
-                    window.setTimeout(() => resolve(undefined), shotBudgetMs),
-                  ),
-                ]);
-                if (!screenshotPngBase64) {
-                  screenshotWarning =
-                    'Batch was committed successfully, but post-commit PNG screenshot capture timed out or was unavailable. Call studio_get_screenshot to inspect.';
-                }
-              } catch (shotErr) {
-                screenshotWarning = `Batch was committed successfully, but post-commit PNG screenshot failed: ${shotErr instanceof Error ? shotErr.message : String(shotErr)}`;
-              }
-            }
-          }
-
           return {
             ok: true,
             changed: transformed.changed,
             commitLabel: transformed.commitLabel,
-            ...(screenshotWarning ? { screenshotWarning } : {}),
             appliedNotes: transformed.appliedNotes,
             ...(transformed.autoAdjustments?.length
               ? { autoAdjustments: transformed.autoAdjustments }
@@ -1097,7 +1102,7 @@ export function useStudioAgentBridge(
             screenShape: transformed.meta.screenShape ?? 'rect',
             diagnostics,
             geometryHealth,
-            ...(screenshotPngBase64 ? { screenshotPngBase64 } : {}),
+            ...(await postCommitScreenshot(transformed.meta.screenShape ?? 'rect')),
           };
         } finally {
           await staged?.discard();
@@ -1769,6 +1774,7 @@ export function useStudioAgentBridge(
           wsPath?: string;
           mcpPath?: string;
           requirePairingCode?: boolean;
+          requireWsBootstrap?: boolean;
           autoExitIdleMs?: number;
         };
         if (!cfg?.ok || typeof cfg.wsPath !== 'string') return null;
@@ -1790,15 +1796,20 @@ export function useStudioAgentBridge(
         let bootstrapToken = metaEl?.getAttribute('content')?.trim() || '';
         if (bootstrapToken) {
           metaEl?.removeAttribute('content');
+          const pageUrl = new URL(window.location.href);
+          if (pageUrl.searchParams.has('accessToken')) {
+            pageUrl.searchParams.delete('accessToken');
+            window.history.replaceState(window.history.state, '', pageUrl);
+          }
         }
         const storedResume = readStoredPairingResume();
-        if (storedResume?.pairingCode && storedResume?.resumeToken) {
+        if (!cfg.requireWsBootstrap && storedResume?.pairingCode && storedResume?.resumeToken) {
           wsUrl.searchParams.set('code', storedResume.pairingCode);
           wsUrl.searchParams.set('resumeToken', storedResume.resumeToken);
         }
         // If reconnecting in remote/hosted mode after a pre-welcome drop or Hub restart, refresh the
         // single-use bootstrap token from the current page path (or index.html fallback for subpaths).
-        if (!bootstrapToken && cfg.requirePairingCode && typeof window !== 'undefined') {
+        if (!bootstrapToken && (cfg.requireWsBootstrap || cfg.requirePairingCode)) {
           const candidates = [
             new URL(window.location.pathname || './', appBase),
             new URL('index.html', appBase),
@@ -1822,6 +1833,7 @@ export function useStudioAgentBridge(
             }
           }
         }
+        if (cfg.requireWsBootstrap && !bootstrapToken) return null;
         return { href: wsUrl.href, bootstrapToken };
       } catch {
         return null;
@@ -1951,6 +1963,7 @@ export function useStudioAgentBridge(
                       type: 'rpc_result',
                       requestId,
                       ok: false,
+                      alreadyCommitted: false,
                       error:
                         reason instanceof Error
                           ? reason.message
@@ -1960,82 +1973,53 @@ export function useStudioAgentBridge(
                 }
                 return;
               }
+              let committed: Record<string, unknown> | undefined;
               try {
                 const result = await executeRpcMethod(method, rpcParams, {
                   isCancelled: isCancelledOrExpired,
                   deadlineAt: localDeadlineAt,
                   signal: controller.signal,
+                  onCommit: (details) => {
+                    committed = details;
+                  },
                 });
                 const reply = result as
                   | { ok?: boolean; completedSteps?: number; error?: string }
                   | undefined;
                 const alreadyCommitted =
+                  committed !== undefined ||
                   (method === 'apply_ops' && reply?.ok === true) ||
                   (method === 'undo_redo' && (reply?.completedSteps ?? 0) > 0);
                 if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
-                  if (!isCancelledOrExpired()) {
-                    ws.send(
-                      JSON.stringify({
-                        type: 'rpc_result',
-                        requestId,
-                        ok: true,
-                        alreadyCommitted,
-                        result,
-                      }),
-                    );
-                  } else if (alreadyCommitted) {
-                    // Preserve committed/partially-committed structured result even when local deadline expired.
-                    if (reply?.ok === false) {
-                      ws.send(
-                        JSON.stringify({
-                          type: 'rpc_result',
-                          requestId,
-                          ok: false,
-                          alreadyCommitted: true,
-                          error:
-                            reply.error ||
-                            'RPC timed out after partially committing workspace changes.',
-                          result,
-                        }),
-                      );
-                    } else {
-                      ws.send(
-                        JSON.stringify({
-                          type: 'rpc_result',
-                          requestId,
-                          ok: true,
-                          alreadyCommitted: true,
-                          result,
-                        }),
-                      );
-                    }
-                  } else {
+                  if ((alreadyCommitted && reply?.ok === false) || (!alreadyCommitted && isCancelledOrExpired())) {
                     const reason = controller.signal.reason;
                     ws.send(
                       JSON.stringify({
                         type: 'rpc_result',
                         requestId,
                         ok: false,
-                        alreadyCommitted: false,
-                        error:
-                          reason instanceof Error
-                            ? reason.message
-                            : 'RPC timed out or was cancelled during execution.',
+                        alreadyCommitted,
+                        result,
+                        error: reply?.error || (reason instanceof Error
+                          ? reason.message
+                          : 'RPC timed out or was cancelled during execution.'),
                       }),
+                    );
+                  } else {
+                    ws.send(
+                      JSON.stringify({ type: 'rpc_result', requestId, ok: true, alreadyCommitted, result }),
                     );
                   }
                 }
               } catch (err) {
                 if (!disposed && !wsClosed && ws.readyState === WebSocket.OPEN) {
-                  const errCommitted = Boolean(
-                    err && typeof err === 'object' && (err as { alreadyCommitted?: boolean }).alreadyCommitted,
-                  );
                   ws.send(
                     JSON.stringify({
                       type: 'rpc_result',
                       requestId,
                       ok: false,
-                      alreadyCommitted: errCommitted,
+                      alreadyCommitted: committed !== undefined,
+                      result: committed,
                       error: err instanceof Error ? err.message : String(err),
                     }),
                   );

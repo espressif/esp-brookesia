@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStudioAgentHub } from './studio-agent-hub.mjs';
+import { createStudioAgentHub, studioTrustedProxyHeader } from './studio-agent-hub.mjs';
 import { createStudioWorkspaceFsHandler, detectAppProjectContext } from './studio-workspace-fs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -257,15 +257,14 @@ export function startStudioStaticServer({
     throw new Error('Bind host must not be empty');
   }
   const loopbackHost = isLoopbackBindHost(cleanHost);
-  const effectiveRequirePairingCode = Boolean(requirePairingCode) || !loopbackHost;
-  // In explicit non-loopback mode without a reverse proxy, require a pre-shared startup access token
-  // (query `?accessToken=` -> HttpOnly SameSite=Strict cookie) before injecting a WS bootstrap token.
+  // A trusted proxy supplies addresses, not authorization. Use the same startup credential on
+  // every interface of a published server, including a loopback listener behind a proxy.
+  const published = !loopbackHost || Boolean(studioTrustedProxyHeader());
   const explicitAccessToken = String(
     accessToken || process.env.BROOKESIA_STUDIO_ACCESS_TOKEN || '',
   ).trim();
   const remoteAccessToken =
-    explicitAccessToken ||
-    (!loopbackHost ? crypto.randomBytes(16).toString('base64url') : '');
+    explicitAccessToken || (published ? crypto.randomBytes(16).toString('base64url') : '');
   const matchesRemoteAccessToken = (candidate) => {
     if (!remoteAccessToken || typeof candidate !== 'string' || !candidate) return false;
     const a = Buffer.from(remoteAccessToken, 'utf8');
@@ -278,7 +277,11 @@ export function startStudioStaticServer({
       const eq = part.indexOf('=');
       if (eq < 0) continue;
       if (part.slice(0, eq).trim() === name) {
-        return part.slice(eq + 1).trim();
+        try {
+          return decodeURIComponent(part.slice(eq + 1).trim());
+        } catch {
+          return '';
+        }
       }
     }
     return '';
@@ -307,13 +310,14 @@ export function startStudioStaticServer({
 
   const createServer = () => {
     const agentHub = createStudioAgentHub({
-      requirePairingCode: effectiveRequirePairingCode,
+      requirePairingCode: Boolean(requirePairingCode) || published,
+      requireWsBootstrap: Boolean(remoteAccessToken),
       autoExitIdleMs,
       onIdleExit,
       ...(trustedProxyPeers ? { trustedProxyPeers } : {}),
     });
     const workspaceFs = createStudioWorkspaceFsHandler({
-      allowLocalFs: loopbackHost,
+      allowLocalFs: !published,
       defaultRootDir: projectContext?.defaultRootDir,
       startupProjectDir: projectContext?.startupProjectDir,
       startupProjectKind: projectContext?.startupProjectKind,
@@ -363,24 +367,19 @@ export function startStudioStaticServer({
       }
 
       const isIndexHtml = target === path.join(realDist, 'index.html');
-      if (isIndexHtml && (!loopbackHost || agentHub.hasTrustedProxyHeader(req))) {
+      if (isIndexHtml && remoteAccessToken) {
         try {
           const rawHtml = fs.readFileSync(target, 'utf8');
           const reqUrl = new URL(req.url || '/', 'http://localhost');
           const queryAccess = reqUrl.searchParams.get('accessToken') || '';
           const cookieAccess = readCookieValue(req.headers.cookie, 'brookesia_studio_access');
-          const viaTrustedProxy = agentHub.hasTrustedProxyHeader(req);
-          // If an explicit access token is configured, require it even behind a proxy to prevent anonymous floods.
-          const remoteAuthorized = explicitAccessToken
-            ? matchesRemoteAccessToken(queryAccess) || matchesRemoteAccessToken(cookieAccess)
-            : viaTrustedProxy ||
-              matchesRemoteAccessToken(queryAccess) ||
-              matchesRemoteAccessToken(cookieAccess);
+          const authorizedByUrl = matchesRemoteAccessToken(queryAccess);
+          const remoteAuthorized = authorizedByUrl || matchesRemoteAccessToken(cookieAccess);
           const wsToken = remoteAuthorized ? agentHub.issueWsBootstrapToken(req) : null;
-          const respHeaders = { ...headers };
-          if (matchesRemoteAccessToken(queryAccess)) {
+          const respHeaders = { ...headers, 'Referrer-Policy': 'no-referrer' };
+          if (authorizedByUrl) {
             respHeaders['Set-Cookie'] =
-              `brookesia_studio_access=${remoteAccessToken}; HttpOnly; SameSite=Strict; Path=/`;
+              `brookesia_studio_access=${encodeURIComponent(remoteAccessToken)}; HttpOnly; SameSite=Strict; Path=/`;
           }
           const injectedHtml = wsToken
             ? (() => {
@@ -471,7 +470,7 @@ Options:
       --project <path>         Open a Studio workspace, Runtime directory, or Brookesia app
       --no-open                Start server without automatically opening a browser
       --require-pairing-code     Always require 6-character pairing code for MCP/RPC access
-      --access-token <token>     Pre-shared access token for non-loopback --host browser sessions
+      --access-token <token>     Browser access token (generated for non-loopback/proxy by default)
       --trusted-proxy-ips <list> Comma-separated proxy IPs/IPv4 CIDRs allowed with TRUST_PROXY
       --auto-exit-on-idle[=sec]  Auto-stop after the last browser tab disconnects AND no MCP Agent
                                  is active for <sec> seconds (default: off; 30s when flag set)
@@ -550,12 +549,13 @@ async function main() {
   console.log(`  MCP:   ${url}mcp`);
   if (remoteAccessToken) {
     console.log(
-      '  Note:  Non-loopback bind requires the accessToken URL above for browser WS bootstrap.',
+      '  Note:  Open the private launch URL above to connect a browser tab. Do not share it publicly.',
     );
   }
   if (
     opts.requirePairingCode ||
     !isLoopbackBindHost(opts.host) ||
+    studioTrustedProxyHeader() ||
     process.env.BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE === '1' ||
     process.env.BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE === 'true'
   ) {

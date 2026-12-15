@@ -16,11 +16,13 @@
  *   plus `exclusiveCreate: true` for new project subfolder creation so sibling projects are never clobbered.
  */
 
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 
 const MAX_PROJECT_FILES = 500;
@@ -265,10 +267,10 @@ function ensureSafeSubdirsNoSymlink(realRoot, relDirParts, createdDirs = null) {
   return cursor;
 }
 
-let activeProjectLockTouch = null;
+const projectLockScope = new AsyncLocalStorage();
 
 function readRegularFileBounded(realRoot, absPath, relPosix, acc) {
-  if (typeof activeProjectLockTouch === 'function') activeProjectLockTouch();
+  projectLockScope.getStore()?.guard?.onActivity?.();
   let lst;
   try {
     lst = fs.lstatSync(absPath);
@@ -592,10 +594,9 @@ function syncDirectory(guard, dir) {
   });
 }
 
-const lockWait = new Int32Array(new SharedArrayBuffer(4));
+const LOCK_WAIT_TIMEOUT_MS = 10_000;
 const MAX_VALID_LOCK_PID = 2147483647;
-// Decouple stale lock threshold (30s) from the 10s wait timeout: active holders refresh claim mtime
-// every 2s via an independent background Worker thread, while dead/same-PID/Linux-reused PIDs reclaim in 0ms.
+// Active holders refresh their claim independently of the main event loop.
 const STALE_LOCK_MAX_AGE_MS = 30_000;
 const LOCK_HEARTBEAT_INTERVAL_MS = 2_000;
 const QUARANTINE_TTL_MS = 5 * 60 * 1000;
@@ -604,11 +605,15 @@ const activeLocalLockNames = new Set();
 const WS_FS_HEARTBEAT_WORKER_CODE = `
 const fs = require('node:fs');
 const { parentPort } = require('node:worker_threads');
-const watched = new Map(); // claimPath -> { dev: bigint, ino: bigint }
+const watched = new Map();
+// The main thread may still be in a synchronous save when this worker exits.
+process.on('exit', () => {
+  for (const { lost } of watched.values()) Atomics.store(lost, 0, 1);
+});
 parentPort.on('message', (msg) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.op === 'watch' && typeof msg.claim === 'string') {
-    watched.set(msg.claim, { dev: BigInt(msg.dev), ino: BigInt(msg.ino) });
+    watched.set(msg.claim, { dev: BigInt(msg.dev), ino: BigInt(msg.ino), lost: msg.lost });
   } else if (msg.op === 'unwatch' && typeof msg.claim === 'string') {
     watched.delete(msg.claim);
   }
@@ -618,14 +623,15 @@ const timer = setInterval(() => {
   for (const [claim, identity] of watched.entries()) {
     try {
       const st = fs.lstatSync(claim, { bigint: true });
-      if (st.dev !== identity.dev || st.ino !== identity.ino) {
-        watched.delete(claim);
+      if (st.dev === identity.dev && st.ino === identity.ino) {
+        fs.utimesSync(claim, now, now);
         continue;
       }
-      fs.utimesSync(claim, now, now);
     } catch {
-      watched.delete(claim);
+      // A failed refresh must also invalidate this claim.
     }
+    Atomics.store(identity.lost, 0, 1);
+    watched.delete(claim);
   }
 }, ${LOCK_HEARTBEAT_INTERVAL_MS});
 timer.unref();
@@ -635,13 +641,13 @@ let sharedHeartbeatWorker = null;
 function getSharedHeartbeatWorker() {
   if (sharedHeartbeatWorker) return sharedHeartbeatWorker;
   try {
-    const worker = new Worker(WS_FS_HEARTBEAT_WORKER_CODE, { eval: true });
-    worker.on('error', () => {
+    // The eval script is CommonJS even when the launcher uses --input-type=module.
+    const worker = new Worker(WS_FS_HEARTBEAT_WORKER_CODE, { eval: true, execArgv: [] });
+    const invalidate = () => {
       if (sharedHeartbeatWorker === worker) sharedHeartbeatWorker = null;
-    });
-    worker.on('exit', () => {
-      if (sharedHeartbeatWorker === worker) sharedHeartbeatWorker = null;
-    });
+    };
+    worker.on('error', invalidate);
+    worker.on('exit', invalidate);
     worker.unref();
     sharedHeartbeatWorker = worker;
     return worker;
@@ -653,45 +659,38 @@ function getSharedHeartbeatWorker() {
 let cachedLinuxBootTimeMs;
 function getLinuxBootTimeMs() {
   if (cachedLinuxBootTimeMs !== undefined) return cachedLinuxBootTimeMs;
-  if (process.platform !== 'linux') {
-    cachedLinuxBootTimeMs = null;
-    return null;
-  }
   try {
     const statText = fs.readFileSync('/proc/stat', 'utf8');
     const m = /^btime\s+(\d+)/m.exec(statText);
-    cachedLinuxBootTimeMs = m ? Number(m[1]) * 1000 : null;
+    if (m) cachedLinuxBootTimeMs = Number(m[1]) * 1000;
   } catch {
-    cachedLinuxBootTimeMs = null;
+    // Retry on the next check if /proc was temporarily unavailable.
   }
   return cachedLinuxBootTimeMs;
 }
 
 let cachedLinuxClockTicks;
-function getLinuxClockTicksPerSec() {
-  if (cachedLinuxClockTicks !== undefined) return cachedLinuxClockTicks;
-  if (process.platform !== 'linux') {
-    cachedLinuxClockTicks = null;
-    return null;
-  }
-  try {
-    const raw = execFileSync('getconf', ['CLK_TCK'], {
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    const hz = Number(raw);
-    cachedLinuxClockTicks = Number.isInteger(hz) && hz > 0 ? hz : null;
-  } catch {
-    cachedLinuxClockTicks = null;
-  }
-  return cachedLinuxClockTicks;
+let linuxClockProbePending = false;
+function probeLinuxClockTicks() {
+  if (process.platform !== 'linux' || cachedLinuxClockTicks || linuxClockProbePending) return;
+  linuxClockProbePending = true;
+  queueMicrotask(() => {
+    try {
+      execFile('getconf', ['CLK_TCK'], { timeout: 2000 }, (error, stdout) => {
+        linuxClockProbePending = false;
+        const hz = Number(stdout);
+        if (!error && Number.isSafeInteger(hz) && hz > 0) cachedLinuxClockTicks = hz;
+      });
+    } catch {
+      linuxClockProbePending = false;
+    }
+  });
 }
 
 function isLinuxPidReusedAfterLock(pid, lockMtimeMs) {
+  if (process.platform !== 'linux' || !cachedLinuxClockTicks) return false;
   const btimeMs = getLinuxBootTimeMs();
-  const clkTck = getLinuxClockTicksPerSec();
-  if (!btimeMs || !clkTck) return false;
+  if (!btimeMs) return false;
   try {
     const statLine = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
     const rparen = statLine.lastIndexOf(')');
@@ -700,7 +699,7 @@ function isLinuxPidReusedAfterLock(pid, lockMtimeMs) {
     // Field 22 (starttime in clock ticks after boot) is index 19 after ')'.
     const startTicks = Number(fields[19]);
     if (!Number.isFinite(startTicks) || startTicks < 0) return false;
-    const procStartMs = btimeMs + (startTicks / clkTck) * 1000;
+    const procStartMs = btimeMs + (startTicks / cachedLinuxClockTicks) * 1000;
     return procStartMs > lockMtimeMs + 1000;
   } catch {
     return false;
@@ -734,6 +733,14 @@ function processIsAlive(pid) {
 // contender cannot accidentally unlink the lock of a process that took its place.
 function withProjectLock(guard, operation) {
   const { root } = guard;
+  const parent = projectLockScope.getStore();
+  // A delta request reads and saves synchronously under one already acquired claim.
+  if (parent?.guard?.root === root) {
+    parent.assertHeld();
+    parent.guard.verify(root);
+    guard.onActivity = parent.guard.onActivity;
+    return operation();
+  }
   const mine = '.studio-lock-' + process.pid + '-' + randomUUID();
   const claim = path.join(root, mine);
   const publication = claim + '.ticket';
@@ -805,159 +812,174 @@ function withProjectLock(guard, operation) {
         return [{ name, ticket }];
       } catch (error) {
         if (error.code === 'ENOENT') return [];
-        quarantineLockEntry(file, 'unreadable Studio lock entry');
-        return [];
+        // A Windows sharing violation during publication is not an abandoned claim.
+        if (['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) return [{ name, ticket: 0 }];
+        throw error;
       }
     });
   }
 
-  activeLocalLockNames.add(mine);
-  guard.mutate([claim], (target) => fs.writeFileSync(target, '', { flag: 'wx', mode: 0o600 }));
-  try {
-    const ticket = 1 + Math.max(0, ...contenders().map((entry) => entry.ticket));
-    guard.mutate([publication], (target) =>
-      fs.writeFileSync(target, String(ticket), { flag: 'wx', mode: 0o600 }),
-    );
-    guard.mutate([publication, claim], (from, to) => fs.renameSync(from, to));
-    const deadline = Date.now() + 10000;
-    while (
-      contenders().some(
-        (other) =>
-          other.ticket === 0 ||
-          other.ticket < ticket ||
-          (other.ticket === ticket && other.name < mine),
-      )
-    ) {
-      if (Date.now() >= deadline) {
-        throw Object.assign(new Error('Timed out waiting for the Studio project lock: ' + root), {
-          statusCode: 423,
-          code: 'PROJECT_LOCKED',
-        });
+  const owned = new Map();
+  const lost = new Int32Array(new SharedArrayBuffer(4));
+  let heartbeatWorker;
+  function lockLost() {
+    Atomics.store(lost, 0, 1);
+    return Object.assign(new Error('Studio project lock was lost during operation: ' + root), {
+      statusCode: 409,
+      code: 'PROJECT_LOCK_LOST',
+    });
+  }
+  function createClaimFile(file, value) {
+    guard.mutate([file], (target) => {
+      const fd = fs.openSync(target, 'wx', 0o600);
+      try {
+        owned.set(file, fs.fstatSync(fd, { bigint: true }));
+        if (value) fs.writeFileSync(fd, value);
+      } finally {
+        fs.closeSync(fd);
       }
-      Atomics.wait(lockWait, 0, 0, 20);
-    }
-    const claimStat = lstat(claim);
-    const heartbeatWorker = claimStat ? getSharedHeartbeatWorker() : null;
-    if (heartbeatWorker && claimStat) {
+    });
+  }
+  function owns(file, target = file) {
+    return fileIdentity(lstat(target)) === fileIdentity(owned.get(file));
+  }
+  function publish() {
+    activeLocalLockNames.add(mine);
+    createClaimFile(claim, '');
+    const ticket = 1 + Math.max(0, ...contenders().map((entry) => entry.ticket));
+    createClaimFile(publication, String(ticket));
+    guard.mutate([publication, claim], (from, to) => {
+      if (!owns(publication, from) || !owns(claim, to)) throw lockLost();
+      fs.renameSync(from, to);
+      owned.set(claim, owned.get(publication));
+      owned.delete(publication);
+    });
+    return ticket;
+  }
+  function blocked(ticket) {
+    parent?.assertHeld?.();
+    if (!owns(claim)) throw lockLost();
+    return contenders().some(
+      (other) =>
+        other.ticket === 0 ||
+        other.ticket < ticket ||
+        (other.ticket === ticket && other.name < mine),
+    );
+  }
+  function checkHeartbeat() {
+    // A replacement worker does not own the previous worker's watches.
+    if (heartbeatWorker !== sharedHeartbeatWorker || Atomics.load(lost, 0)) throw lockLost();
+  }
+  function assertHeld() {
+    parent?.assertHeld?.();
+    checkHeartbeat();
+    if (!owns(claim)) throw lockLost();
+  }
+  function enter() {
+    const claimStat = owned.get(claim);
+    heartbeatWorker = getSharedHeartbeatWorker();
+    if (!heartbeatWorker) throw lockLost();
+    try {
       heartbeatWorker.postMessage({
         op: 'watch',
         claim,
         dev: String(claimStat.dev),
         ino: String(claimStat.ino),
+        lost,
       });
+    } catch {
+      throw lockLost();
     }
-    const assertClaimStillOwned = () => {
-      const cur = lstat(claim);
-      if (!cur || !claimStat || cur.dev !== claimStat.dev || cur.ino !== claimStat.ino) {
-        throw Object.assign(new Error('Studio project lock was lost during operation: ' + root), {
-          statusCode: 409,
-          code: 'PROJECT_LOCK_LOST',
-        });
-      }
-    };
+    assertHeld();
     let lastHeartbeatAt = Date.now();
-    const prevOnActivity = guard.onActivity;
-    const prevGlobalTouch = activeProjectLockTouch;
-    const touchClaim = () => {
+    guard.onActivity = () => {
+      parent?.guard?.onActivity?.();
+      checkHeartbeat();
       const now = Date.now();
       if (now - lastHeartbeatAt >= LOCK_HEARTBEAT_INTERVAL_MS) {
         lastHeartbeatAt = now;
-        assertClaimStillOwned();
+        if (!owns(claim)) throw lockLost();
         try {
           const ts = new Date(now);
           fs.utimesSync(claim, ts, ts);
-        } catch (err) {
-          if (err && err.code === 'ENOENT') {
-            throw Object.assign(new Error('Studio project lock was lost during operation: ' + root), {
-              statusCode: 409,
-              code: 'PROJECT_LOCK_LOST',
-            });
-          }
-        }
-      }
-      if (typeof prevOnActivity === 'function') prevOnActivity();
-    };
-    guard.onActivity = touchClaim;
-    activeProjectLockTouch = touchClaim;
-    try {
-      const result = operation();
-      // Final lock-ownership check before returning any opened snapshot or save result.
-      assertClaimStillOwned();
-      return result;
-    } finally {
-      if (heartbeatWorker) {
-        try {
-          heartbeatWorker.postMessage({ op: 'unwatch', claim });
         } catch {
-          // ignore
+          throw lockLost();
         }
       }
-      guard.onActivity = prevOnActivity;
-      activeProjectLockTouch = prevGlobalTouch;
-    }
-  } finally {
+    };
+    return projectLockScope.run({ guard, assertHeld, deadline: parent?.deadline }, operation);
+  }
+  function finish(result) {
+    assertHeld();
+    return result;
+  }
+  function release() {
+    guard.onActivity = null;
     activeLocalLockNames.delete(mine);
-    guard.mutate([publication], (target) => fs.rmSync(target, { force: true }));
-    guard.mutate([claim], (target) => fs.rmSync(target, { force: true }));
+    try {
+      heartbeatWorker?.postMessage({ op: 'unwatch', claim });
+    } catch {
+      // The worker may have exited.
+    }
+    for (const file of owned.keys()) {
+      guard.mutate([file], (target) => {
+        if (owns(file, target)) fs.rmSync(target, { force: true });
+      });
+    }
+  }
+
+  // HTTP callers keep their ticket and the parent lock. Only admission is retried,
+  // never an operation that may already have created a folder or published a journal.
+  async function waitAndRun(deadline) {
+    try {
+      const ticket = publish();
+      let nextProbe = 0;
+      while (blocked(ticket)) {
+        const now = performance.now();
+        if (now >= deadline) {
+          throw Object.assign(new Error('Timed out waiting for the Studio project lock: ' + root), {
+            statusCode: 423,
+            code: 'PROJECT_LOCKED',
+          });
+        }
+        if (now >= nextProbe) {
+          probeLinuxClockTicks();
+          nextProbe = now + 1000;
+        }
+        await delay(Math.min(20, deadline - now));
+      }
+      return finish(await enter());
+    } finally {
+      release();
+    }
+  }
+  if (parent?.deadline !== undefined) return waitAndRun(parent.deadline);
+  try {
+    if (blocked(publish())) {
+      probeLinuxClockTicks();
+      throw Object.assign(new Error('Studio project is busy: ' + root), {
+        statusCode: 423,
+        code: 'PROJECT_BUSY',
+      });
+    }
+    return finish(enter());
+  } finally {
+    release();
   }
 }
 
-// Asynchronous lock pre-waiter for HTTP endpoints: yields the Node event loop with setTimeout(20)
-// instead of blocking the main thread with Atomics.wait while a contender holds the project lock.
-async function waitForProjectLockClearAsync(rawDirPath, timeoutMs = 10000) {
-  if (typeof rawDirPath !== 'string' || !rawDirPath.trim()) return;
-  let realRoot;
+function dispatchProjectRequest(req, operation) {
+  return readJsonBody(req).then((body) =>
+    projectLockScope.run({ deadline: performance.now() + LOCK_WAIT_TIMEOUT_MS }, operation, body),
+  );
+}
+
+function catchProjectError(operation, onError) {
   try {
-    const resolved = absoluteProjectPath(rawDirPath.trim());
-    const st = lstat(resolved);
-    if (!st || !st.isDirectory()) return;
-    realRoot = fs.realpathSync.native(resolved);
-  } catch {
-    return;
-  }
-  const lockRoot = enclosingRuntimeProject(realRoot) ?? realRoot;
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    let hasActiveContender = false;
-    let names;
-    try {
-      names = fs.readdirSync(lockRoot);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      const match = LOCK_ENTRY.exec(name);
-      if (!match) continue;
-      const file = path.join(lockRoot, name);
-      const st = lstat(file);
-      if (!st) continue;
-      const pid = Number(match[1]);
-      if (!isValidLockPid(pid) || !st.isFile() || st.size > 24n) {
-        // Let the subsequent sync contenders() quarantine invalid entries immediately without waiting.
-        continue;
-      }
-      const lockMtimeMs = Number(st.mtimeMs);
-      const ageMs = Date.now() - lockMtimeMs;
-      const isResidualSamePid = pid === process.pid && !activeLocalLockNames.has(name);
-      if (
-        isResidualSamePid ||
-        !processIsAlive(pid) ||
-        isLinuxPidReusedAfterLock(pid, lockMtimeMs) ||
-        (pid !== process.pid && ageMs > STALE_LOCK_MAX_AGE_MS)
-      ) {
-        continue;
-      }
-      hasActiveContender = true;
-      break;
-    }
-    if (!hasActiveContender) return;
-    if (Date.now() >= deadline) {
-      throw Object.assign(new Error('Timed out waiting for the Studio project lock: ' + lockRoot), {
-        statusCode: 423,
-        code: 'PROJECT_LOCKED',
-      });
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const result = operation();
+    return result instanceof Promise ? result.catch(onError) : result;
+  } catch (error) {
+    return onError(error);
   }
 }
 
@@ -1247,13 +1269,16 @@ function withLocalProjectDirectory(rawDirPath, operation) {
     guard.verify(realRoot);
     return opened;
   }
-  try {
-    guard.verify(realRoot);
-    return operation(realRoot, guard, readProject);
-  } catch (error) {
-    error.dirPath = realRoot;
-    throw error;
-  }
+  return catchProjectError(
+    () => {
+      guard.verify(realRoot);
+      return operation(realRoot, guard, readProject);
+    },
+    (error) => {
+      error.dirPath = realRoot;
+      throw error;
+    },
+  );
 }
 
 export function openLocalProjectDirectory(rawDirPath, { inspectOnly = false } = {}) {
@@ -1698,9 +1723,9 @@ function saveExclusiveProject(parentGuard, target, save) {
       });
       syncDirectory(parentGuard, parentGuard.root);
     }
-    try {
-      return save(stat, true);
-    } catch (error) {
+    return catchProjectError(() => save(stat, true), (error) => {
+      // Without ownership, leave the creation marker for recovery under a new lock.
+      if (error.code === 'PROJECT_LOCK_LOST') throw error;
       try {
         parentGuard.mutate([target, temporary], (from, to) => {
           if (
@@ -1717,7 +1742,7 @@ function saveExclusiveProject(parentGuard, target, save) {
         console.warn('Could not remove new Studio directory ' + target + ':', cleanupError.message);
       }
       throw error;
-    }
+    });
   });
 }
 
@@ -1860,45 +1885,67 @@ export function saveDeltaLocalProjectDirectory({
       code: 'REVISION_REQUIRED',
     });
   }
-  const current = openLocalProjectDirectory(dirPath);
-  if (current.detectedLayout !== 'full-studio') {
-    throw Object.assign(new Error('Delta save only supports Full Studio projects.'), {
+  const invalidDelta = () =>
+    Object.assign(new Error('Invalid or duplicate project delta entry.'), {
       statusCode: 400,
-      code: 'UNSUPPORTED_LAYOUT',
+      code: 'INVALID_DELTA',
     });
+  if (
+    !Array.isArray(upsertEntries) ||
+    !Array.isArray(deletePaths) ||
+    upsertEntries.length > MAX_PROJECT_FILES ||
+    deletePaths.length > MAX_PROJECT_FILES
+  ) {
+    throw invalidDelta();
   }
-  if (current.revision !== expectedRevision) {
-    throw Object.assign(
-      new Error('Disk files changed outside this Studio tab since the project was last loaded.'),
-      {
-        statusCode: 409,
-        code: 'DISK_CONFLICT',
-        latestMtimeMs: current.latestMtimeMs,
-      },
-    );
+
+  // Reject the whole edit before merging. A map must not mask duplicate or malformed changes.
+  const touched = new Set();
+  const validatePath = (value) => {
+    const relative = normalizeRelativeEntryPath(value);
+    if (!relative || touched.has(relative.toLowerCase())) throw invalidDelta();
+    touched.add(relative.toLowerCase());
+  };
+  for (const relative of deletePaths) validatePath(relative);
+  for (const item of upsertEntries) {
+    validatePath(item?.path);
+    if (typeof item.base64 !== 'string') throw invalidDelta();
+    if (item.base64.length > Math.ceil(MAX_SINGLE_FILE_BYTES / 3) * 4) {
+      throw Object.assign(new Error('Delta entry exceeds the file size limit.'), { statusCode: 413 });
+    }
+    if (Buffer.from(item.base64, 'base64').toString('base64') !== item.base64) throw invalidDelta();
   }
-  const deleteSet = new Set(
-    (Array.isArray(deletePaths) ? deletePaths : [])
-      .filter((p) => typeof p === 'string')
-      .map((p) => p.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase()),
+
+  // Keep the read, merge and revision-checked save under one claim for both HTTP and direct calls.
+  return withLocalProjectDirectory(dirPath, (realRoot, guard, readProject) =>
+    withProjectLock(guard, () => {
+      recoverTransaction(guard);
+      removeAbandonedStaging(guard);
+      const current = readProject();
+      if (current.detectedLayout !== 'full-studio') {
+        throw Object.assign(new Error('Delta save only supports Full Studio projects.'), {
+          statusCode: 400,
+          code: 'UNSUPPORTED_LAYOUT',
+        });
+      }
+      if (current.revision !== expectedRevision) {
+        throw Object.assign(
+          new Error('Disk files changed outside this Studio tab since the project was last loaded.'),
+          { statusCode: 409, code: 'DISK_CONFLICT', latestMtimeMs: current.latestMtimeMs },
+        );
+      }
+      return saveLocalProjectDirectory({
+        dirPath: realRoot,
+        layout: 'full-studio',
+        entries: [
+          ...current.entries.filter((entry) => !touched.has(entry.path.toLowerCase())),
+          ...upsertEntries,
+        ],
+        createIfMissing: false,
+        expectedRevision,
+      });
+    }),
   );
-  const byPath = new Map();
-  for (const existing of current.entries) {
-    const key = existing.path.toLowerCase();
-    if (!deleteSet.has(key)) byPath.set(key, existing);
-  }
-  for (const item of Array.isArray(upsertEntries) ? upsertEntries : []) {
-    if (!item || typeof item.path !== 'string' || typeof item.base64 !== 'string') continue;
-    const norm = item.path.replace(/\\/g, '/').replace(/^\/+/, '');
-    byPath.set(norm.toLowerCase(), { path: norm, base64: item.base64 });
-  }
-  return saveLocalProjectDirectory({
-    dirPath: current.dirPath,
-    layout: 'full-studio',
-    entries: [...byPath.values()],
-    createIfMissing: false,
-    expectedRevision,
-  });
 }
 
 function saveToProjectRoot({
@@ -2762,8 +2809,9 @@ export function createStudioWorkspaceFsHandler({
     }
 
     if (urlObj.pathname === '/__studio_fs/workspace-selection' && req.method === 'POST') {
-      void readJsonBody(req)
-        .then(({ dirPath, updatedAt }) => {
+      void dispatchProjectRequest(
+        req,
+        ({ dirPath, updatedAt }) => {
           if (typeof dirPath !== 'string' || (dirPath && !path.isAbsolute(dirPath))) {
             throw Object.assign(new Error('Expected an absolute workspace path.'), {
               statusCode: 400,
@@ -2776,7 +2824,7 @@ export function createStudioWorkspaceFsHandler({
           }
           fs.mkdirSync(selectionStoreDir, { recursive: true, mode: 0o700 });
           const guard = createDirectoryGuard(fs.realpathSync.native(selectionStoreDir));
-          withProjectLock(guard, () => {
+          return withProjectLock(guard, () => {
             const file = path.join(guard.root, `${selectionKey}.json`);
             const previous = guard.mutate([file], readSelection);
             if (updatedAt !== undefined && previous && updatedAt <= previous.updatedAt) return;
@@ -2799,9 +2847,12 @@ export function createStudioWorkspaceFsHandler({
               }
             });
           });
-          sendJson(res, 200, { ok: true });
-        })
-        .catch((err) => sendJson(res, err.statusCode || 500, { ok: false, error: err.message }));
+        },
+      )
+        .then(() => sendJson(res, 200, { ok: true }))
+        .catch((err) =>
+          sendJson(res, err.statusCode || 500, { ok: false, code: err.code, error: err.message }),
+        );
       return true;
     }
 
@@ -2831,15 +2882,11 @@ export function createStudioWorkspaceFsHandler({
         urlObj.pathname === '/__studio_fs/mark-runtime-source') &&
       req.method === 'POST'
     ) {
-      void readJsonBody(req)
-        .then(async (body) => {
-          if (body?.inspectOnly !== true) {
-            await waitForProjectLockClearAsync(body?.dirPath, 10000);
-          }
-          return urlObj.pathname === '/__studio_fs/open'
-            ? openLocalProjectDirectory(body?.dirPath, { inspectOnly: body?.inspectOnly === true })
-            : markRuntimeSource(body?.dirPath, body?.expectedRevision);
-        })
+      void dispatchProjectRequest(req, (body) =>
+        urlObj.pathname === '/__studio_fs/open'
+          ? openLocalProjectDirectory(body?.dirPath, { inspectOnly: body?.inspectOnly === true })
+          : markRuntimeSource(body?.dirPath, body?.expectedRevision),
+      )
         .then((result) => sendJson(res, 200, result))
         .catch((err) =>
           sendJson(res, err?.statusCode || 500, {
@@ -2871,10 +2918,10 @@ export function createStudioWorkspaceFsHandler({
     }
 
     if (urlObj.pathname === '/__studio_fs/save' && req.method === 'POST') {
-      void readJsonBody(req)
-        .then(async (body) => {
-          await waitForProjectLockClearAsync(body?.dirPath, 10000);
-          return saveLocalProjectDirectory({
+      void dispatchProjectRequest(
+        req,
+        (body) =>
+          saveLocalProjectDirectory({
             dirPath: body?.dirPath,
             subfolderName: body?.subfolderName,
             layout: body?.layout,
@@ -2883,8 +2930,8 @@ export function createStudioWorkspaceFsHandler({
             exclusiveCreate: body?.exclusiveCreate === true,
             expectedRevision:
               typeof body?.expectedRevision === 'string' ? body.expectedRevision : '',
-          });
-        })
+          }),
+      )
         .then((result) => sendJson(res, 200, result))
         .catch((err) =>
           sendJson(res, err?.statusCode || 500, {
@@ -2898,17 +2945,17 @@ export function createStudioWorkspaceFsHandler({
     }
 
     if (urlObj.pathname === '/__studio_fs/save-delta' && req.method === 'POST') {
-      void readJsonBody(req)
-        .then(async (body) => {
-          await waitForProjectLockClearAsync(body?.dirPath, 10000);
-          return saveDeltaLocalProjectDirectory({
+      void dispatchProjectRequest(
+        req,
+        (body) =>
+          saveDeltaLocalProjectDirectory({
             dirPath: body?.dirPath,
             expectedRevision:
               typeof body?.expectedRevision === 'string' ? body.expectedRevision : '',
             upsertEntries: body?.upsertEntries,
             deletePaths: body?.deletePaths,
-          });
-        })
+          }),
+      )
         .then((result) => sendJson(res, 200, result))
         .catch((err) =>
           sendJson(res, err?.statusCode || 500, {

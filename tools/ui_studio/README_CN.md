@@ -152,6 +152,8 @@ my-device-ui/
 
 重新打开或刷新已绑定的工程时，Studio 会从磁盘读取内容。浏览器还会保留恢复备份，在写盘失败或意外退出时提供恢复入口。
 
+浏览器允许后台保存时，关闭标签页后，Studio 仍可完成已提交的自动保存。退出浏览器或停止启动器前，请等到 **保存中…** 提示消失。若浏览器禁用了后台保存，请保持标签页打开，直到写盘完成。
+
 出现恢复或冲突提示时，先根据内容选择处理方式。
 
 - 要保留浏览器中的版本，可选择 **恢复到独立工作区**，或 **将备份另存为新目录**。
@@ -265,7 +267,11 @@ node /path/to/esp-brookesia/tools/ui_studio/bin/brookesia-ui-studio.mjs --projec
 | `--strict-port`          | 指定端口被占用时报告错误                              |
 | `--no-open`              | 在终端显示地址，由你打开浏览器                        |
 | `--require-pairing-code` | 为 Agent 连接启用画布配对                             |
+| `--access-token <令牌>` | 指定浏览器访问令牌，替代启动时随机生成的令牌 |
+| `--trusted-proxy-ips <列表>` | 启用 `BROOKESIA_STUDIO_TRUST_PROXY` 后，额外信任的代理 IP 或 IPv4 CIDR，多个地址用逗号分隔 |
 | `--auto-exit-on-idle=30` | 最后一个画布标签页断开且 Agent 空闲后，等待 30 秒退出 |
+
+Node 启动器监听非回环地址或启用可信反代时，即使在本机，也请使用含 `accessToken` 的启动链接连接画布。请勿公开该链接。Agent 使用 `/mcp` 地址和画布配对码，无需浏览器访问令牌。
 
 ## 常见问题
 

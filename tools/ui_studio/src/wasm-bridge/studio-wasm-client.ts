@@ -36,16 +36,19 @@ export interface BrookesiaGuiWasmModule {
   UTF8ToString: (ptr: number) => string;
   stringToUTF8: (str: string, outPtr: number, maxBytesToWrite: number) => void;
   lengthBytesUTF8: (str: string) => number;
+  // Without async: true, ccall only returns a Promise on an actual Asyncify unwind.
   ccall: <T = number | string>(
     ident: string,
     returnType: 'number' | 'string' | null,
     argTypes: Array<'number' | 'string'>,
     args: Array<number | string>,
     opts?: { async?: boolean },
-  ) => Promise<T>;
+  ) => T | Promise<T>;
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
   _studio_wasm_last_error: () => number;
+  _studio_wasm_capture_rgba: (destination: number, size: number) => number;
+  _studio_wasm_query_frames_json: () => number;
   _brookesia_wasm_display_snapshot_width: () => number;
   _brookesia_wasm_display_snapshot_height: () => number;
 }
@@ -66,6 +69,22 @@ export async function waitForWasm<T>(operation: Promise<T>, signal?: AbortSignal
   } finally {
     signal.removeEventListener('abort', cancel);
   }
+}
+
+// Promise continuations alone don't let a WebSocket cancellation or deadline run.
+function screenshotCheckpoint(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    }, 0);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', cancel, { once: true });
+  });
 }
 
 type WasmBuildAssets = { wasm: ArrayBuffer; data: ArrayBuffer };
@@ -294,11 +313,18 @@ export class StudioWasmBridge {
     return `${baseDir}/root.json`;
   }
 
-  private async queryFramesInternal(): Promise<WasmResolvedFrame[]> {
+  private async queryFramesInternal(signal?: AbortSignal): Promise<WasmResolvedFrame[]> {
     const t0 = performance.now();
-    const raw = await this.mod.ccall<string>('studio_wasm_query_frames_json', 'string', [], [], {
-      async: true,
-    });
+    let raw: string;
+    if (signal) {
+      const ptr = this.mod._studio_wasm_query_frames_json();
+      signal.throwIfAborted();
+      raw = ptr ? this.mod.UTF8ToString(ptr) : '';
+    } else {
+      raw = await this.mod.ccall<string>('studio_wasm_query_frames_json', 'string', [], [], {
+        async: true,
+      });
+    }
     this.metrics.lastFrameQueryMs = Number((performance.now() - t0).toFixed(2));
     return JSON.parse(raw || '[]') as WasmResolvedFrame[];
   }
@@ -540,17 +566,37 @@ export class StudioWasmBridge {
     return this.enqueue(() => this.queryFramesInternal());
   }
 
+  /**
+   * Keep the live pixels and geometry in one queue slot. Both native reads are
+   * synchronous: Studio disables SDL's Asyncify yield during LVGL refresh and the
+   * WASM port drives timers outside the frame query. Don't start an async ccall
+   * that could outlive the request and pin the queue (or its destination buffer).
+   */
+  private async enqueueScreenshot<T>(signal: AbortSignal | undefined, read: () => Promise<T>) {
+    if (!signal) return this.enqueue(read);
+    signal.throwIfAborted();
+    const operation = this.enqueue(async () => {
+      await screenshotCheckpoint(signal);
+      return read();
+    });
+    const result = await waitForWasm(operation, signal);
+    // Let cancellation during synchronous drawing skip PNG encoding, off the queue.
+    await screenshotCheckpoint(signal);
+    signal.throwIfAborted();
+    return result;
+  }
+
   public captureRgbaSnapshotWithFrames(
     bundle: JsonUiPackageBundle,
     resolution: StudioSidecarMeta['canvasResolution'],
     signal?: AbortSignal,
   ) {
-    return this.enqueue(async () => {
+    return this.enqueueScreenshot(signal, async () => {
       signal?.throwIfAborted();
       if (!this.matchesLoadedBundle(bundle, resolution)) return null;
       const snapshot = await this.captureRgbaSnapshotInternal(signal);
       signal?.throwIfAborted();
-      const frames = await this.queryFramesInternal();
+      const frames = await this.queryFramesInternal(signal);
       return { frames, snapshot };
     });
   }
@@ -616,7 +662,7 @@ export class StudioWasmBridge {
   }
 
   public captureRgbaSnapshot(signal?: AbortSignal) {
-    return this.enqueue(() => this.captureRgbaSnapshotInternal(signal));
+    return this.enqueueScreenshot(signal, () => this.captureRgbaSnapshotInternal(signal));
   }
 
   private async captureRgbaSnapshotInternal(signal?: AbortSignal): Promise<{
@@ -634,13 +680,16 @@ export class StudioWasmBridge {
     const ptr = this.mod._malloc(byteLength);
     if (!ptr) return null;
     try {
-      const copied = await this.mod.ccall<number>(
-        'studio_wasm_capture_rgba',
-        'number',
-        ['number', 'number'],
-        [ptr, byteLength],
-        { async: true },
-      );
+      const copied = signal
+        ? this.mod._studio_wasm_capture_rgba(ptr, byteLength)
+        : await this.mod.ccall<number>(
+            'studio_wasm_capture_rgba',
+            'number',
+            ['number', 'number'],
+            [ptr, byteLength],
+            { async: true },
+          );
+      signal?.throwIfAborted();
       if (copied !== byteLength) return null;
       const pixels = new Uint8ClampedArray(this.mod.HEAPU8.subarray(ptr, ptr + byteLength));
       return { width, height, pixels };

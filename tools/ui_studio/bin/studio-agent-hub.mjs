@@ -22,10 +22,13 @@ import * as crypto from 'node:crypto';
 import {
   formatMcpToolResult,
   mapStudioToolToRpc,
+  rpcCommitDetails,
+  STUDIO_COMMIT_GRACE_MS,
   STUDIO_MCP_INSTRUCTIONS,
   STUDIO_MCP_RESOURCES,
   STUDIO_MCP_TOOLS,
   STUDIO_PKG_VERSION,
+  tracksWorkspaceCommit,
 } from './studio-mcp-schema.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -360,6 +363,16 @@ function extractRequestPairingCode(req, urlObj) {
   return '';
 }
 
+export function studioTrustedProxyHeader(hubOpts = {}) {
+  const header = String(hubOpts.trustProxyHeader || '').trim().toLowerCase();
+  if (header) return header;
+  const configured = String(hubOpts.trustProxy ?? process.env.BROOKESIA_STUDIO_TRUST_PROXY ?? '')
+    .trim()
+    .toLowerCase();
+  if (!configured || configured === '0' || configured === 'false') return '';
+  return configured === '1' || configured === 'true' ? 'x-forwarded-for' : configured;
+}
+
 export function createStudioAgentHub(hubOpts = {}) {
   const basePath = (hubOpts.basePath ?? '').replace(/\/+$/, '');
   function getRequestUrl(req) {
@@ -385,29 +398,8 @@ export function createStudioAgentHub(hubOpts = {}) {
       ? Boolean(hubOpts.requirePairingCode)
       : !envAllowLocalNoCode);
 
-  const rawTrustProxy =
-    hubOpts.trustProxy !== undefined
-      ? hubOpts.trustProxy
-      : process.env.BROOKESIA_STUDIO_TRUST_PROXY;
-  const rawTrustProxyStr =
-    typeof rawTrustProxy === 'string' ? rawTrustProxy.trim().toLowerCase() : '';
-  const explicitTrustProxyHeader =
-    typeof hubOpts.trustProxyHeader === 'string' ? hubOpts.trustProxyHeader.trim().toLowerCase() : '';
-  const trustProxy =
-    Boolean(explicitTrustProxyHeader) ||
-    rawTrustProxy === true ||
-    (rawTrustProxyStr.length > 0 && rawTrustProxyStr !== '0' && rawTrustProxyStr !== 'false');
-  const trustProxyHeader = explicitTrustProxyHeader
-    ? explicitTrustProxyHeader
-    : rawTrustProxyStr &&
-        rawTrustProxyStr !== '1' &&
-        rawTrustProxyStr !== 'true' &&
-        rawTrustProxyStr !== '0' &&
-        rawTrustProxyStr !== 'false'
-      ? rawTrustProxyStr
-      : trustProxy
-        ? 'x-forwarded-for'
-        : '';
+  const requireWsBootstrap = Boolean(hubOpts.requireWsBootstrap);
+  const trustProxyHeader = studioTrustedProxyHeader(hubOpts);
   const rawTrustedProxyPeers =
     hubOpts.trustedProxyPeers ?? process.env.BROOKESIA_STUDIO_TRUSTED_PROXY_IPS ?? '';
   const trustedProxyPeers = (
@@ -458,7 +450,11 @@ export function createStudioAgentHub(hubOpts = {}) {
 
   /** @type {Map<string, { sessionId: string, pairingCode: string, pairingCodeExpiresAt: number, socket: import('node:net').Socket, projectName: string, activeScreenId: string, selectedPaths: string[], kernelStatus: string, connectedAt: number, lastFocusedAt: number }>} */
   const sessions = new Map();
-  /** @type {Map<string, { sessionId: string, resolve: (v: any) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout>, mcpCancelKey?: string }>} */
+  const commitGraceMs =
+    Number.isFinite(hubOpts.lateCommitGraceMs) && hubOpts.lateCommitGraceMs >= 0
+      ? hubOpts.lateCommitGraceMs
+      : STUDIO_COMMIT_GRACE_MS;
+  /** @type {Map<string, { sessionId: string, method: string, resolve: (v: any) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout>, graceTimer: ReturnType<typeof setTimeout> | null, mcpCancelKey?: string }>} */
   const pendingRpcs = new Map();
   /** @type {Map<string, Set<string>>} */
   const mcpCancelKeyToRpcIds = new Map();
@@ -466,6 +462,7 @@ export function createStudioAgentHub(hubOpts = {}) {
   const mcpHttpSessions = new Map();
   /** @type {Map<string, number[]>} */
   const pairingFailuresByClient = new Map();
+  const MAX_PAIRING_CLIENTS = 2000;
 
   const MAX_TIMER_DELAY_MS = 2_147_483_647;
   const requestedIdleMs = Number(hubOpts.autoExitIdleMs);
@@ -589,7 +586,7 @@ export function createStudioAgentHub(hubOpts = {}) {
 
   function getClientRateLimitKey(req) {
     const remote = String(req?.socket?.remoteAddress || 'unknown');
-    if (!trustProxy) return remote;
+    if (!hasTrustedProxyHeader(req)) return remote;
     const raw = req?.headers?.[trustProxyHeader];
     if (trustProxyHeader === 'x-forwarded-for') {
       // The directly trusted proxy appends the peer address after any incoming entries.
@@ -605,7 +602,19 @@ export function createStudioAgentHub(hubOpts = {}) {
     const now = Date.now();
     const cutoff = now - pairingRateWindowMs;
     const prev = pairingFailuresByClient.get(clientKey);
-    if (!prev || prev.length === 0) return { limited: false, retryAfterSec: 0 };
+    if (!prev) {
+      // Insertion order is last failure time. Only expired windows can make room for a
+      // new source; otherwise even a full table cannot reset an existing client's limit.
+      if (pairingFailuresByClient.size >= MAX_PAIRING_CLIENTS) {
+        const [oldestKey, oldest] = pairingFailuresByClient.entries().next().value;
+        const remainingMs = oldest.at(-1) - cutoff;
+        if (remainingMs > 0) {
+          return { limited: true, retryAfterSec: Math.ceil(remainingMs / 1000) };
+        }
+        pairingFailuresByClient.delete(oldestKey);
+      }
+      return { limited: false, retryAfterSec: 0 };
+    }
     const recent = prev.filter((ts) => ts > cutoff);
     if (recent.length === 0) {
       pairingFailuresByClient.delete(clientKey);
@@ -624,17 +633,13 @@ export function createStudioAgentHub(hubOpts = {}) {
   }
 
   function recordPairingFailure(clientKey) {
-    if (!clientKey) return;
+    // Re-check after asynchronous session lookup: another request may have filled the slot.
+    if (!clientKey || checkPairingRateLimit(clientKey).limited) return;
     const now = Date.now();
-    const cutoff = now - pairingRateWindowMs;
-    const prev = pairingFailuresByClient.get(clientKey) || [];
-    const recent = prev.filter((ts) => ts > cutoff);
+    const recent = pairingFailuresByClient.get(clientKey) || [];
     recent.push(now);
+    pairingFailuresByClient.delete(clientKey);
     pairingFailuresByClient.set(clientKey, recent);
-    if (pairingFailuresByClient.size > 2000) {
-      const firstKey = pairingFailuresByClient.keys().next().value;
-      if (firstKey) pairingFailuresByClient.delete(firstKey);
-    }
   }
 
   function registerCancelKey(cancelKey, requestId) {
@@ -655,13 +660,37 @@ export function createStudioAgentHub(hubOpts = {}) {
     if (set.size === 0) mcpCancelKeyToRpcIds.delete(cancelKey);
   }
 
-  function cancelPendingRpc(requestId, reason = 'cancelled', errorMessage) {
-    const pending = pendingRpcs.get(requestId);
-    if (!pending) return false;
+  function finishPendingRpc(requestId, pending) {
     clearTimeout(pending.timer);
     if (pending.graceTimer) clearTimeout(pending.graceTimer);
     pendingRpcs.delete(requestId);
-    if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, requestId);
+    unregisterCancelKey(pending.mcpCancelKey, requestId);
+  }
+
+  function interruptPendingRpc(requestId, pending, message) {
+    finishPendingRpc(requestId, pending);
+    const error = new Error(message);
+    if (tracksWorkspaceCommit(pending.method)) {
+      error.commitStatus = 'unknown';
+      error.message += ' (commit status unknown; inspect current workspace state before retrying).';
+    }
+    pending.reject(error);
+  }
+
+  function cancelPendingRpc(requestId, reason = 'cancelled', errorMessage) {
+    const pending = pendingRpcs.get(requestId);
+    if (!pending) return false;
+    // A second cancellation must neither drop a late result nor extend the original deadline.
+    if (pending.graceTimer) return true;
+    clearTimeout(pending.timer);
+    const message = errorMessage || `UI Studio browser RPC was ${reason}`;
+    if (commitGraceMs > 0 && tracksWorkspaceCommit(pending.method)) {
+      pending.graceTimer = setTimeout(() => {
+        interruptPendingRpc(requestId, pending, message);
+      }, commitGraceMs);
+    } else {
+      interruptPendingRpc(requestId, pending, message);
+    }
     const targetSession = sessions.get(pending.sessionId);
     if (targetSession) {
       try {
@@ -678,7 +707,6 @@ export function createStudioAgentHub(hubOpts = {}) {
         // ignore socket write error on cancel
       }
     }
-    pending.reject(new Error(errorMessage || `UI Studio browser RPC was ${reason}`));
     return true;
   }
 
@@ -858,12 +886,13 @@ export function createStudioAgentHub(hubOpts = {}) {
     return crypto.timingSafeEqual(bufA, bufB);
   }
 
-  const wsBootstrapTokens = new Map(); // token -> { expiresAt: number, clientKey: string, host: string }
-  const wsBootstrapIssuanceByClient = new Map(); // clientKey -> number[] timestamps
+  // Each source has its own outstanding tickets, including its first one. Partition admission
+  // as well, so a full partition cannot take capacity from the other sources or evict them.
+  const bootstrapPartitions = Array.from({ length: 32 }, () => new Map());
+  const partitionSalt = crypto.randomBytes(16);
+  const MAX_CLIENTS_PER_PARTITION = 64;
   const WS_BOOTSTRAP_TOKEN_TTL_MS = 5 * 60 * 1000;
-  const MAX_WS_BOOTSTRAP_TOKENS = 512;
   const MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT = 8;
-  const MAX_WS_BOOTSTRAP_CLIENTS = 2048;
   const WS_BOOTSTRAP_ISSUE_WINDOW_MS = 60 * 1000;
   const WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW = 20;
 
@@ -922,23 +951,27 @@ export function createStudioAgentHub(hubOpts = {}) {
   }
 
   function normalizeHostName(rawHost) {
-    const h = String(rawHost || '').trim().toLowerCase();
-    if (!h) return '';
-    return h.startsWith('[') ? h.slice(1, h.indexOf(']')) : h.split(':')[0];
+    const host = String(rawHost || '').trim();
+    if (!host || /[\\/@?#]/.test(host)) return '';
+    try {
+      // Use URL's canonical IPv6 spelling and bracket convention for both sides.
+      return new URL(`http://${host}`).hostname;
+    } catch {
+      return '';
+    }
   }
 
-  function pruneWsBootstrapTokens(now = Date.now()) {
-    for (const [tok, info] of wsBootstrapTokens.entries()) {
-      if (now >= info.expiresAt) wsBootstrapTokens.delete(tok);
-    }
+  function bootstrapPartition(clientKey) {
+    const hash = crypto.createHmac('sha256', partitionSalt).update(clientKey).digest();
+    return bootstrapPartitions[hash[0] % bootstrapPartitions.length];
   }
 
   function issueWsBootstrapToken(req) {
     const now = Date.now();
-    pruneWsBootstrapTokens(now);
     const clientKey = req ? getClientRateLimitKey(req) : '';
-    const host = req ? String(req.headers?.host || '').trim().toLowerCase() : '';
+    const host = req?.headers?.host;
     const hostHostname = normalizeHostName(host);
+    if (host && !hostHostname) return null;
     const viaProxy = req ? hasTrustedProxyHeader(req) : Boolean(trustProxyHeader);
 
     // If allowedOrigins is configured and a request Host is supplied, compare normalized hostnames
@@ -948,65 +981,41 @@ export function createStudioAgentHub(hubOpts = {}) {
         isLoopbackHostname(hostHostname) ||
         allowedOrigins.some((origin) => {
           try {
-            return new URL(origin).hostname.toLowerCase() === hostHostname;
+            return normalizeHostName(new URL(origin).host) === hostHostname;
           } catch {
             return false;
           }
         });
-      if (!matchesAllowed) {
-        logger.warn(`[studio-agent-hub] Refusing WS bootstrap token for unlisted Host '${host}'.`);
-        return null;
-      }
+      if (!matchesAllowed) return null;
     }
 
-    // Prune expired issuance windows; never evict active rate-limited clients to prevent window reset.
-    for (const [key, timestamps] of wsBootstrapIssuanceByClient.entries()) {
-      const fresh = timestamps.filter((ts) => now - ts < WS_BOOTSTRAP_ISSUE_WINDOW_MS);
-      if (fresh.length === 0) wsBootstrapIssuanceByClient.delete(key);
-      else wsBootstrapIssuanceByClient.set(key, fresh);
+    const clients = bootstrapPartition(clientKey);
+    for (const [key, client] of clients) {
+      client.issued = client.issued.filter((ts) => now - ts < WS_BOOTSTRAP_ISSUE_WINDOW_MS);
+      for (const [ticket, entry] of client.tokens) {
+        if (entry.expiresAt <= now) client.tokens.delete(ticket);
+      }
+      if (!client.issued.length && !client.tokens.size) clients.delete(key);
+    }
+    let client = clients.get(clientKey);
+    if (!client) {
+      if (clients.size >= MAX_CLIENTS_PER_PARTITION) return null;
+      client = { tokens: new Map(), issued: [] };
+      clients.set(clientKey, client);
     }
     if (
-      clientKey &&
-      !wsBootstrapIssuanceByClient.has(clientKey) &&
-      wsBootstrapIssuanceByClient.size >= MAX_WS_BOOTSTRAP_CLIENTS
+      client.issued.length >= WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW ||
+      client.tokens.size >= MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT
     ) {
       return null;
     }
-
-    if (clientKey) {
-      const recent = (wsBootstrapIssuanceByClient.get(clientKey) || []).filter(
-        (ts) => now - ts < WS_BOOTSTRAP_ISSUE_WINDOW_MS,
-      );
-      if (recent.length >= WS_BOOTSTRAP_ISSUE_MAX_PER_WINDOW) {
-        wsBootstrapIssuanceByClient.set(clientKey, recent);
-        return null;
-      }
-      recent.push(now);
-      wsBootstrapIssuanceByClient.set(clientKey, recent);
-
-      // Cap active tokens per clientKey (oldest own token rotated first).
-      const ownTokens = [];
-      for (const [tok, info] of wsBootstrapTokens.entries()) {
-        if (info.clientKey === clientKey) ownTokens.push(tok);
-      }
-      while (ownTokens.length >= MAX_WS_BOOTSTRAP_TOKENS_PER_CLIENT) {
-        const oldestOwn = ownTokens.shift();
-        if (oldestOwn) wsBootstrapTokens.delete(oldestOwn);
-      }
-    }
-
-    // Never evict unexpired valid tokens belonging to other clients under distributed IP floods.
-    if (wsBootstrapTokens.size >= MAX_WS_BOOTSTRAP_TOKENS) {
-      return null;
-    }
-
     const token = crypto.randomBytes(24).toString('base64url');
-    wsBootstrapTokens.set(token, {
+    client.tokens.set(token, {
       expiresAt: now + WS_BOOTSTRAP_TOKEN_TTL_MS,
-      clientKey,
       hostname: hostHostname,
       viaProxy,
     });
+    client.issued.push(now);
     return token;
   }
 
@@ -1014,25 +1023,21 @@ export function createStudioAgentHub(hubOpts = {}) {
     if (typeof rawToken !== 'string') return false;
     const clean = rawToken.trim();
     if (!clean) return false;
-    const now = Date.now();
-    pruneWsBootstrapTokens(now);
-    const entry = wsBootstrapTokens.get(clean);
+    const clientKey = req ? getClientRateLimitKey(req) : '';
+    let tokens = bootstrapPartition(clientKey).get(clientKey)?.tokens;
+    // The embedding API also allows a ticket to be issued before a request is available.
+    if (!tokens?.has(clean)) tokens = bootstrapPartition('').get('')?.tokens;
+    const entry = tokens?.get(clean);
     if (!entry) return false;
-    if (now >= entry.expiresAt) {
-      wsBootstrapTokens.delete(clean);
+    if (Date.now() >= entry.expiresAt) {
+      tokens.delete(clean);
       return false;
     }
     if (req && entry.viaProxy && !hasTrustedProxyHeader(req)) {
       return false;
     }
-    if (req && entry.clientKey && getClientRateLimitKey(req) !== entry.clientKey) {
-      return false;
-    }
-    if (req && entry.hostname) {
-      const reqHostname = normalizeHostName(req.headers?.host);
-      if (reqHostname && reqHostname !== entry.hostname) return false;
-    }
-    wsBootstrapTokens.delete(clean);
+    if (entry.hostname && normalizeHostName(req?.headers?.host) !== entry.hostname) return false;
+    tokens.delete(clean);
     return true;
   }
 
@@ -1285,46 +1290,9 @@ export function createStudioAgentHub(hubOpts = {}) {
     const timeoutMs = Math.max(1000, Math.min(60000, Number(opts.timeoutMs) || 20000));
     const requestId = crypto.randomUUID();
     const mcpCancelKey = typeof opts.mcpCancelKey === 'string' ? opts.mcpCancelKey : '';
-    const configuredGraceMs =
-      typeof hubOpts.lateCommitGraceMs === 'number' && hubOpts.lateCommitGraceMs >= 0
-        ? hubOpts.lateCommitGraceMs
-        : 5000;
-    const lateCommitGraceMs =
-      method === 'apply_ops' || method === 'undo_redo' ? configuredGraceMs : 0;
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const pending = pendingRpcs.get(requestId);
-        if (!pending) return;
-        if (lateCommitGraceMs > 0 && !pending.timedOut) {
-          pending.timedOut = true;
-          const targetSession = sessions.get(pending.sessionId);
-          if (targetSession) {
-            try {
-              targetSession.socket.write(
-                encodeWsText(JSON.stringify({ type: 'rpc_cancel', requestId, reason: 'timeout' })),
-              );
-            } catch {
-              // ignore socket write error on cancel
-            }
-          }
-          // Hold pending so a late alreadyCommitted result resolves cleanly instead of prompting duplicate retries.
-          pending.graceTimer = setTimeout(() => {
-            const stale = pendingRpcs.get(requestId);
-            if (!stale) return;
-            pendingRpcs.delete(requestId);
-            if (stale.mcpCancelKey) unregisterCancelKey(stale.mcpCancelKey, requestId);
-            stale.reject(
-              Object.assign(
-                new Error(
-                  `UI Studio browser RPC timed out after ${timeoutMs}ms (commit status unknown; inspect current workspace state before retrying).`,
-                ),
-                { commitStatus: 'unknown' },
-              ),
-            );
-          }, lateCommitGraceMs);
-          return;
-        }
         cancelPendingRpc(
           requestId,
           'timeout',
@@ -1339,7 +1307,6 @@ export function createStudioAgentHub(hubOpts = {}) {
         reject,
         timer,
         graceTimer: null,
-        timedOut: false,
         ...(mcpCancelKey ? { mcpCancelKey } : {}),
       });
       if (mcpCancelKey) registerCancelKey(mcpCancelKey, requestId);
@@ -1563,13 +1530,15 @@ export function createStudioAgentHub(hubOpts = {}) {
             ? `code:${normalizePairingCode(effectiveCode)}`
             : '';
         const mcpCancelKey = getMcpCancelKey(cancelScope, message.id);
-        if (consumeUnmatchedCancellation(mcpSess?.unmatchedCancellations, mcpCancelKey)) {
-          throw new Error('UI Studio browser RPC was cancelled by MCP client');
-        }
-
         const mapped = mapStudioToolToRpc(name, args);
         if (!mapped) {
           throw new Error(`Unknown tool: ${String(name)}`);
+        }
+        if (consumeUnmatchedCancellation(mcpSess?.unmatchedCancellations, mcpCancelKey)) {
+          throw Object.assign(
+            new Error('UI Studio browser RPC was cancelled by MCP client'),
+            tracksWorkspaceCommit(mapped.method) ? { alreadyCommitted: false } : {},
+          );
         }
 
         const reqSeq = mcpSess ? ++mcpSess.dispatchSeq : 0;
@@ -1643,33 +1612,11 @@ export function createStudioAgentHub(hubOpts = {}) {
         body: {
           jsonrpc: '2.0',
           id: message.id,
-          result: {
-            isError: true,
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(
-                  {
-                    ok: false,
-                    error: err instanceof Error ? err.message : String(err),
-                    ...(err && typeof err === 'object' && typeof err.alreadyCommitted === 'boolean'
-                      ? {
-                          alreadyCommitted: err.alreadyCommitted,
-                          commitStatus: err.alreadyCommitted ? 'committed' : 'not_committed',
-                        }
-                      : err && typeof err === 'object' && typeof err.commitStatus === 'string'
-                        ? { commitStatus: err.commitStatus }
-                        : {}),
-                    ...(err && typeof err === 'object' && err.partialResult !== undefined
-                      ? { partialResult: err.partialResult }
-                      : {}),
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          },
+          result: formatMcpToolResult({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+            ...rpcCommitDetails(err),
+          }),
         },
       };
     }
@@ -1870,6 +1817,7 @@ export function createStudioAgentHub(hubOpts = {}) {
         mcpPath: '/mcp',
         isRemote: !loopback,
         requirePairingCode: requireCode,
+        requireWsBootstrap,
         autoExitIdleMs,
       });
       return true;
@@ -1997,7 +1945,10 @@ export function createStudioAgentHub(hubOpts = {}) {
           try {
             const mcpCancelKey = getStudioRpcCancelKey(clientKey, body.cancelKey);
             if (consumeUnmatchedCancellation(unmatchedRpcCancellations, mcpCancelKey)) {
-              throw new Error('UI Studio browser RPC was cancelled by MCP client');
+              throw Object.assign(
+                new Error('UI Studio browser RPC was cancelled by MCP client'),
+                tracksWorkspaceCommit(method) ? { alreadyCommitted: false } : {},
+              );
             }
             let selectedSessionId = '';
             const result = await invokeSessionRpc(method, body.params ?? {}, {
@@ -2039,19 +1990,7 @@ export function createStudioAgentHub(hubOpts = {}) {
               {
                 ok: false,
                 error: rpcErr instanceof Error ? rpcErr.message : String(rpcErr),
-                ...(rpcErr &&
-                typeof rpcErr === 'object' &&
-                typeof rpcErr.alreadyCommitted === 'boolean'
-                  ? {
-                      alreadyCommitted: rpcErr.alreadyCommitted,
-                      commitStatus: rpcErr.alreadyCommitted ? 'committed' : 'not_committed',
-                    }
-                  : rpcErr && typeof rpcErr === 'object' && typeof rpcErr.commitStatus === 'string'
-                    ? { commitStatus: rpcErr.commitStatus }
-                    : {}),
-                ...(rpcErr && typeof rpcErr === 'object' && rpcErr.partialResult !== undefined
-                  ? { partialResult: rpcErr.partialResult }
-                  : {}),
+                ...rpcCommitDetails(rpcErr),
                 ...(requireCode ? {} : { sessions: listPublicSessions(false) }),
               },
               retryHeaders,
@@ -2141,7 +2080,16 @@ export function createStudioAgentHub(hubOpts = {}) {
         : '';
 
       const wsLoopback = isLoopbackRequest(req, trustProxyHeader);
-      if (!wsLoopback) {
+      const wsBootstrapToken = protocolBootstrapToken || urlObj.searchParams.get('wsToken') || '';
+      if (requireWsBootstrap) {
+        // Published launchers require a ticket even on the local interface. A pairing code
+        // selects an existing tab for MCP; it does not authorize opening a new one.
+        if (!consumeWsBootstrapToken(wsBootstrapToken, req)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      } else if (!wsLoopback) {
         // Guard against DNS rebinding, spoofed Origin headers, and unauthenticated remote WS tab injection:
         // non-loopback upgrades must present either:
         //   (a) a single-use server-issued wsToken (via Sec-WebSocket-Protocol `ws-token.<tok>` or query fallback),
@@ -2154,7 +2102,6 @@ export function createStudioAgentHub(hubOpts = {}) {
           socket.destroy();
           return;
         }
-        const wsBootstrapToken = protocolBootstrapToken || urlObj.searchParams.get('wsToken') || '';
         const wsResumeToken =
           urlObj.searchParams.get('resumeToken') ||
           String(req.headers['x-studio-resume-token'] || '');
@@ -2343,10 +2290,7 @@ export function createStudioAgentHub(hubOpts = {}) {
           if (msg.type === 'rpc_result' && typeof msg.requestId === 'string') {
             const pending = pendingRpcs.get(msg.requestId);
             if (!pending || pending.sessionId !== sessionId) return;
-            clearTimeout(pending.timer);
-            if (pending.graceTimer) clearTimeout(pending.graceTimer);
-            pendingRpcs.delete(msg.requestId);
-            if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, msg.requestId);
+            finishPendingRpc(msg.requestId, pending);
             if (msg.ok === true) {
               pending.resolve(msg.result);
               return;
@@ -2357,15 +2301,11 @@ export function createStudioAgentHub(hubOpts = {}) {
                   ? msg.error
                   : 'Studio browser execution failed',
               ),
-              {
-                ...(typeof msg.alreadyCommitted === 'boolean'
-                  ? {
-                      alreadyCommitted: msg.alreadyCommitted,
-                      commitStatus: msg.alreadyCommitted ? 'committed' : 'not_committed',
-                    }
-                  : {}),
-                ...(msg.result !== undefined ? { partialResult: msg.result } : {}),
-              },
+              rpcCommitDetails({
+                alreadyCommitted: msg.alreadyCommitted,
+                commitStatus: tracksWorkspaceCommit(pending.method) ? 'unknown' : undefined,
+                partialResult: msg.result,
+              }),
             );
             pending.reject(resultError);
           }
@@ -2388,11 +2328,7 @@ export function createStudioAgentHub(hubOpts = {}) {
           }
           for (const [reqId, pending] of pendingRpcs.entries()) {
             if (pending.sessionId === sessionId) {
-              clearTimeout(pending.timer);
-              if (pending.graceTimer) clearTimeout(pending.graceTimer);
-              pendingRpcs.delete(reqId);
-              if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, reqId);
-              pending.reject(new Error('UI Studio browser tab disconnected during RPC'));
+              interruptPendingRpc(reqId, pending, 'UI Studio browser tab disconnected during RPC');
             }
           }
           evaluateIdleExit();
@@ -2412,10 +2348,7 @@ export function createStudioAgentHub(hubOpts = {}) {
   function closeAll() {
     clearIdleExitTimer();
     for (const [reqId, pending] of pendingRpcs.entries()) {
-      clearTimeout(pending.timer);
-      if (pending.graceTimer) clearTimeout(pending.graceTimer);
-      if (pending.mcpCancelKey) unregisterCancelKey(pending.mcpCancelKey, reqId);
-      pending.reject(new Error('Studio Agent Hub closed'));
+      interruptPendingRpc(reqId, pending, 'Studio Agent Hub closed');
     }
     pendingRpcs.clear();
     mcpCancelKeyToRpcIds.clear();
@@ -2437,6 +2370,8 @@ export function createStudioAgentHub(hubOpts = {}) {
     resumeWaiters.clear();
     mcpHttpSessions.clear();
     stdioSessions.clear();
+    pairingFailuresByClient.clear();
+    for (const clients of bootstrapPartitions) clients.clear();
   }
 
   return {

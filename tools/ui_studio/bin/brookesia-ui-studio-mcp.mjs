@@ -24,10 +24,13 @@ import { detectAppProjectContext } from './studio-workspace-fs.mjs';
 import {
   formatMcpToolResult,
   mapStudioToolToRpc,
+  rpcCommitDetails,
+  STUDIO_COMMIT_GRACE_MS,
   STUDIO_MCP_INSTRUCTIONS,
   STUDIO_MCP_RESOURCES,
   STUDIO_MCP_TOOLS,
   STUDIO_PKG_VERSION,
+  tracksWorkspaceCommit,
 } from './studio-mcp-schema.mjs';
 
 export { STUDIO_MCP_RESOURCES, STUDIO_MCP_TOOLS };
@@ -42,12 +45,12 @@ function redactUrlCredentials(rawUrl, baseUrl) {
     const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
     parsed.username = '';
     parsed.password = '';
-    for (const key of ['code', 'pairingCode', 'sessionCode', 'token']) {
+    for (const key of ['code', 'pairingCode', 'sessionCode', 'token', 'accessToken']) {
       parsed.searchParams.delete(key);
     }
     return parsed.toString();
   } catch {
-    return String(rawUrl).replace(/([?&](?:code|pairingCode|sessionCode|token)=)[^&#]*/gi, '$1***');
+    return String(rawUrl).replace(/([?&](?:code|pairingCode|sessionCode|token|accessToken)=)[^&#]*/gi, '$1***');
   }
 }
 
@@ -452,6 +455,9 @@ export function createStudioMcpRuntime(cfg = {}) {
     }
     if (opts.requestKey) inflightJsonRpcUrls.set(opts.requestKey, baseUrl);
     trackStdioLease(baseUrl);
+    const tracksCommit = tracksWorkspaceCommit(method);
+    const unconfirmed = (error) =>
+      tracksCommit ? Object.assign(error, { commitStatus: 'unknown' }) : error;
     const resp = await fetchJsonWithTimeout(
       `${baseUrl}/__studio_agent/rpc`,
       {
@@ -469,13 +475,13 @@ export function createStudioMcpRuntime(cfg = {}) {
           timeoutMs,
         }),
       },
-      timeoutMs + 2000,
+      timeoutMs + (tracksCommit ? STUDIO_COMMIT_GRACE_MS : 0) + 2000,
     );
     const safeRpcBase = redactUrlCredentials(baseUrl);
     if (!resp) {
-      if (session.boundBaseUrl === baseUrl) throw boundStudioUnreachable(baseUrl);
-      throw new Error(
-        `Failed to reach UI Studio RPC endpoint at ${safeRpcBase}/__studio_agent/rpc`,
+      if (session.boundBaseUrl === baseUrl) throw unconfirmed(boundStudioUnreachable(baseUrl));
+      throw unconfirmed(
+        new Error(`Failed to reach UI Studio RPC endpoint at ${safeRpcBase}/__studio_agent/rpc`),
       );
     }
     if (resp.redirectError) {
@@ -489,12 +495,14 @@ export function createStudioMcpRuntime(cfg = {}) {
     }
     const res = resp.data;
     if (!res) {
-      throw new Error(
-        `Invalid response (HTTP ${resp.status}) from UI Studio RPC endpoint at ${safeRpcBase}/__studio_agent/rpc`,
+      throw unconfirmed(
+        new Error(
+          `Invalid response (HTTP ${resp.status}) from UI Studio RPC endpoint at ${safeRpcBase}/__studio_agent/rpc`,
+        ),
       );
     }
     if (res.ok === false) {
-      throw new Error(res.error || 'UI Studio RPC returned an error');
+      throw Object.assign(new Error(res.error || 'UI Studio RPC returned an error'), rpcCommitDetails(res));
     }
     const innerFailed = res.result && typeof res.result === 'object' && res.result.ok === false;
     if (
@@ -529,6 +537,17 @@ export function createStudioMcpRuntime(cfg = {}) {
         isCancelled: () => shuttingDown || Boolean(reqKey && cancelledJsonRpcIds.has(reqKey)),
       });
       return formatMcpToolResult(result);
+    } catch (error) {
+      // Only an explicitly undispatched call is known to have made no changes.
+      if (
+        error instanceof Error &&
+        tracksWorkspaceCommit(mapped.method) &&
+        reqKey &&
+        inflightJsonRpcUrls.get(reqKey) === ''
+      ) {
+        error.alreadyCommitted = false;
+      }
+      throw error;
     } finally {
       if (reqKey) {
         inflightJsonRpcUrls.delete(reqKey);
@@ -679,22 +698,11 @@ export function createStudioMcpRuntime(cfg = {}) {
       return {
         jsonrpc: '2.0',
         id: message.id,
-        result: {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                {
-                  ok: false,
-                  error: err instanceof Error ? err.message : String(err),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        },
+        result: formatMcpToolResult({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          ...rpcCommitDetails(err),
+        }),
       };
     }
   }

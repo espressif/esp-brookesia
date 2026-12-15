@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { listStudioImages } from '../src/agent/studio-asset-resolution.ts';
 import { createClimateHubBenchmarkBundle } from '../src/ir/benchmark-climate-hub.ts';
 import {
   allocateUniqueImageId,
@@ -534,6 +535,140 @@ describe('Brookesia UI Studio IR operations', () => {
     const nextRoot = deleted.bundle.files['root.json'] as { assets: unknown[] };
     expect(nextRoot.assets).not.toContain('images/index.json');
     expect(listImageAssetsInBundle(deleted.bundle).map((img) => img.id)).toEqual(['root_logo']);
+  });
+
+  it.each([
+    ['literal.png', 'shared.png'],
+    ['shared.png', 'shared.png'],
+    ['shared.png', '../images/shared.png'],
+    ['shared.png', '${constant.sharedSrc}'],
+  ])(
+    'deletes only the literal logo when a shared imageSet has variant-specific IDs (%s, %s)',
+    (logoSrc, sharedSrc) => {
+      const bundle = {
+        files: {
+          'root.json': {
+            version: '0.1.1',
+            assets: [{ type: 'constant', data: { sharedSrc: 'shared.png' } }],
+            variants: [
+              {
+                when: '${expr(${env.widthPx} < 700)}',
+                assets: [
+                  { type: 'constant', data: { imageId: 'banner' } },
+                  'images/shared.json',
+                  'images/literal.json',
+                  {
+                    type: 'viewScreen',
+                    id: 'home',
+                    children: [{ type: 'image', id: 'hero', imageProps: { src: '${image.banner}' } }],
+                  },
+                ],
+              },
+              {
+                when: '${expr(${env.widthPx} >= 700)}',
+                assets: [
+                  { type: 'constant', data: { imageId: 'logo' } },
+                  'images/shared.json',
+                  { type: 'viewScreen', id: 'home', children: [] },
+                ],
+              },
+            ],
+          },
+          'images/shared.json': {
+            type: 'imageSet',
+            images: [{ id: '${constant.imageId}', src: sharedSrc, width: 64, height: 64 }],
+          },
+          'images/literal.json': {
+            type: 'imageSet',
+            images: [{ id: 'logo', src: logoSrc, width: 64, height: 64 }],
+          },
+        },
+        binaryAssets: {
+          [`images/${logoSrc}`]: new Uint8Array([1]),
+          'images/shared.png': new Uint8Array([2]),
+        },
+      };
+
+      const { bundle: next, error } = deleteImageAssetFromBundle(bundle, 'logo');
+      expect(error).toBeUndefined();
+      expect(next.files['images/literal.json']).toBeUndefined();
+      const root = next.files['root.json'] as typeof bundle.files['root.json'];
+      expect(root.variants[0].assets).not.toContain('images/literal.json');
+      expect(next.files['images/shared.json']).toEqual(bundle.files['images/shared.json']);
+      expect(next.binaryAssets).toEqual({ 'images/shared.png': new Uint8Array([2]) });
+      expect(listStudioImages(next, { width: 480, height: 480, density: 1 })).toMatchObject([
+        { id: 'banner', src: 'images/shared.png' },
+      ]);
+      expect(listStudioImages(next, { width: 960, height: 480, density: 1 })).toMatchObject([
+        { id: 'logo', src: 'images/shared.png' },
+      ]);
+      expect(deleteImageAssetFromBundle(next, 'banner').error).toMatch(/referenced|引用/i);
+
+      for (const id of ['logo', '${constant.imageId}']) {
+        const blocked = deleteImageAssetFromBundle(next, id);
+        expect(blocked.error).toMatch(/ambiguous|歧义/i);
+        expect(blocked.bundle).toBe(next);
+      }
+    },
+  );
+
+  it('requires the same resolved image ID in every reachable scope, including constant chains', () => {
+    const wide = { type: 'constant', data: { imageId: '${constant.alias}', alias: 'logo' } };
+    const bundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['images/shared.json'],
+          variants: [
+            {
+              when: '${expr(${env.widthPx} < 700)}',
+              assets: [{ type: 'constant', data: { imageId: 'logo' } }],
+            },
+            { when: '${expr(${env.widthPx} >= 700)}', assets: [wide] },
+          ],
+        },
+        'images/shared.json': {
+          type: 'imageSet',
+          images: [{ id: '${constant.imageId}', src: 'shared.png' }],
+        },
+      },
+    };
+
+    const deleted = deleteImageAssetFromBundle(bundle, 'logo');
+    expect(deleted.error).toBeUndefined();
+    expect(deleted.bundle.files['images/shared.json']).toBeUndefined();
+
+    wide.data.alias = '${constant.missing}';
+    const blocked = deleteImageAssetFromBundle(bundle, 'logo');
+    expect(blocked.error).toBeTruthy();
+    expect(blocked.bundle).toBe(bundle);
+  });
+
+  it('checks a resolved image reference when the asset panel passes its authored ID', () => {
+    const bundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            { type: 'constant', data: { imageId: 'banner', picture: '${image.banner}' } },
+            'images.json',
+            {
+              type: 'viewScreen',
+              id: 'home',
+              children: [{ type: 'image', id: 'hero', imageProps: { src: '${constant.picture}' } }],
+            },
+          ],
+        },
+        'images.json': {
+          type: 'imageSet',
+          images: [{ id: '${constant.imageId}', src: 'banner.png', width: 64, height: 64 }],
+        },
+      },
+    };
+    const [authored] = listImageAssetsInBundle(bundle);
+    const blocked = deleteImageAssetFromBundle(bundle, authored.id);
+    expect(blocked.error).toMatch(/referenced|引用/i);
+    expect(blocked.bundle).toBe(bundle);
   });
 
   it.each(['missing from', 'empty from'] as const)(

@@ -561,6 +561,25 @@ export const STUDIO_MCP_RESOURCES = [
   },
 ];
 
+export const STUDIO_COMMIT_GRACE_MS = 5000;
+
+export function tracksWorkspaceCommit(method) {
+  return method === 'apply_ops' || method === 'undo_redo';
+}
+
+// Keep the same retry information on the browser RPC, HTTP MCP and stdio MCP paths.
+export function rpcCommitDetails(source) {
+  const { alreadyCommitted, commitStatus, partialResult } = source ?? {};
+  return {
+    ...(typeof alreadyCommitted === 'boolean'
+      ? { alreadyCommitted, commitStatus: alreadyCommitted ? 'committed' : 'not_committed' }
+      : commitStatus === 'unknown'
+        ? { commitStatus }
+        : {}),
+    ...(partialResult !== undefined ? { partialResult } : {}),
+  };
+}
+
 export function formatMcpToolResult(payload) {
   if (!payload || typeof payload !== 'object') {
     return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };

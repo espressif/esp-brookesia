@@ -220,12 +220,16 @@ import {
   inspectLocalProjectForSave,
   rememberLocalWorkspaceViaServer,
   pickLocalDirectoryViaServer,
+  prepareProjectDelta,
   probeLocalFsServer,
   resolveStartupWorkspacePath,
   saveLocalProjectViaServer,
   sameLocalDirectory,
+  startLocalSaveWorker,
+  submitProjectDelta,
   type LinkedLocalDirectory,
   type LocalFsServerStatus,
+  type ProjectDelta,
 } from './ir/local-directory-workspace.ts';
 import type {
   JsonUiAnimation,
@@ -780,6 +784,12 @@ function isRecoveryEditBlockMessage(message: string): boolean {
   return message === RECOVERY_EDIT_BLOCK_ZH || message === RECOVERY_EDIT_BLOCK_EN;
 }
 type DiskAutoSaveResult = { ok: true } | { ok: false; error: string };
+type DiskDraft = Pick<HydratedWorkspace, 'bundle' | 'meta' | 'projectName'> & {
+  linked: LinkedLocalDirectory;
+  generation: number;
+  delta?: ProjectDelta;
+  backedUp?: boolean;
+};
 
 type WorkspaceSwitchOptions = {
   requestSeq: number;
@@ -796,7 +806,9 @@ export function App() {
   useEffect(() => {
     let active = true;
     void probeLocalFsServer().then((result) => {
-      if (active) setStatus(result);
+      if (!active) return;
+      if (result.available) void startLocalSaveWorker();
+      setStatus(result);
     });
     return () => {
       active = false;
@@ -1673,6 +1685,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     browserBackupTimerRef.current = null;
   }
 
+  // Keep the newest draft until this exact edit is acknowledged. The debounce and exit
+  // events submit the same object, so repeated lifecycle events cannot replay a write.
+  const pendingDiskDraftRef = useRef<DiskDraft | null>(null);
+  const activeDiskSaveRef = useRef<{ draft: DiskDraft; receipt?: MessagePort } | null>(null);
+  const foregroundWritesRef = useRef(0);
+
   useEffect(() => {
     if (!diskHydratedRef.current || workspaceLoadInProgress() || crashRecoveryBackup) return;
     const generation = workspaceGenRef.current;
@@ -1685,15 +1703,18 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         crashRecoveryBackupRef.current
       )
         return;
+      const draft = pendingDiskDraftRef.current;
       const backupRes = saveWorkspaceSnapshot(projectName, bundle, sidecarMeta, activeScreenId, {
         appProjectRoot,
         linkedDirPath: linkedLocalDir?.dirPath,
         baseDiskRevision: diskRevisionRef.current,
         pendingDiskChanges: linkedLocalDir
-          ? workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta)
+          ? draft?.linked === linkedLocalDir ||
+            workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta)
           : undefined,
         runtimeSource: importedRuntimeSourceDir,
       });
+      if (draft && draft.linked === linkedLocalDir) draft.backedUp = backupRes.ok;
       if (!linkedLocalDir) {
         setSaveState({ status: backupRes.ok ? 'saved' : 'error', savedAt: backupRes.savedAt });
       }
@@ -1714,70 +1735,83 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     crashRecoveryBackup,
   ]);
 
-  // Screen selection only changes the recovery snapshot. Disk saves are serialized so each
-  // edit uses the revision returned by the previous save from this tab.
-  const diskSaveInFlightRef = useRef(false);
-  const diskSaveInFlightKeepaliveRef = useRef(false);
-  const diskSavePendingFlushRef = useRef(false);
+  function startBoundWrite(draft: DiskDraft, previous?: MessagePort) {
+    const { linked, projectName, bundle, meta, delta } = draft;
+    const write = delta
+      ? submitProjectDelta(linked.dirPath, diskRevisionRef.current, delta, previous)
+      : {
+          saved: saveLocalProjectViaServer({
+            dirPath: linked.dirPath,
+            bundle,
+            meta: { ...meta, projectName },
+            createIfMissing: false,
+            expectedRevision: diskRevisionRef.current,
+          }),
+          receipt: undefined,
+        };
+    activeDiskSaveRef.current = { draft, receipt: write.receipt };
+    return write.saved;
+  }
 
-  function queueDiskAutoSave(
-    linkedLocalDir: LinkedLocalDirectory,
-    projectName: string,
-    bundle: JsonUiPackageBundle,
-    sidecarMeta: StudioSidecarMeta,
-    saveGen = workspaceGenRef.current,
-    saveOpts?: { keepalive?: boolean },
-  ) {
-    const targetDirPath = linkedLocalDir.dirPath;
-    const savedToDisk = diskSaveChainRef.current.then(async (): Promise<DiskAutoSaveResult> => {
-      if (saveGen !== workspaceGenRef.current || boundWorkspaceRef.current !== linkedLocalDir)
+  function finishBoundWrite(draft: DiskDraft) {
+    if (activeDiskSaveRef.current?.draft !== draft) return;
+    activeDiskSaveRef.current.receipt?.close();
+    activeDiskSaveRef.current = null;
+  }
+
+  function queueDiskAutoSave(draft: DiskDraft) {
+    const { linked, projectName, bundle, meta, generation } = draft;
+    const beforeOpen = !draft.delta;
+    const targetDirPath = linked.dirPath;
+    const active = activeDiskSaveRef.current;
+    const prior = diskSaveChainRef.current;
+    if (active?.draft === draft) return prior;
+    const run = async (previous?: MessagePort): Promise<DiskAutoSaveResult> => {
+      if (generation !== workspaceGenRef.current || boundWorkspaceRef.current !== linked)
         return {
           ok: false,
           error: tr('当前绑定的工程已切换。', 'The bound project has switched.'),
         };
       if (diskConflictRef.current) return { ok: false, error: diskConflictRef.current };
       if (crashRecoveryBackupRef.current) return { ok: false, error: getRecoveryEditBlock() };
-      if (!workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, sidecarMeta)) {
-        diskSavePendingFlushRef.current = false;
+      if (activeDiskSaveRef.current?.draft === draft) return { ok: true };
+      if (!beforeOpen && pendingDiskDraftRef.current !== draft) return { ok: true };
+      if (
+        beforeOpen &&
+        !workspaceDiffersFromSnapshot(diskSnapshotRef.current, projectName, bundle, meta)
+      )
         return { ok: true };
-      }
       setSaveState((prev) => ({ ...prev, status: 'saving' }));
-      diskSaveInFlightRef.current = true;
-      diskSaveInFlightKeepaliveRef.current = saveOpts?.keepalive === true;
       try {
-        const saved = await saveLocalProjectViaServer({
-          dirPath: targetDirPath,
-          layout: 'full-studio',
-          bundle,
-          meta: { ...sidecarMeta, projectName },
-          createIfMissing: false,
-          expectedRevision: diskRevisionRef.current,
-          keepalive: saveOpts?.keepalive === true,
-          baseSnapshot: diskSnapshotRef.current,
-        });
-        if (boundWorkspaceRef.current === linkedLocalDir) {
+        // The worker serializes the actual writes. Apply their acknowledgements in order too.
+        const [, saved] = await Promise.all([prior, startBoundWrite(draft, previous)]);
+        if (boundWorkspaceRef.current === linked && generation === workspaceGenRef.current) {
           diskRevisionRef.current = saved.revision;
-          diskSnapshotRef.current = { projectName, bundle, meta: sidecarMeta };
+          diskSnapshotRef.current = { projectName, bundle, meta };
+          if (pendingDiskDraftRef.current === draft || beforeOpen) pendingDiskDraftRef.current = null;
           saveBoundBrowserBackup(targetDirPath);
-          setSaveState({ status: 'saved', savedAt: saved.savedAt });
+          if (activeDiskSaveRef.current?.draft === draft) {
+            setSaveState({ status: 'saved', savedAt: saved.savedAt });
+          }
         }
         return { ok: true };
       } catch (err) {
-        if (boundWorkspaceRef.current === linkedLocalDir) {
+        if (boundWorkspaceRef.current === linked && generation === workspaceGenRef.current) {
           if (isDiskConflict(err)) recordDiskConflict(targetDirPath, err);
           setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
         }
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       } finally {
-        diskSaveInFlightRef.current = false;
-        diskSaveInFlightKeepaliveRef.current = false;
-        // Once this save attempt finishes (either succeeded or explicitly failed), clear pending flush
-        // unless a newer debounced auto-save timer has already been scheduled.
-        if (diskAutoSaveTimerRef.current === null) {
-          diskSavePendingFlushRef.current = false;
-        }
+        finishBoundWrite(draft);
       }
-    });
+    };
+    // Submit before returning from pagehide, even if another worker job is still writing.
+    // Explicit operations and browsers without a worker continue on the foreground chain.
+    const canHandOff =
+      !beforeOpen &&
+      !foregroundWritesRef.current &&
+      (!active || (active.draft.linked === linked && active.receipt));
+    const savedToDisk = canHandOff ? run(active?.receipt) : prior.then(() => run());
     diskSaveChainRef.current = savedToDisk;
     return savedToDisk;
   }
@@ -1791,6 +1825,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   useEffect(() => {
     if (suppressNextDiskAutoSaveRef.current) {
       suppressNextDiskAutoSaveRef.current = false;
+      pendingDiskDraftRef.current = null;
       return;
     }
     if (
@@ -1801,11 +1836,33 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       localDirectoryOpenRef.current === switchRequestSeq.current
     )
       return;
-    const saveGen = workspaceGenRef.current;
-    diskSavePendingFlushRef.current = true;
+    const base = diskSnapshotRef.current;
+    if (!base) return;
+    // Project and compare archives during editing, never on the pagehide critical path.
+    const snapshot = { projectName, bundle, meta: sidecarMeta };
+    const active = activeDiskSaveRef.current?.draft;
+    let delta: ProjectDelta;
+    try {
+      delta = prepareProjectDelta(
+        base,
+        snapshot,
+        active?.linked === linkedLocalDir ? active.delta : undefined,
+      );
+    } catch (error) {
+      pendingDiskDraftRef.current = null;
+      console.warn('[UI Studio] Failed to prepare a local save:', error);
+      setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
+      return;
+    }
+    if (!delta.upsertEntries.length && !delta.deletePaths.length) {
+      pendingDiskDraftRef.current = null;
+      return;
+    }
+    const draft = { ...snapshot, linked: linkedLocalDir, generation: workspaceGenRef.current, delta };
+    pendingDiskDraftRef.current = draft;
     const timer = window.setTimeout(() => {
       diskAutoSaveTimerRef.current = null;
-      queueDiskAutoSave(linkedLocalDir, projectName, bundle, sidecarMeta, saveGen);
+      void queueDiskAutoSave(draft);
     }, 350);
     diskAutoSaveTimerRef.current = timer;
     return () => {
@@ -1825,7 +1882,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   appProjectRootRef.current = appProjectRoot;
 
   useEffect(() => {
-    const flushPendingPersistence = (preferSerializedQueue = false) => {
+    const flushPendingPersistence = () => {
       if (!diskHydratedRef.current || workspaceLoadInProgress() || crashRecoveryBackupRef.current) {
         return;
       }
@@ -1837,16 +1894,22 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const curAppRoot = appProjectRootRef.current;
       const curRuntimeSource = importedRuntimeSourceDirRef.current;
 
-      const hadPendingDisk = diskAutoSaveTimerRef.current !== null;
+      const draft = pendingDiskDraftRef.current;
+      if (draft && draft.linked === curLinked && !diskConflictRef.current) {
+        cancelDiskAutoSaveTimer();
+        void queueDiskAutoSave(draft);
+      }
       const hadPendingBackup = browserBackupTimerRef.current !== null;
+      if (!hadPendingBackup && draft?.backedUp && draft.linked === curLinked) return;
       const hasUnsavedDiskChanges = Boolean(
         curLinked &&
-          workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta),
+          (draft?.linked === curLinked ||
+            workspaceDiffersFromSnapshot(diskSnapshotRef.current, curName, curBundle, curMeta)),
       );
       if (hadPendingBackup) {
         cancelBrowserBackupTimer();
       }
-      if (hadPendingBackup || hadPendingDisk || diskSaveInFlightRef.current || hasUnsavedDiskChanges) {
+      if (hadPendingBackup || hasUnsavedDiskChanges) {
         const backupRes = saveWorkspaceSnapshot(curName, curBundle, curMeta, curScreen, {
           appProjectRoot: curAppRoot,
           linkedDirPath: curLinked?.dirPath,
@@ -1854,57 +1917,23 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           pendingDiskChanges: curLinked ? hasUnsavedDiskChanges : undefined,
           runtimeSource: curRuntimeSource,
         });
+        if (draft && draft.linked === curLinked) draft.backedUp = backupRes.ok;
         if (!backupRes.ok) {
           console.warn('[UI Studio] Failed to flush browser recovery snapshot on exit.');
           setSaveState((prev) => ({ status: 'error', savedAt: prev.savedAt }));
         }
       }
-      // Key disk flush off `diskSavePendingFlushRef` (covering both pending debounce AND hidden->pagehide
-      // in-flight transitions) without racing an already-in-flight save on the same expectedRevision
-      // and without silently retrying an earlier disk save that already failed.
-      if (
-        curLinked &&
-        !diskConflictRef.current &&
-        hasUnsavedDiskChanges &&
-        (hadPendingDisk || diskSavePendingFlushRef.current)
-      ) {
-        if (hadPendingDisk) cancelDiskAutoSaveTimer();
-        if (preferSerializedQueue) {
-          // On visibilitychange('hidden'), delta save uses keepalive:true for <= 60 KiB deltas (even
-          // on large binary-rich projects) while preserving strict serialization on diskSaveChainRef.
-          void queueDiskAutoSave(curLinked, curName, curBundle, curMeta, workspaceGenRef.current, {
-            keepalive: true,
-          });
-        } else if (!diskSaveInFlightRef.current && !diskSaveInFlightKeepaliveRef.current) {
-          diskSavePendingFlushRef.current = false;
-          void saveLocalProjectViaServer({
-            dirPath: curLinked.dirPath,
-            layout: 'full-studio',
-            bundle: curBundle,
-            meta: { ...curMeta, projectName: curName },
-            createIfMissing: false,
-            expectedRevision: diskRevisionRef.current,
-            keepalive: true,
-            baseSnapshot: diskSnapshotRef.current,
-          }).catch((err) => {
-            console.warn('[UI Studio] Best-effort disk flush on unload failed:', err);
-          });
-        }
-      }
     };
 
-    const onPageExit = () => flushPendingPersistence(false);
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushPendingPersistence(true);
-      }
+      if (document.visibilityState === 'hidden') flushPendingPersistence();
     };
-    window.addEventListener('pagehide', onPageExit);
-    window.addEventListener('beforeunload', onPageExit);
+    window.addEventListener('pagehide', flushPendingPersistence);
+    window.addEventListener('beforeunload', flushPendingPersistence);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('pagehide', onPageExit);
-      window.removeEventListener('beforeunload', onPageExit);
+      window.removeEventListener('pagehide', flushPendingPersistence);
+      window.removeEventListener('beforeunload', flushPendingPersistence);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
@@ -2442,7 +2471,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         isAgentRequest,
         isCancelled,
         signal,
-      }: { isAgentRequest: boolean; isCancelled: () => boolean; signal?: AbortSignal },
+        onCommit,
+      }: {
+        isAgentRequest: boolean;
+        isCancelled: () => boolean;
+        signal?: AbortSignal;
+        onCommit?: (steps: number) => void;
+      },
     ): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> => {
       const previousBridge = bridgeRef.current;
       const hadHealthyBridge = Boolean(previousBridge);
@@ -2553,6 +2588,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         bundleRef.current = targetEntry.bundle;
         sidecarMetaRef.current = effectiveTargetMeta;
         manualProjectNameRef.current = nextManualProjectName;
+        onCommit?.(Math.abs(targetIdx - prev.index));
         setHistoryState(nextState);
         if (resolvedProjectName !== prevProjectName) {
           projectNameRef.current = resolvedProjectName;
@@ -2963,7 +2999,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const enqueueHistoryRestore = useCallback(
     (
       action: 'undo' | 'redo' | number,
-      agentRequest?: { steps: number; isCancelled: () => boolean; signal?: AbortSignal },
+      agentRequest?: {
+        steps: number;
+        isCancelled: () => boolean;
+        signal?: AbortSignal;
+        onCommit?: (steps: number) => void;
+      },
     ): Promise<number> => {
       const run = async () => {
         const isCancelled = () => workspaceEditsBlocked() || Boolean(agentRequest?.isCancelled());
@@ -2981,6 +3022,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           isAgentRequest: Boolean(agentRequest),
           isCancelled,
           signal: agentRequest?.signal,
+          onCommit: agentRequest?.onCommit,
         });
         if (result.cancelled) return 0;
         if (!result.ok)
@@ -3249,6 +3291,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         frames: nextFrames,
         commitLabel,
         didResetProject,
+        onCommit,
       }) => {
         if (didResetProject) {
           workspaceGenRef.current += 1;
@@ -3304,6 +3347,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         sidecarMetaRef.current = nextMeta;
         projectNameRef.current = nextProjName;
         framesRef.current = nextFrames;
+        onCommit();
 
         setHistoryState(nextHistState);
         setProjectName(nextProjName);
@@ -3315,8 +3359,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         setKernelError('');
         showUndoFeedback(commitLabel, 'undo');
       },
-      restoreHistory: (action, steps, isCancelled, signal) =>
-        enqueueHistoryRestore(action, { steps, isCancelled, signal }),
+      restoreHistory: (action, steps, isCancelled, signal, onCommit) =>
+        enqueueHistoryRestore(action, { steps, isCancelled, signal, onCommit }),
       pushSimVariable: async (storeKey, value, screenIdOverride, isCancelled) => {
         if (agentSimExportRef.current.pushSimVariable) {
           return await agentSimExportRef.current.pushSimVariable(
@@ -7321,6 +7365,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       code !== undefined &&
       [
         'DISK_CONFLICT',
+        'PROJECT_LOCK_LOST',
         'PROJECT_DIR_MISSING',
         'DIRECTORY_CHANGED',
         'PROJECT_RECOVERY_REQUIRED',
@@ -7467,12 +7512,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const bound = boundWorkspaceRef.current;
       const flush =
         bound && !options?.skipBackup
-          ? queueDiskAutoSave(
-              bound,
-              projectNameRef.current,
-              bundleRef.current,
-              sidecarMetaRef.current,
-            )
+          ? queueDiskAutoSave({
+              linked: bound,
+              generation,
+              projectName: projectNameRef.current,
+              bundle: bundleRef.current,
+              meta: sidecarMetaRef.current,
+            })
           : undefined;
       const saved = await (flush ?? diskSaveChainRef.current);
       if (!canCommit()) return;
@@ -7484,6 +7530,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           boundWorkspaceRef.current === bound &&
           sameLocalDirectory(dirPath, bound.dirPath, localFsStatus.platform)
         ) {
+          // The explicit reopen reported a failure. Preserve recovery and the unmodified
+          // on-disk version for the user's choice instead of retrying that action on reload.
+          pendingDiskDraftRef.current = null;
           const backup = saveBoundBrowserBackup(bound.dirPath);
           throw new Error(
             tr(
@@ -7545,6 +7594,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           },
         ));
       if (!chosenPath || !isCurrent()) return;
+      foregroundWritesRef.current++;
+      let foreground = true;
       const pending = diskSaveChainRef.current.then(async () => {
         if (!isCurrent()) return;
         if (crashRecoveryBackupRef.current) throw new Error(getRecoveryEditBlock());
@@ -7613,20 +7664,55 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         const snapshot = historyRef.current.stack[historyRef.current.index];
         const snapshotName = projectNameRef.current;
         let saved: Awaited<ReturnType<typeof saveLocalProjectViaServer>>;
+        let boundDraft: DiskDraft | undefined;
         try {
-          saved = await saveLocalProjectViaServer({
-            dirPath: sameBound && bound ? bound.dirPath : chosenPath,
-            layout,
-            bundle: snapshot.bundle,
-            meta: { ...snapshot.meta, projectName: snapshotName },
-            createIfMissing: !isFull || (!sameBound && !existing),
-            expectedRevision,
-          });
+          if (sameBound && bound && diskSnapshotRef.current) {
+            // A manual save to the bound folder participates in the same revision chain.
+            // New edits can be handed off behind it even if the tab closes mid-write.
+            const current = {
+              bundle: snapshot.bundle,
+              meta: snapshot.meta,
+              projectName: snapshotName,
+            };
+            const draft = pendingDiskDraftRef.current;
+            if (
+              draft?.linked === bound &&
+              draft.generation === generation &&
+              draft.bundle === current.bundle &&
+              draft.meta === current.meta &&
+              draft.projectName === snapshotName
+            ) {
+              boundDraft = draft;
+              cancelDiskAutoSaveTimer();
+            } else {
+              boundDraft = {
+                ...current,
+                linked: bound,
+                generation,
+                delta: prepareProjectDelta(diskSnapshotRef.current, current),
+              };
+            }
+            const write = startBoundWrite(boundDraft);
+            foreground = false;
+            foregroundWritesRef.current--;
+            saved = await write;
+          } else {
+            saved = await saveLocalProjectViaServer({
+              dirPath: chosenPath,
+              layout,
+              bundle: snapshot.bundle,
+              meta: { ...snapshot.meta, projectName: snapshotName },
+              createIfMissing: !isFull || (!sameBound && !existing),
+              expectedRevision,
+            });
+          }
         } catch (error) {
           if (bound && sameBound && boundWorkspaceRef.current === bound && isDiskConflict(error)) {
             recordDiskConflict(bound.dirPath, error);
           }
           throw error;
+        } finally {
+          if (boundDraft) finishBoundWrite(boundDraft);
         }
 
         const sameActiveBinding = sameBound && boundWorkspaceRef.current === bound;
@@ -7638,9 +7724,10 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           };
           if (sameActiveBinding) {
             diskRevisionRef.current = saved.revision;
+            if (pendingDiskDraftRef.current === boundDraft) pendingDiskDraftRef.current = null;
             diskConflictRef.current = null;
             setDiskConflictNotice(null);
-            setSaveState({ status: 'saved', savedAt: saved.savedAt });
+            if (!activeDiskSaveRef.current) setSaveState({ status: 'saved', savedAt: saved.savedAt });
           } else {
             workspaceGenRef.current += 1;
             commitDiskWorkspace({ ...saved, detectedLayout: saved.layout });
@@ -7671,7 +7758,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           });
         }
       });
-      diskSaveChainRef.current = pending.catch(() => undefined);
+      diskSaveChainRef.current = pending.catch(() => undefined).finally(() => {
+        if (foreground) foregroundWritesRef.current--;
+      });
       await pending;
     } catch (err) {
       if (isCurrent()) {

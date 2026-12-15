@@ -21,6 +21,7 @@ import {
   detectAppProjectContext,
   getLocalProjectInfo,
   openLocalProjectDirectory,
+  saveDeltaLocalProjectDirectory,
   saveLocalProjectDirectory,
   startProjectFolderOpener,
 } from '../bin/studio-workspace-fs.mjs';
@@ -34,6 +35,7 @@ import {
 import {
   inspectLocalProjectForSave,
   persistWorkspaceSelection,
+  prepareProjectDelta,
   resolveStartupWorkspacePath,
 } from '../src/ir/local-directory-workspace.ts';
 import {
@@ -362,7 +364,8 @@ async function withBrowserStudio(
   try {
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
+      const context = await browser.newContext({ viewport: { width: 1520, height: 920 }, locale: 'zh-CN' });
+      const page = await context.newPage();
       page.setDefaultTimeout(10_000);
       await page.route('**/__studio_fs/workspace-selection', (route) =>
         route.fulfill({ json: { ok: true } }),
@@ -767,10 +770,15 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         const root = path.join(original.dirPath, 'runtime', 'root.json');
         fs.appendFileSync(root, '\n');
         const name = page.getByTestId('project-name-input');
+        const saving = page.context().waitForEvent('response', (response) =>
+          response.url().endsWith('/__studio_fs/save-delta'),
+        );
         await name.fill('Unsaved edit');
-        await page
-          .getByText('The target project already exists or changed on disk.', { exact: false })
-          .waitFor();
+        const response = await saving;
+        expect(response.status()).toBe(409);
+        const conflict = await response.json();
+        expect(conflict).toMatchObject({ code: 'DISK_CONFLICT', error: expect.any(String) });
+        await page.getByText(conflict.error, { exact: false }).waitFor();
         await page.getByTestId('btn-open-import').click();
         await page.getByTestId('input-open-local-dir').fill(next.dirPath);
         await page.getByTestId('btn-confirm-open-local-dir').click();
@@ -915,6 +923,157 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     });
   });
 
+  it('rejects malformed delta entries before applying any of the other changes', () => {
+    const dirPath = makeTempDir('studio-invalid-delta-');
+    const { revision } = saveBrowserProject(dirPath, 'home');
+    const draft = { dirPath, expectedRevision: revision };
+    for (const bad of [
+      { upsertEntries: {} },
+      { upsertEntries: [null] },
+      { upsertEntries: [{ path: 'runtime/a.bin', base64: 12 }] },
+      { upsertEntries: [{ path: 'runtime/a.bin', base64: '!!' }] },
+      { upsertEntries: [{ path: 'runtime/a.bin', base64: 'YQ==' }, { path: 'runtime/b.bin' }] },
+      {
+        upsertEntries: [{ path: 'runtime/a.bin', base64: 'YQ==' }],
+        deletePaths: ['runtime/A.bin'],
+      },
+      { deletePaths: 'runtime/home.json' },
+      { deletePaths: [null] },
+      { deletePaths: ['/runtime/home.json'] },
+    ]) {
+      expect(() => saveDeltaLocalProjectDirectory({ ...draft, ...bad })).toThrow(
+        expect.objectContaining({ statusCode: 400 }),
+      );
+    }
+    expect(openLocalProjectDirectory(dirPath).revision).toBe(revision);
+  });
+
+  it('includes reversions of in-flight edits, additions and deletions in the next delta', () => {
+    const files = { 'root.json': { version: '0.1.1', assets: [] } };
+    const media = new Uint8Array(150 * 1024);
+    const base = {
+      meta: { projectName: 'Original' } as StudioSidecarMeta,
+      bundle: { files, binaryAssets: { 'media.bin': media, 'old.bin': Uint8Array.of(1) } },
+    };
+    const first = prepareProjectDelta(base, {
+      meta: { ...base.meta, projectName: 'Temporary' },
+      bundle: { files, binaryAssets: { 'media.bin': media, 'new.bin': Uint8Array.of(2) } },
+    });
+    const revert = prepareProjectDelta(base, base, first);
+    expect(revert.deletePaths).toEqual(['runtime/new.bin']);
+    expect(revert.upsertEntries.map((entry) => entry.path)).toEqual([
+      'runtime/old.bin',
+      'studio.meta.json',
+    ]);
+    expect(revert.upsertEntries[0].base64).toBe('AQ==');
+  });
+
+  async function openAutoSaveFixture(page: import('playwright').Page, url: string) {
+    const { dirPath } = saveBrowserProject(makeTempDir('studio-page-exit-'), 'exit');
+    await page.route('**/__studio_fs/status', (route) =>
+      route.fulfill({ json: { ok: true, available: true, startupProjectDir: dirPath } }),
+    );
+    await page.goto(url);
+    await page.getByTestId('screen-tab-exit').waitFor();
+    const readName = () => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(dirPath, 'studio.meta.json'), 'utf8')).projectName;
+      } catch {
+        return undefined; // The transaction may be replacing the file.
+      }
+    };
+    return { readName, name: page.getByTestId('project-name-input') };
+  }
+
+  it.skipIf(!hasBrowserStudio)('advances the bound revision across pagehide and pageshow', async () => {
+    await withBrowserStudio(async (page, url) => {
+      const { name, readName } = await openAutoSaveFixture(page, url);
+      await name.fill('Before suspension');
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+      await expect.poll(readName).toBe('Before suspension');
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+      await name.fill('After resuming');
+      await expect.poll(readName).toBe('After resuming');
+    });
+  });
+
+  it.skipIf(!hasBrowserStudio)('retries a failed background autosave at the next lifecycle flush', async () => {
+    await withBrowserStudio(async (page, url) => {
+      const { name, readName } = await openAutoSaveFixture(page, url);
+      await page.context().route('**/__studio_fs/{save,save-delta}', (route) =>
+        route.fulfill({ status: 500, json: { error: 'Temporary write failure' } }), { times: 1 });
+      await name.fill('Retry this draft');
+      await page.locator('[data-testid="project-save-status"].error').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await expect.poll(readName).toBe('Retry this draft');
+      await expect.poll(() => page.evaluate(() =>
+        Object.keys(localStorage).some((k) => k.startsWith('brookesia_ui_studio_disk_recovery_v1:')),
+      )).toBe(false);
+    });
+  });
+
+  it.skipIf(!hasBrowserStudio)('keeps saving when the browser denies Service Worker access', async () => {
+    await withBrowserStudio(async (page, url) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'serviceWorker', {
+          get() {
+            throw new DOMException('Disabled by browser policy', 'SecurityError');
+          },
+        });
+      });
+      const { name, readName } = await openAutoSaveFixture(page, url);
+      await name.fill('Fallback save');
+      await expect.poll(readName).toBe('Fallback save');
+    });
+  });
+
+  it.skipIf(!hasBrowserStudio).each(['autosave', 'manual save'])(
+    'finishes an oversized delta behind a pending %s after the editor tab closes',
+    async (mode) => {
+      await withBrowserStudio(async (page, url) => {
+        if (mode === 'manual save') {
+          await page.addInitScript(() => {
+            const schedule = window.setTimeout.bind(window);
+            window.setTimeout = (handler, delay, ...args) =>
+              schedule(handler, delay === 350 ? 60_000 : delay, ...args);
+          });
+        }
+        const { name, readName } = await openAutoSaveFixture(page, url);
+        const release = Promise.withResolvers<void>();
+        const writes: { size: number; endpoint: string }[] = [];
+        await page.context().route('**/__studio_fs/{save,save-delta}', async (route) => {
+          const request = route.request();
+          writes.push({
+            endpoint: new URL(request.url()).pathname,
+            size: request.postDataBuffer()!.length,
+          });
+          if (writes.length === 1) await release.promise;
+          await route.continue();
+        });
+        const latest = 'Latest ' + '文'.repeat(24000);
+        try {
+          await name.fill('First edit');
+          if (mode === 'manual save') {
+            await page.getByTestId('btn-open-export').click();
+            await page.getByTestId('btn-save-dir-full').click();
+            await page.locator('.modal-backdrop').getByRole('button', { name: '关闭', exact: true }).click();
+          }
+          await expect.poll(() => writes.length).toBe(1);
+          await name.fill(latest);
+          const closed = page.waitForEvent('close');
+          await page.close({ runBeforeUnload: true });
+          await closed;
+        } finally {
+          release.resolve();
+        }
+        await expect.poll(() => readName() === latest, { timeout: 8000 }).toBe(true);
+        expect(writes).toHaveLength(2);
+        expect(writes[1].endpoint).toBe('/__studio_fs/save-delta');
+        expect(writes[1].size).toBeGreaterThan(65536);
+      });
+    },
+  );
+
   it.skipIf(!hasBrowserStudio)(
     'drains the debounced disk save before reopening the bound directory',
     async () => {
@@ -965,7 +1124,9 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         expect(await name.inputValue()).toBe('Edit still in debounce');
         const reopened = openLocalProjectDirectory(original.dirPath);
         await page.evaluate(() => sessionStorage.setItem('resume-autosave', '1'));
-        const saved = page.waitForResponse('**/__studio_fs/save');
+        const saved = page.context().waitForEvent('response', (response) =>
+          response.url().endsWith('/__studio_fs/save-delta'),
+        );
         await name.fill('Edit after reopening');
         const response = await saved;
         expect(response.ok()).toBe(true);
@@ -1087,7 +1248,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
             cancel(timer);
           };
         });
-        await page.route('**/__studio_fs/save', (route) =>
+        await page.context().route('**/__studio_fs/save-delta', (route) =>
           route.fulfill({ status: 409, json: { code: 'DISK_CONFLICT', error: 'Disk changed' } }),
         );
         const name = page.getByTestId('project-name-input');
@@ -1851,11 +2012,18 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         });
         await page.goto(url);
         await page.getByTestId('screen-tab-original').waitFor();
-        await page.route('**/__studio_fs/save', (route) =>
+        // The worker can finish an autosave before the foreground flush on project switch.
+        const writes = '**/__studio_fs/{save,save-delta}';
+        await page.context().route(writes, (route) =>
           route.fulfill({ status: 500, json: { error: 'Failed to flush current edits' } }),
         );
         const name = page.getByTestId('project-name-input');
+        const autosave = page.context().waitForEvent('response', (response) =>
+          response.url().endsWith('/__studio_fs/save-delta'),
+        );
         await name.fill('Unsaved edit blocks the switch');
+        expect((await autosave).status()).toBe(500);
+        expect(openLocalProjectDirectory(original.dirPath).revision).toBe(original.revision);
         await page.getByTestId('btn-open-import').click();
         const open = async (dir: string) => {
           await page.getByTestId('input-open-local-dir').fill(dir);
@@ -1872,7 +2040,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           saveLocalProjectDirectory({ ...options, expectedRevision: exported.revision }).ok,
         ).toBe(true);
 
-        await page.unroute('**/__studio_fs/save');
+        await page.context().unroute(writes);
         let finishMark!: () => void;
         const allowMark = new Promise<void>((resolve) => {
           finishMark = resolve;
@@ -2069,7 +2237,6 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     const control = makeTempDir('studio-concurrent-selection-control-');
     const paused = path.join(control, 'paused');
     const resume = path.join(control, 'resume');
-    const progressed = path.join(control, 'progressed');
     const olderDir = path.join(control, 'older');
     const newerDir = path.join(control, 'newer');
     const startLauncher = (dirPath: string, updatedAt: number, holdRename: boolean) =>
@@ -2081,20 +2248,14 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           "import { syncBuiltinESMExports } from 'node:module';",
           'const options = JSON.parse(process.argv[1]);',
           'const rename = fs.renameSync;',
-          'const wait = Atomics.wait;',
           'if (options.holdRename) {',
           '  fs.renameSync = function (from, to) {',
           "    if (path.extname(to) === '.json') {",
           "      fs.writeFileSync(options.paused, '');",
           '      const sleeper = new Int32Array(new SharedArrayBuffer(4));',
-          '      while (!fs.existsSync(options.resume)) wait(sleeper, 0, 0, 10);',
+          '      while (!fs.existsSync(options.resume)) Atomics.wait(sleeper, 0, 0, 10);',
           '    }',
           '    return rename(from, to);',
-          '  };',
-          '} else {',
-          '  Atomics.wait = (...args) => {',
-          "    fs.writeFileSync(options.progressed, 'waiting');",
-          '    return wait(...args);',
           '  };',
           '}',
           'syncBuiltinESMExports();',
@@ -2112,7 +2273,6 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           '    body: JSON.stringify({ dirPath, updatedAt }),',
           '  });',
           '  console.log(JSON.stringify({ status: response.status, ...(await response.json()) }));',
-          "  if (!options.holdRename) fs.writeFileSync(options.progressed, 'finished');",
           '} finally { server.close(); }',
         ].join('\n'),
         JSON.stringify({
@@ -2122,7 +2282,6 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
           holdRename,
           paused,
           resume,
-          progressed,
         }),
       );
     const older = startLauncher(olderDir, 100, true);
@@ -2130,7 +2289,13 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     try {
       await expect.poll(() => fs.existsSync(paused)).toBe(true);
       newer = startLauncher(newerDir, 200, false);
-      await expect.poll(() => fs.existsSync(progressed)).toBe(true);
+      await expect
+        .poll(
+          () =>
+            fs.readdirSync(selectionStoreDir).filter((name) => name.startsWith('.studio-lock-'))
+              .length,
+        )
+        .toBe(2);
       fs.writeFileSync(resume, '');
       await expect(older.result()).resolves.toMatchObject({ status: 200, ok: true });
       await expect(newer.result()).resolves.toMatchObject({ status: 200, ok: true });
@@ -2846,14 +3011,22 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     const paused = path.join(control, 'paused');
     const resume = path.join(control, 'resume');
     const options = { dirPath, expectedRevision: revision, createIfMissing: false };
+    const srv = await startStudioStaticServer({ distDir: makeFakeStudioDist(), port: 0 });
     const first = startProjectWriter(
       { ...options, entries: projectEntries('first') },
       { paused, resume },
     );
-    let second: ReturnType<typeof startProjectWriter> | undefined;
     try {
       await expect.poll(() => fs.existsSync(paused)).toBe(true);
-      second = startProjectWriter({ ...options, entries: projectEntries('second') });
+      const next = { ...options, entries: projectEntries('second') };
+      expect(() => saveLocalProjectDirectory(next)).toThrow(
+        expect.objectContaining({ statusCode: 423, code: 'PROJECT_BUSY' }),
+      );
+      const second = fetch(`${srv.url}__studio_fs/save`, {
+        method: 'POST',
+        headers: { Origin: new URL(srv.url).origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      });
       await expect
         .poll(
           () =>
@@ -2865,14 +3038,17 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
         .toBe(2);
       fs.writeFileSync(resume, 'resume');
       expect(await first.result()).toMatchObject({ ok: true });
-      expect(await second.result()).toMatchObject({ code: 'DISK_CONFLICT' });
+      const conflict = await second;
+      expect(conflict.status).toBe(409);
+      expect(await conflict.json()).toMatchObject({ code: 'DISK_CONFLICT' });
       expect(
         JSON.parse(fs.readFileSync(path.join(dirPath, 'runtime', 'root.json'), 'utf8')).name,
       ).toBe('first');
     } finally {
       first.child.kill();
-      second?.child.kill();
-      await Promise.all([first.exited, second?.exited]);
+      await first.exited;
+      srv.agentHub.closeAll();
+      await new Promise<void>((resolve) => srv.server.close(() => resolve()));
     }
   });
 
@@ -3115,19 +3291,22 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     const { revision } = saveLocalProjectDirectory({ dirPath, entries: projectEntries('before') });
     const paused = path.join(control, 'paused');
     const resume = path.join(control, 'resume');
+    const srv = await startStudioStaticServer({ distDir: makeFakeStudioDist(), port: 0 });
     const writer = startProjectWriter(
       { dirPath, expectedRevision: revision, entries: projectEntries('after') },
       { paused, resume },
     );
-    let reader: ReturnType<typeof startWorkspaceProcess> | undefined;
     try {
       await expect.poll(() => fs.existsSync(paused)).toBe(true);
       const runtime = path.join(dirPath, 'runtime');
-      reader = startWorkspaceProcess(
-        `import { openLocalProjectDirectory } from ${JSON.stringify(workspaceFsUrl)};
-         console.log(JSON.stringify(openLocalProjectDirectory(process.argv[1])));`,
-        runtime,
+      expect(() => openLocalProjectDirectory(runtime)).toThrow(
+        expect.objectContaining({ statusCode: 423, code: 'PROJECT_BUSY' }),
       );
+      const reader = fetch(`${srv.url}__studio_fs/open`, {
+        method: 'POST',
+        headers: { Origin: new URL(srv.url).origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dirPath: runtime }),
+      });
       await expect
         .poll(
           () => fs.readdirSync(dirPath).filter((name) => name.startsWith('.studio-lock-')).length,
@@ -3136,7 +3315,9 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       expect(fs.readdirSync(runtime)).toEqual([]);
       fs.writeFileSync(resume, 'resume');
       expect(await writer.result()).toMatchObject({ ok: true });
-      const result = await reader.result();
+      const response = await reader;
+      expect(response.status).toBe(200);
+      const result = await response.json();
       expect(result).toMatchObject({
         detectedLayout: 'runtime-only',
         dirPath: fs.realpathSync.native(runtime),
@@ -3146,8 +3327,9 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       );
     } finally {
       writer.child.kill();
-      reader?.child.kill();
-      await Promise.all([writer.exited, reader?.exited]);
+      await writer.exited;
+      srv.agentHub.closeAll();
+      await new Promise<void>((resolve) => srv.server.close(() => resolve()));
     }
   });
 

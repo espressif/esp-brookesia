@@ -154,6 +154,8 @@ Local directory picking and auto-save are powered by the local Node server. When
 
 Reopening or refreshing a bound project reads from disk while the browser keeps a recovery backup in case a write fails or the tab closes unexpectedly.
 
+Studio can finish a pending auto-save after you close the tab if the browser allows background saves. Wait for **Saving…** to finish before quitting the browser or stopping the launcher. If the browser blocks background saves, keep the tab open until the write finishes.
+
 When a recovery or conflict prompt appears:
 
 - To keep the browser version, choose **Restore to Standalone Workspace** or **Save Backup to New Directory**.
@@ -263,7 +265,11 @@ Common CLI flags:
 | `--strict-port`          | Fail instead of auto-incrementing if the port is busy |
 | `--no-open`              | Print the URL in terminal without auto-opening a browser |
 | `--require-pairing-code` | Require a canvas pairing code for Agent MCP connections |
+| `--access-token <token>` | Set the browser access token instead of generating one at startup |
+| `--trusted-proxy-ips <list>` | Trust additional proxy IPs or IPv4 CIDRs when `BROOKESIA_STUDIO_TRUST_PROXY` is enabled |
 | `--auto-exit-on-idle=30` | Exit 30s after the last canvas tab disconnects and Agent is idle |
+
+When the Node launcher listens on a non-loopback address or trusts a reverse proxy, open the private launch URL containing `accessToken`, even on the same computer. Keep this URL private. The Agent uses the `/mcp` URL and the canvas pairing code, not the browser access token.
 
 ## Troubleshooting
 

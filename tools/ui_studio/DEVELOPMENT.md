@@ -87,7 +87,13 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 - `POST /mcp`（支持 `DELETE /mcp`、`OPTIONS /mcp`）：标准 Streamable HTTP MCP 接口，返回 `Mcp-Session-Id` 并支持文本 + PNG 图像块。
 - `GET /__studio_agent/config`、`/status`、`POST /__studio_agent/rpc`、`WS /__studio_agent/ws`：前端画布实时桥接与内部状态探测接口。
 
-本地目录服务使用 `/__studio_fs/*`。目录选择和读写面向本机回环访问。若自行部署并通过反向代理访问，用户以 ZIP 导入导出工程。
+本地目录服务使用 `/__studio_fs/*`。Node 启动器只在回环监听且未启用可信反代时开放同源目录读写。其他部署方式使用 ZIP 导入导出工程。
+
+HTTP 请求竞争同一工程锁时会异步等待，最长 10 秒，超时返回 `423 PROJECT_LOCKED`。直接调用同步目录 API 时，锁被占用会立即抛出 `PROJECT_BUSY`。遇到 `409 DISK_CONFLICT` 或 `PROJECT_LOCK_LOST`，先重新读取磁盘状态，勿用旧修订覆盖。
+
+本地自动保存使用 `dist/studio-save-worker.js` 在关页后继续提交增量。浏览器禁用 Service Worker 时，小请求使用 `keepalive`，超过 60 KiB 的请求只能在前台完成。退出浏览器或停止服务可能中断保存。
+
+`studio_apply_ops` 和 `studio_undo_redo` 超时或取消后，Hub 最多再等 5 秒确认画布是否已修改。HTTP 和 stdio 工具错误中的 `commitStatus` 为 `committed`、`not_committed` 或 `unknown`。若为 `committed`，先检查 `partialResult` 中已完成的操作；若为 `unknown`，先用 `studio_get_context` 核对画布，避免重复执行。提交状态指画布历史，不代表已写入磁盘。
 
 ### stdio 连接
 
@@ -116,7 +122,10 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 | `BROOKESIA_STUDIO_URL`                                                         | 指定 stdio MCP 或 `@brookesia/app-dev-plugin` 连接的 UI Studio 地址（默认 `http://127.0.0.1:5178`）                               |
 | `BROOKESIA_STUDIO_CODE`                                                        | 指定默认 6 位画布配对码，用于定位目标标签页                                                                                       |
 | `BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE`                                        | 设为 `1` 或 `true` 时（等效 `--require-pairing-code`）始终强制校验 6 位配对码，即使经由本机反代重写了 `Host` 也不免码放行         |
+| `BROOKESIA_STUDIO_ACCESS_TOKEN`                                                | Node 启动器的浏览器访问令牌，可用 `--access-token` 覆盖。非回环监听或启用可信反代时，未指定则每次启动随机生成 |
 | `BROOKESIA_STUDIO_TRUST_PROXY`                                                 | 指定一个由反代设置的客户端地址头。`1` 和 `true` 等同于 `x-forwarded-for`，取最右一项。配置头缺失或没有地址时，按 TCP 对端地址计数 |
+| `BROOKESIA_STUDIO_TRUSTED_PROXY_IPS`                                           | 除本机回环地址外，允许提供上述地址头的直连代理 IP 或 IPv4 CIDR，逗号分隔。等效启动参数为 `--trusted-proxy-ips` |
+| `BROOKESIA_STUDIO_ALLOWED_ORIGINS`                                             | 允许的额外来源，逗号分隔，例如 `https://studio.example.com,https://[2001:db8::1]:8443`。配置后，签发浏览器连接票据时也会核对非回环主机名 |
 | `BROOKESIA_STUDIO_HOST` / `BROOKESIA_STUDIO_PORT` / `BROOKESIA_STUDIO_NO_OPEN` | 覆盖 stdio MCP 自动拉起本地 Studio 时的监听地址、端口与是否打开浏览器（设为 `1` 关闭自动打开）                                    |
 | `BROOKESIA_STUDIO_AUTO_EXIT_IDLE_MS`                                           | 空闲退出等待时间，单位为毫秒，正整数启用。也可使用 `--auto-exit-on-idle=秒数`                                                     |
 
@@ -124,9 +133,9 @@ Node 启动器会使用进程中已加载的服务代码。更新 `bin/` 后，�
 
 若通过 Nginx、Caddy 等反向代理自行部署 Studio：
 
-1. 启动服务时建议显式传入 `--require-pairing-code`（或设置 `BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE=1`），避免反代把 `Host` 重写为回环地址且未透传来源头时误判为本机访问。
-2. 后端仅接受受信反代的连接时，设置 `BROOKESIA_STUDIO_TRUST_PROXY=x-forwarded-for`（也可用 `1` 或 `true`），让直连的反代将客户端地址放在 `X-Forwarded-For` 的最后一项。Nginx 可使用 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`。若反代覆写 `X-Real-IP` 或 `CF-Connecting-IP`，将变量设为对应的单一头名。
-3. 将 `/__studio_agent/ws` 配置为 WebSocket Upgrade 转发。转发时保留 `Host`，并应用第 2 步的地址头配置。
+1. 使用已构建的 `dist/` 和 Node 启动器。设置 `BROOKESIA_STUDIO_TRUST_PROXY=x-forwarded-for`，让直连反代将客户端地址放在 `X-Forwarded-For` 的最后一项。Nginx 可使用 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`。若反代覆写 `X-Real-IP` 或 `CF-Connecting-IP`，将变量设为对应的头名。反代不在本机时，用 `--trusted-proxy-ips` 指定其地址。
+2. 将 `/__studio_agent/ws` 配置为 WebSocket Upgrade 转发。页面和 WebSocket 请求都要保留 `Host`，并应用相同的地址头配置。
+3. 用 HTTPS 访问代理站点，首次打开时保留启动链接的 `?accessToken=…` 参数。浏览器通过验证后可用同站 Cookie 刷新页面。代理地址头只用于识别来源，不能代替访问令牌。不要在访问日志中记录该参数。
 4. 将 `/mcp` 转发到同一后端实例（保持 `POST` / `DELETE` / `OPTIONS` 与 `Mcp-Session-Id` / `MCP-Protocol-Version` 请求/响应头）。
 5. 强制配对模式下，`/mcp` 初始化、工具调用和 `/__studio_agent/status` 共享配对限流，超过阈值后返回 `429` 和 `Retry-After`。未携带有效 6 位配对码的工具调用返回 `401`。`/__studio_agent/status` 只返回匹配配对码的会话详情。
 

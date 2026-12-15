@@ -4733,23 +4733,25 @@ function getScopedConstantSetsForAsset(
   return sets.length > 0 ? sets : options?.strictForOrphan ? [] : fallbackSets;
 }
 
-function resolveDistinctImageIdsAcrossScopes(
-  rawId: string,
-  scopes: ReturnType<typeof listManifestScopes>,
-): Set<string> {
-  const resolvedSet = new Set<string>();
-  const trimmed = rawId.trim();
-  for (const scope of scopes) {
-    const rawMerged = mergeRawConstantMapsForAssets(scope.assets);
-    for (const constants of [scope.constants, Object.keys(rawMerged).length > 0 ? rawMerged : undefined]) {
-      if (!constants) continue;
-      const strVal = resolveStudioString(trimmed, constants);
-      if (strVal) resolvedSet.add(strVal);
-      const chained = resolveConstantChain(trimmed, constants);
-      if (chained) resolvedSet.add(chained);
+function resolveImageValuesAcrossScopes(
+  raw: string,
+  constantSetsByScope: ReturnType<typeof getPerScopeConstantSets>[],
+) {
+  if (!raw.includes('${')) return { values: new Set([raw]), unresolved: false };
+  const values = new Set<string>();
+  let unresolved = false;
+  for (const sets of constantSetsByScope) {
+    // Expanded constants and raw chains are alternative ways to resolve the same scope.
+    let resolved = false;
+    for (const constants of sets) {
+      const value = resolveStudioString(raw, constants) ?? resolveConstantChain(raw, constants);
+      if (!value || value.includes('${')) continue;
+      values.add(value);
+      resolved = true;
     }
+    if (!resolved) unresolved = true;
   }
-  return resolvedSet;
+  return { values, unresolved };
 }
 
 export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<string, number> {
@@ -4804,11 +4806,12 @@ export function countImageUsagesInBundle(bundle: JsonUiPackageBundle): Map<strin
   return counts;
 }
 
-export function deleteImageAssetFromBundle(
+function checkImageDeletionReferences(
   bundle: JsonUiPackageBundle,
+  scopes: ReturnType<typeof listManifestScopes>,
   imageId: string,
-): { bundle: JsonUiPackageBundle; error?: string } {
-  const scopes = listManifestScopes(bundle);
+  removedTokens: ReadonlySet<string>,
+) {
   const fallbackConstantSets: Array<Record<string, unknown> | undefined> =
     scopes.length > 0
       ? getPerScopeConstantSets(scopes)
@@ -4816,22 +4819,6 @@ export function deleteImageAssetFromBundle(
           getStudioConstants(bundle, { width: 480, height: 480, density: 1 }),
           ...collectRawConstantMaps(bundle),
         ];
-  const matchesTargetId = (
-    rawId: unknown,
-    constantSets: Array<Record<string, unknown> | undefined>,
-  ): boolean => {
-    if (typeof rawId !== 'string') return false;
-    const trimmed = rawId.trim();
-    if (trimmed === imageId) return true;
-    for (const constants of constantSets) {
-      const resolved = resolveStudioString(trimmed, constants);
-      if (resolved === imageId) return true;
-      const chained = resolveConstantChain(trimmed, constants);
-      if (chained === imageId) return true;
-    }
-    return false;
-  };
-  const token = `\${image.${imageId}}`;
   const checkRef = (
     node: JsonUiNode,
     constantSets: Array<Record<string, unknown> | undefined>,
@@ -4840,13 +4827,13 @@ export function deleteImageAssetFromBundle(
     visitImageUsageNodes(node, (src) => {
       if (typeof src !== 'string') return;
       const trimmed = src.trim();
-      if (trimmed === token) {
+      if (removedTokens.has(trimmed)) {
         matched = true;
         return;
       }
       for (const constants of constantSets) {
         const resolved = resolveConstantChain(trimmed, constants);
-        if (resolved === token) {
+        if (resolved && removedTokens.has(resolved)) {
           matched = true;
           return;
         }
@@ -4891,45 +4878,45 @@ export function deleteImageAssetFromBundle(
       };
     }
   }
+}
 
+export function deleteImageAssetFromBundle(
+  bundle: JsonUiPackageBundle,
+  imageId: string,
+): { bundle: JsonUiPackageBundle; error?: string } {
+  const scopes = listManifestScopes(bundle);
+  const removedTokens = new Set([`\${image.${imageId}}`]);
   const nextFiles = structuredClone(bundle.files);
   const nextBinary = { ...bundle.binaryAssets };
-  const nextScopedBundle = withBinaryAssets(nextFiles, bundle);
-  const nextScopes = listManifestScopes(nextScopedBundle);
-  const nextFallbackSets: Array<Record<string, unknown> | undefined> =
-    nextScopes.length > 0
-      ? getPerScopeConstantSets(nextScopes)
-      : [
-          getStudioConstants(nextScopedBundle, { width: 480, height: 480, density: 1 }),
-          ...collectRawConstantMaps(nextScopedBundle),
-        ];
+  // Exhaustive variants can make a base-only scope unreachable.
+  const validation = listManifestValidationScopes({ files: nextFiles });
+  const nextScopes = validation.exact ? validation.scopes : listManifestScopes({ files: nextFiles });
   const removedTargets: Array<{ dir: string; rawSrc: string; resolvedKey: string }> = [];
+  const binaryKey = (path: string) => (normalizeAssetPath(path) ?? path).toLowerCase();
   const remainingResolvedKeys = new Set<string>();
   const emptyStandaloneFiles = new Set<string>();
   const emptyInlineRefs: Array<{ container: unknown[]; imgSet: JsonUiImageSetAsset }> = [];
+  let ambiguousImageSet: string | undefined;
   for (const { dir, imgSet, filePath, inlineContainer } of collectEditableImageSets(nextFiles)) {
     const imgSetMatchingScopes = nextScopes.filter((scope) => scope.assets.includes(imgSet));
     const isOrphanImgSet = imgSetMatchingScopes.length === 0;
-    const imgSetConstantSets = isOrphanImgSet
-      ? []
-      : getScopedConstantSetsForAsset(nextScopes, nextFallbackSets, imgSet);
+    const constantSetsByScope = (isOrphanImgSet ? scopes : imgSetMatchingScopes).map((scope) =>
+      getPerScopeConstantSets([scope]),
+    );
 
-    const itemMatchesTarget = (rawId: unknown): 'match' | 'ambiguous' | 'no' => {
-      if (typeof rawId !== 'string') return 'no';
-      const trimmed = rawId.trim();
-      if (trimmed === imageId) return 'match';
-      if (!isOrphanImgSet) {
-        return matchesTargetId(trimmed, imgSetConstantSets) ? 'match' : 'no';
-      }
-      // For unregistered/orphan imageSets: single unambiguous constant resolution can be deleted;
-      // multi-variant ambiguous resolution must fail loudly instead of guessing or silently skipping.
-      const distinctResolved = resolveDistinctImageIdsAcrossScopes(trimmed, nextScopes);
-      if (!distinctResolved.has(imageId)) return 'no';
-      return distinctResolved.size === 1 ? 'match' : 'ambiguous';
-    };
-
+    const matchedItems = new Set<JsonUiImageEntry>();
     for (const item of imgSet.images) {
-      if (itemMatchesTarget(item.id) === 'ambiguous') {
+      if (typeof item.id !== 'string') continue;
+      const rawId = item.id.trim();
+      const { values: ids, unresolved } = resolveImageValuesAcrossScopes(rawId, constantSetsByScope);
+      if (rawId !== imageId && !ids.has(imageId)) continue;
+      if (ids.size === 1 && (isOrphanImgSet || !unresolved)) {
+        // The asset panel passes the authored ID; widgets refer to the resolved ID.
+        for (const id of ids) removedTokens.add(`\${image.${id}}`);
+        matchedItems.add(item);
+        continue;
+      }
+      if (isOrphanImgSet) {
         return {
           bundle,
           error: localize(
@@ -4938,11 +4925,12 @@ export function deleteImageAssetFromBundle(
           ),
         };
       }
+      // Keep shared definitions intact, but still allow independent matches to be deleted.
+      ambiguousImageSet ??= filePath ?? 'inline';
     }
 
-    const matchedItems = imgSet.images.filter((i) => itemMatchesTarget(i.id) === 'match');
-    if (matchedItems.length > 0) {
-      imgSet.images = imgSet.images.filter((i) => itemMatchesTarget(i.id) !== 'match');
+    if (matchedItems.size > 0) {
+      imgSet.images = imgSet.images.filter((item) => !matchedItems.has(item));
       for (const target of matchedItems) {
         removedTargets.push({
           dir,
@@ -4956,9 +4944,23 @@ export function deleteImageAssetFromBundle(
       }
     }
     for (const item of imgSet.images) {
-      const resolved = resolveImageBinaryKey(dir, item.src);
-      if (resolved) remainingResolvedKeys.add(resolved.toLowerCase());
+      if (typeof item.src !== 'string') continue;
+      for (const src of resolveImageValuesAcrossScopes(item.src, constantSetsByScope).values) {
+        const resolved = resolveImageBinaryKey(dir, src);
+        if (resolved) remainingResolvedKeys.add(binaryKey(resolved));
+      }
     }
+  }
+  const blocked = checkImageDeletionReferences(bundle, scopes, imageId, removedTokens);
+  if (blocked) return blocked;
+  if (ambiguousImageSet && removedTargets.length === 0) {
+    return {
+      bundle,
+      error: localize(
+        `图集 "${ambiguousImageSet}" 中的图片 "${imageId}" 在不同变体中存在 ID 歧义或无法解析，请先拆分图集或使用独立的字面量 ID`,
+        `Image "${imageId}" has an ambiguous or unresolved ID across variants in imageSet "${ambiguousImageSet}"; split the imageSet or use separate literal IDs first`,
+      ),
+    };
   }
   for (const emptyFile of emptyStandaloneFiles) {
     delete nextFiles[emptyFile];
@@ -4988,7 +4990,7 @@ export function deleteImageAssetFromBundle(
     if (idx >= 0) container.splice(idx, 1);
   }
   for (const { dir, rawSrc, resolvedKey } of removedTargets) {
-    if (resolvedKey && !remainingResolvedKeys.has(resolvedKey.toLowerCase())) {
+    if (resolvedKey && !remainingResolvedKeys.has(binaryKey(resolvedKey))) {
       delete nextBinary[resolvedKey];
       if (!dir && rawSrc !== resolvedKey) {
         delete nextBinary[rawSrc];
