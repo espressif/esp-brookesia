@@ -16,6 +16,7 @@ import {
   repairMissingConstantRefInBundle,
   updateNodeInBundle,
   updateScreenFlowInitial,
+  updateTemplateOverrideInBundle,
   upsertScreenFlowTransition,
   wireWidgetNavigateToScreen,
 } from '../src/ir/bundle-ops.ts';
@@ -612,5 +613,167 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
     const slotRootHome = detachedSlotRoot.files['screens/home.json'] as { children: Array<{ id: string; type: string }> };
     expect(slotRootHome.children[1].type).toBe('button');
     expect(slotRootHome.children[1].id).toBe('slot_root_inst');
+
+    // 6. Reject prototype pollution keys in direct props, overrides, and updateTemplateOverrideInBundle.
+    const protoBundle = {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['templates/card.json', 'screens/home.json'] },
+        'templates/card.json': {
+          type: 'viewTemplate',
+          id: 'card',
+          node: { type: 'container', style: { bgColor: '#111111' }, children: [{ type: 'label', id: 'val', labelProps: { text: 'A' } }] },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            {
+              type: 'templateRef',
+              id: 'pollute_direct',
+              templateId: 'card',
+              style: JSON.parse('{"__proto__":{"pollutedStyle":"yes"}}'),
+            },
+            {
+              type: 'templateRef',
+              id: 'pollute_ov',
+              templateId: 'card',
+              overrides: { val: JSON.parse('{"style":{"__proto__":{"pollutedOv":"yes"}}}') },
+            },
+            {
+              type: 'templateRef',
+              id: 'whitelisted_only',
+              templateId: 'card',
+              labelProps: { text: 'shouldNotAttachToContainer' },
+              templateRef: { placement: { x: '4dp', y: '8dp' }, style: { radius: '12dp' } },
+            },
+          ],
+        },
+      },
+    };
+    expect(() => detachTemplateInstanceInBundle(protoBundle, '/home/pollute_direct')).toThrow(
+      /Forbidden property key "__proto__"/i,
+    );
+    expect(({} as Record<string, unknown>).pollutedStyle).toBeUndefined();
+    expect(() => detachTemplateInstanceInBundle(protoBundle, '/home/pollute_ov')).toThrow(
+      /Forbidden property key "__proto__"/i,
+    );
+    expect(({} as Record<string, unknown>).pollutedOv).toBeUndefined();
+    expect(() =>
+      updateTemplateOverrideInBundle(
+        protoBundle,
+        '/home/whitelisted_only',
+        'val',
+        JSON.parse('{"style":{"__proto__":{"pollutedUpd":"yes"}}}'),
+      ),
+    ).toThrow(/Forbidden property key "__proto__"/i);
+    expect(({} as Record<string, unknown>).pollutedUpd).toBeUndefined();
+
+    // Non-whitelisted props (labelProps on container) are dropped, while legacy templateRef.{placement,style} survive.
+    const cleanDetached = detachTemplateInstanceInBundle(protoBundle, '/home/whitelisted_only');
+    const cleanHome = cleanDetached.files['screens/home.json'] as {
+      children: Array<{ id: string; labelProps?: unknown; placement?: Record<string, unknown>; style?: Record<string, unknown> }>;
+    };
+    expect(cleanHome.children[2].labelProps).toBeUndefined();
+    expect(cleanHome.children[2].placement).toEqual({ x: '4dp', y: '8dp' });
+    expect(cleanHome.children[2].style).toMatchObject({ bgColor: '#111111', radius: '12dp' });
+
+    // 7. Slot-wrapped nested template uses expanded relative path (without slot segment) and root-slot keeps own style/bindings.
+    const slotNestedBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['templates/inner.json', 'templates/host.json', 'screens/home.json'],
+        },
+        'templates/inner.json': {
+          type: 'viewTemplate',
+          id: 'inner_tpl',
+          node: {
+            type: 'container',
+            children: [{ type: 'label', id: 'iv', labelProps: { text: '0' }, bindings: { 'labelProps.text': 'slot_nested_key' } }],
+          },
+        },
+        'templates/host.json': {
+          type: 'viewTemplate',
+          id: 'host_tpl',
+          node: {
+            type: 'container',
+            children: [
+              {
+                type: 'slot',
+                id: 'actions',
+                children: [{ type: 'templateRef', id: 'nested', templateId: 'inner_tpl' }],
+              },
+            ],
+          },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [{ type: 'templateRef', id: 'host_inst', templateId: 'host_tpl' }],
+        },
+      },
+    };
+    const hostCatalog = listTemplatesInBundle(slotNestedBundle).find((t) => t.id === 'host_tpl');
+    expect(hostCatalog?.descendants.find((d) => d.relativePath === 'nested/iv')).toMatchObject({
+      fromNestedTemplate: true,
+      nestedTemplateId: 'inner_tpl',
+      defaultSlotId: 'actions',
+    });
+    expect(hostCatalog?.descendants.some((d) => d.relativePath.startsWith('actions/'))).toBe(false);
+    const slotNestedUnbound = detachTemplateAndUnbindInBundle(
+      slotNestedBundle,
+      '/home/host_inst',
+      'nested/iv',
+      'labelProps.text',
+    );
+    expect(diagnoseBundleCompatibility(slotNestedUnbound)).toEqual([]);
+    expect(JSON.stringify(slotNestedUnbound.files['screens/home.json'])).not.toContain('slot_nested_key');
+
+    const rootSlotBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['templates/root_slot_bound.json', 'screens/home.json'],
+        },
+        'templates/root_slot_bound.json': {
+          type: 'viewTemplate',
+          id: 'root_slot_bound',
+          node: {
+            type: 'slot',
+            id: 'main',
+            style: { bgColor: '#222222' },
+            placement: { x: '6dp', y: '10dp' },
+            bindings: { 'style.bgColor': 'root_slot_bind' },
+            children: [{ type: 'label', id: 'lbl', labelProps: { text: 'Default' } }],
+          },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            {
+              type: 'templateRef',
+              id: 'root_slot_inst',
+              templateId: 'root_slot_bound',
+              slots: { main: [{ type: 'label', id: 'supplied_lbl', labelProps: { text: 'Supplied' } }] },
+              overrides: { '.': { labelProps: { text: 'OverriddenRoot' } } },
+            },
+          ],
+        },
+      },
+    };
+    const rootSlotUnbound = detachTemplateAndUnbindInBundle(
+      rootSlotBundle,
+      '/home/root_slot_inst',
+      '.',
+      'style.bgColor',
+    );
+    const rootSlotHome = rootSlotUnbound.files['screens/home.json'] as {
+      children: Array<{ id: string; style?: Record<string, unknown>; placement?: Record<string, unknown>; bindings?: unknown; labelProps?: Record<string, unknown> }>;
+    };
+    expect(rootSlotHome.children[0].style).toMatchObject({ bgColor: '#222222' });
+    expect(rootSlotHome.children[0].placement).toEqual({ x: '6dp', y: '10dp' });
+    expect(rootSlotHome.children[0].labelProps?.text).toBe('OverriddenRoot');
+    expect(rootSlotHome.children[0].bindings).toBeUndefined();
   });
 });

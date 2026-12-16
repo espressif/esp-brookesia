@@ -22080,37 +22080,48 @@ describe('Studio Agent browser regressions', () => {
     });
     await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
     const port = (srv.address() as net.AddressInfo).port;
-    const runtime = createStudioMcpRuntime({
-      studioUrl: `http://alice:s3cr%3At@127.0.0.1:${port}/@me?email=a@b.com#section@1`,
-      autoOpen: false,
-    });
+    const validUrls = [
+      `http://alice:s3cr%3At@127.0.0.1:${port}/@me?email=a@b.com#section@1`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}/#section@1`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}/?@handle`,
+    ];
     try {
-      const resp = await runtime.handleRpcMessage({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'studio_get_context', arguments: {} },
-      });
-      const parsed = JSON.parse(resp.result.content[0].text);
-      expect(parsed).toMatchObject({ ok: true, hello: 'userinfo' });
       const expectedAuth = `Basic ${Buffer.from('alice:s3cr:t', 'utf8').toString('base64')}`;
-      expect(authHeaders.length).toBeGreaterThanOrEqual(2);
+      for (const studioUrl of validUrls) {
+        const runtime = createStudioMcpRuntime({ studioUrl, autoOpen: false });
+        try {
+          const resp = await runtime.handleRpcMessage({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'studio_get_context', arguments: {} },
+          });
+          const parsed = JSON.parse(resp.result.content[0].text);
+          expect(parsed).toMatchObject({ ok: true, hello: 'userinfo' });
+        } finally {
+          await runtime.shutdown();
+        }
+      }
+      expect(authHeaders.length).toBeGreaterThanOrEqual(6);
       expect(authHeaders.every((h) => h === expectedAuth)).toBe(true);
       expect(seenPaths.some((p) => p.startsWith('/@me/__studio_agent/status'))).toBe(true);
     } finally {
-      await runtime.shutdown();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
   });
 
-  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL, scheme-less credentials, special chars, and secret redirects', async () => {
+  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL, scheme-less credentials, encoded paths, and secret redirects', async () => {
     const cases = [
-      { url: 'http://alice:TopSecretPass99@127.0.0.1:99999', secret: 'TopSecretPass99' },
-      { url: 'http://alice:p@ssw0rd?x=1@127.0.0.1:99999', secret: 'ssw0rd' },
-      { url: 'alice:BareSecret42@127.0.0.1:99999', secret: 'BareSecret42' },
-      { url: 'http:alice:SchemeLessSlashSecret@127.0.0.1:5178/', secret: 'SchemeLessSlashSecret' },
-      { url: 'http://alice:bad%zzPass@127.0.0.1:5178', secret: 'bad%zzPass' },
-      { url: 'http://127.0.0.1:99999/?password=QuerySecret77&apiKey=KeySecret88#access_token=HashSecret99', secret: 'QuerySecret77' },
+      { url: 'http://alice:TopSecretPass99@127.0.0.1:99999', secrets: ['TopSecretPass99'] },
+      { url: 'http://alice:p@ssw0rd?x=1@127.0.0.1:99999', secrets: ['ssw0rd'] },
+      { url: 'http://alice:p@ssw0rdNoPort?x=1@127.0.0.1/', secrets: ['ssw0rdNoPort'] },
+      { url: 'alice:BareSecret42@127.0.0.1:99999', secrets: ['BareSecret42'] },
+      { url: 'http:alice:SchemeLessSlashSecret@127.0.0.1:5178/', secrets: ['SchemeLessSlashSecret'] },
+      { url: 'http://alice:bad%zzPass@127.0.0.1:5178', secrets: ['bad%zzPass'] },
+      {
+        url: 'http://127.0.0.1:99999/?jwt=JwtSec1&bearer=BearSec2&x=1;access_token=SemiSec3&next=http://bob:NestSec4@evil/#password=HashSec5',
+        secrets: ['JwtSec1', 'BearSec2', 'SemiSec3', 'NestSec4', 'HashSec5'],
+      },
     ];
     for (const c of cases) {
       const rt = createStudioMcpRuntime({ studioUrl: c.url, autoOpen: false });
@@ -22123,19 +22134,45 @@ describe('Studio Agent browser regressions', () => {
         });
         const text = res.result.content[0].text;
         expect(text).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
-        expect(text).not.toContain(c.secret);
-        expect(text).not.toContain('KeySecret88');
-        expect(text).not.toContain('HashSecret99');
+        for (const s of c.secrets) expect(text).not.toContain(s);
       } finally {
         await rt.shutdown();
       }
     }
 
-    // Redirect Locations (scheme-without-slashes, bad port, sensitive query/hash) must never echo secrets.
+    // Encoded credential-like path on unreachable host must also be redacted.
+    const tmpSrv = http.createServer();
+    await new Promise<void>((resolve) => tmpSrv.listen(0, '127.0.0.1', resolve));
+    const closedPort = (tmpSrv.address() as net.AddressInfo).port;
+    await new Promise<void>((resolve) => tmpSrv.close(() => resolve()));
+    const encPathRt = createStudioMcpRuntime({
+      studioUrl: `http://127.0.0.1:${closedPort}/alice%3ASecretPath99%40host/`,
+      autoOpen: false,
+    });
+    try {
+      const res = await encPathRt.handleRpcMessage({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'studio_get_context', arguments: {} },
+      });
+      const text = res.result.content[0].text;
+      expect(text).not.toContain('SecretPath99');
+      expect(text).toContain('<redacted-path>');
+    } finally {
+      await encPathRt.shutdown();
+    }
+
+    // Redirect Locations (no-port promoted password, encoded cred path, scheme-less, sensitive query/hash) must never echo secrets.
     const redirectCases = [
       { loc: 'http://user:dirSecret99@127.0.0.1:99999/?password=redirPw88', secrets: ['dirSecret99', 'redirPw88'] },
+      { loc: 'http://alice:p@segSecret123?x=1@127.0.0.1/', secrets: ['segSecret123'] },
+      { loc: 'http://127.0.0.1:5178/alice%3AEncPathSec%40host/', secrets: ['EncPathSec'] },
       { loc: 'http:alice:ColonSecret77@host/', secrets: ['ColonSecret77'] },
-      { loc: 'https://other.example/cb?access_token=TokLeak1&apiKey=KeyLeak2#password=HashLeak3', secrets: ['TokLeak1', 'KeyLeak2', 'HashLeak3'] },
+      {
+        loc: 'https://other.example/cb?jwt=Jwt1&bearer=Bear2&x=1;access_token=Tok3&next=http://bob:Nest4@evil/#password=Hash5',
+        secrets: ['Jwt1', 'Bear2', 'Tok3', 'Nest4', 'Hash5'],
+      },
     ];
     for (const rc of redirectCases) {
       const redirSrv = http.createServer((_req, res) => {

@@ -2190,6 +2190,11 @@ export function RichInspector({
                               matchedTemplate.asset.node.bindings &&
                                 Object.keys(matchedTemplate.asset.node.bindings).length > 0,
                             );
+                            const instanceSlots = {
+                              ...((selectedNode.templateRef as { slots?: Record<string, unknown> } | undefined)
+                                ?.slots ?? {}),
+                              ...(selectedNode.slots ?? {}),
+                            };
                             const overrideTargets = [
                               ...(rootHasBindings
                                 ? [
@@ -2200,16 +2205,18 @@ export function RichInspector({
                                       defaultNode: matchedTemplate.asset.node,
                                       fromNestedTemplate: false,
                                       nestedTemplateId: undefined as string | undefined,
+                                      defaultSlotId: undefined as string | undefined,
                                     },
                                   ]
                                 : []),
                               ...matchedTemplate.descendants.filter(
                                 (d) =>
-                                  !d.fromNestedTemplate ||
-                                  Boolean(
-                                    d.defaultNode.bindings &&
-                                      Object.keys(d.defaultNode.bindings).length > 0,
-                                  ),
+                                  !(d.defaultSlotId && Object.prototype.hasOwnProperty.call(instanceSlots, d.defaultSlotId)) &&
+                                  (!d.fromNestedTemplate ||
+                                    Boolean(
+                                      d.defaultNode.bindings &&
+                                        Object.keys(d.defaultNode.bindings).length > 0,
+                                    )),
                               ),
                             ];
                             return overrideTargets.length === 0 ? (

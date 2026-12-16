@@ -39,35 +39,65 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const SENSITIVE_URL_QUERY_KEY_RE = /(?:code|token|pass|pwd|secret|key|auth|cred|sig|session)/i;
 const SCHEME_WITHOUT_SLASHES_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\/\/)/;
 
-function hasAmbiguousCredentialsInUrl(parsed) {
+function hasAmbiguousCredentialsInUrl(rawUrl, parsed) {
   if (!parsed.username && !parsed.password) return false;
   // Detect unencoded '?' or '#' inside a password that caused WHATWG URL parsing to split
-  // the real `@host[:port]` into search/hash (e.g. `http://alice:p@ss?x=1@127.0.0.1:99999`),
-  // while preserving valid URLs whose path/query/fragment legitimately contain '@'
-  // (e.g. `/@me`, `?email=a@b.com`, `#section@1`).
+  // the real `@host` into search/hash (e.g. `http://alice:p@ssw0rd?x=1@127.0.0.1/`),
+  // while allowing legitimate URLs whose path/query/fragment contain '@'
+  // (e.g. `/@me`, `/?@handle`, `/?email=a@b.com`, `/#section@1`, `#section@1`).
+  const clean = String(rawUrl || '').trim();
+  const schemeEnd = clean.indexOf('://');
+  if (schemeEnd < 0) return true;
+  const afterScheme = clean.slice(schemeEnd + 3);
+  const slashIdx = afterScheme.indexOf('/');
+  const qIdx = afterScheme.indexOf('?');
+  const hIdx = afterScheme.indexOf('#');
+  const firstTailIdx = Math.min(
+    qIdx < 0 ? Infinity : qIdx,
+    hIdx < 0 ? Infinity : hIdx,
+  );
+  // If a path '/' appears before '?' and '#', the authority boundary is unambiguous.
+  if (slashIdx >= 0 && slashIdx < firstTailIdx) {
+    return false;
+  }
   const tail = `${parsed.search}${parsed.hash}`;
-  if (!tail) return false;
-  return /@[^/?#\s]+:\d{1,5}(?:$|[/?#])/.test(tail) || /^[?#][^=&]*@/.test(tail);
+  if (!tail || !tail.includes('@')) return false;
+  // No '/' before '?'/'#' AND '@' appears in search/hash: reject if it looks like a split host
+  // (e.g. `@127.0.0.1/`, `@host:port`, bare single-token password promoted to hostname, or `@domain.tld`).
+  if (/@[^/?#\s]+(?:\/|:\d{1,5}(?:$|[/?#]))/.test(tail)) return true;
+  const host = parsed.hostname || '';
+  if (!parsed.port && host !== 'localhost' && !host.includes('.') && !host.startsWith('[')) {
+    return true;
+  }
+  return /^[?#][^=&]*@[^/?#\s]+\.[^/?#\s]+/.test(tail);
+}
+
+function hasEncodedOrRawCredentialPattern(text) {
+  let candidate = String(text || '');
+  if (/[^/]+:[^/]*@/.test(candidate)) return true;
+  try {
+    const decoded = decodeURIComponent(candidate);
+    if (/[^/]+:[^/]*@/.test(decoded)) return true;
+  } catch {
+    // Also catch mixed/partial percent-encoding such as `alice%3Asecret%40host` or broken `%zz`.
+    if (/(?:%3a|:)[^/?#]*(?:%40|@)/i.test(candidate)) return true;
+  }
+  return false;
 }
 
 function redactRedirectLocation(rawLocation, baseUrl) {
   const clean = String(rawLocation || '').trim();
-  if (!clean || SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
+  if (!clean || SCHEME_WITHOUT_SLASHES_RE.test(clean) || /@|%40/i.test(clean)) {
     return '<redacted-location>';
   }
   try {
     const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
-    if (
-      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      hasAmbiguousCredentialsInUrl(parsed)
-    ) {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return '<redacted-location>';
     }
-    // Emit only scheme + host[:port] for redirect targets so userinfo, path, query, and hash
-    // can never leak credentials into MCP tool errors.
+    // Emit only scheme + host[:port] for safe redirect targets (zero userinfo/path/query/hash).
     return parsed.origin;
   } catch {
     return '<redacted-location>';
@@ -78,32 +108,28 @@ function redactUrlCredentials(rawUrl, baseUrl) {
   const clean = String(rawUrl || '').trim();
   if (!clean) return '';
   if (SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
-    return '<invalid-url-redacted>';
+    return '<redacted-url>';
   }
   try {
     const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
     if (
       (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      hasAmbiguousCredentialsInUrl(parsed)
+      hasAmbiguousCredentialsInUrl(clean, parsed)
     ) {
-      return '<invalid-url-redacted>';
+      return '<redacted-url>';
     }
     parsed.username = '';
     parsed.password = '';
+    // Strip query and fragment unconditionally in error/log URLs so no secret parameter
+    // (jwt, bearer, apiKey, semicolon-embedded token, nested credential URL, or #token) can ever echo.
+    parsed.search = '';
     parsed.hash = '';
-    for (const key of Array.from(parsed.searchParams.keys())) {
-      if (SENSITIVE_URL_QUERY_KEY_RE.test(key)) {
-        parsed.searchParams.delete(key);
-      }
-    }
-    if (/[^/]+:[^/]*@/.test(parsed.pathname)) {
+    if (hasEncodedOrRawCredentialPattern(parsed.pathname)) {
       return `${parsed.origin}/<redacted-path>`;
     }
     return parsed.toString();
   } catch {
-    // Never echo unparsable URL strings verbatim: they may contain scheme-less userinfo
-    // (e.g. alice:secret@host:99999), passwords with '@', '?', or spaces, or secret query values.
-    return '<invalid-url-redacted>';
+    return '<redacted-url>';
   }
 }
 
@@ -170,7 +196,7 @@ export function createStudioMcpRuntime(cfg = {}) {
       if (parsedExplicit.protocol !== 'http:' && parsedExplicit.protocol !== 'https:') {
         throw new Error('URL must use the http:// or https:// scheme');
       }
-      if (hasAmbiguousCredentialsInUrl(parsedExplicit)) {
+      if (hasAmbiguousCredentialsInUrl(rawExplicitUrl, parsedExplicit)) {
         throw new Error('Unencoded special characters in URL credentials');
       }
       codeFromExplicitUrl = (
@@ -198,8 +224,9 @@ export function createStudioMcpRuntime(cfg = {}) {
       explicitUrl = parsedExplicit.toString().replace(/\/+$/, '');
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
+      // Never echo rawExplicitUrl in validation errors so malformed credentials or nested secrets cannot leak.
       explicitUrlError = new Error(
-        `Invalid BROOKESIA_STUDIO_URL (${redactUrlCredentials(rawExplicitUrl)}): ${detail}. Provide a valid http(s):// URL without malformed credentials.`,
+        `Invalid BROOKESIA_STUDIO_URL: ${detail}. Provide a valid http(s):// URL (percent-encode special characters in credentials).`,
       );
     }
   }

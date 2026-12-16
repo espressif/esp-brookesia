@@ -1007,6 +1007,7 @@ export interface TemplateDescendantSlotInfo {
   defaultNode: JsonUiNode;
   fromNestedTemplate?: boolean;
   nestedTemplateId?: string;
+  defaultSlotId?: string;
 }
 
 export interface StudioTemplateCatalogItem {
@@ -5103,10 +5104,17 @@ function describeTemplateAsset(
     relParts: string[],
     visitedTemplates: Set<string>,
     nestedTemplateId?: string,
+    defaultSlotId?: string,
   ) => {
     if (!Array.isArray(node.children)) return;
     for (const child of node.children) {
       if (!child.id) continue;
+      // At runtime and after detach, a `slot` wrapper is replaced in-place by its children,
+      // so the slot's own id never appears as a path segment in the expanded/detached tree.
+      if (child.type === 'slot') {
+        walk(child, relParts, visitedTemplates, nestedTemplateId, defaultSlotId ?? child.id);
+        continue;
+      }
       const nextParts = [...relParts, child.id];
       if (child.type === 'templateRef' && child.templateId && resolveNestedTemplate) {
         const nested = !visitedTemplates.has(child.templateId)
@@ -5128,11 +5136,12 @@ function describeTemplateAsset(
             : nestedTemplateId
               ? { fromNestedTemplate: true, nestedTemplateId }
               : {}),
+          ...(defaultSlotId ? { defaultSlotId } : {}),
         });
         if (nested) {
           const nextVisited = new Set(visitedTemplates);
           nextVisited.add(child.templateId);
-          walk(nested.node, nextParts, nextVisited, child.templateId);
+          walk(nested.node, nextParts, nextVisited, child.templateId, defaultSlotId);
         }
         continue;
       }
@@ -5142,8 +5151,9 @@ function describeTemplateAsset(
         type: child.type,
         defaultNode: child,
         ...(nestedTemplateId ? { fromNestedTemplate: true, nestedTemplateId } : {}),
+        ...(defaultSlotId ? { defaultSlotId } : {}),
       });
-      walk(child, nextParts, visitedTemplates, nestedTemplateId);
+      walk(child, nextParts, visitedTemplates, nestedTemplateId, defaultSlotId);
     }
   };
   walk(asset.node, [], new Set([asset.id]));
@@ -5874,17 +5884,24 @@ export function updateTemplateOverrideInBundle(
       }
     }
     const existingTarget = (prevOverrides[relativeTargetPath] ?? {}) as Record<string, unknown>;
+    assertNoForbiddenProtoKeys(patch, `overrides.${relativeTargetPath}`);
     const deepMergeObject = (
       target: Record<string, unknown>,
       src: Record<string, unknown>,
     ): Record<string, unknown> => {
       const out: Record<string, unknown> = { ...target };
       for (const [k, v] of Object.entries(src)) {
+        if (FORBIDDEN_PROTO_KEYS.has(k)) {
+          throw new Error(`Forbidden property key "${k}" in template override.`);
+        }
         // Treat `bindings` as a replacement map so clearing/removing keys deletes them instead of keeping stale entries
         if (k === 'bindings') {
           if (v && typeof v === 'object' && !Array.isArray(v)) {
             const cleaned: Record<string, string> = {};
             for (const [bk, bv] of Object.entries(v as Record<string, unknown>)) {
+              if (FORBIDDEN_PROTO_KEYS.has(bk)) {
+                throw new Error(`Forbidden binding key "${bk}" in template override.`);
+              }
               if (typeof bv === 'string' && bv.trim().length > 0) {
                 cleaned[bk] = bv.trim();
               }
@@ -5901,7 +5918,10 @@ export function updateTemplateOverrideInBundle(
         }
         if (k === 'style' && v && typeof v === 'object' && !Array.isArray(v)) {
           out[k] = patchStyleObject(
-            out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])
+            Object.prototype.hasOwnProperty.call(out, k) &&
+              out[k] &&
+              typeof out[k] === 'object' &&
+              !Array.isArray(out[k])
               ? (out[k] as JsonUiStyle)
               : undefined,
             v as Partial<JsonUiStyle>,
@@ -5912,6 +5932,7 @@ export function updateTemplateOverrideInBundle(
           v &&
           typeof v === 'object' &&
           !Array.isArray(v) &&
+          Object.prototype.hasOwnProperty.call(out, k) &&
           out[k] &&
           typeof out[k] === 'object' &&
           !Array.isArray(out[k])
@@ -6136,41 +6157,132 @@ export function pushInstanceOverridesToTemplateInBundle(
  * Detach a `templateRef` instance into a standalone normal `JsonUiNode`, folding in any
  * `overrides` so the visual result stays identical while severing the template link.
  */
-const TEMPLATE_REF_STRUCTURAL_KEYS = new Set([
-  'type',
-  'id',
-  'templateId',
-  'template_id',
-  'templateRef',
-  'overrides',
-  'slots',
-  'children',
-  'node',
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function assertNoForbiddenProtoKeys(value: unknown, pathLabel: string): void {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      assertNoForbiddenProtoKeys(value[i], `${pathLabel}[${i}]`);
+    }
+    return;
+  }
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      throw new Error(`Forbidden property key "${key}" at ${pathLabel}.`);
+    }
+    assertNoForbiddenProtoKeys((value as Record<string, unknown>)[key], `${pathLabel}.${key}`);
+  }
+}
+
+function safeApplyMerge(
+  targetObj: Record<string, unknown>,
+  patchObj: Record<string, unknown>,
+  pathLabel: string,
+): void {
+  for (const key of Object.keys(patchObj)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      throw new Error(`Forbidden property key "${key}" at ${pathLabel}.`);
+    }
+    const val = patchObj[key];
+    assertNoForbiddenProtoKeys(val, `${pathLabel}.${key}`);
+    const existing = Object.prototype.hasOwnProperty.call(targetObj, key)
+      ? targetObj[key]
+      : undefined;
+    if (
+      val &&
+      typeof val === 'object' &&
+      !Array.isArray(val) &&
+      existing &&
+      typeof existing === 'object' &&
+      !Array.isArray(existing)
+    ) {
+      safeApplyMerge(
+        existing as Record<string, unknown>,
+        val as Record<string, unknown>,
+        `${pathLabel}.${key}`,
+      );
+    } else {
+      targetObj[key] = structuredClone(val);
+    }
+  }
+}
+
+// Whitelist of universal node-level properties that can safely be carried over from a
+// templateRef instance (or root slot node) onto any detached widget root without attaching
+// mismatched widget-specific props (e.g. labelProps on a container).
+const TEMPLATE_INSTANCE_PRESERVABLE_KEYS = new Set([
+  'placement',
+  'style',
+  'stateStyles',
+  'partStyles',
+  'styleRefs',
+  'layout',
+  'commonProps',
+  'bindings',
+  'events',
+  'animations',
+  'transform',
+  'mount_mode',
 ]);
+
+function pickWhitelistedInstanceProps(
+  source: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!source || typeof source !== 'object') return out;
+  for (const key of Object.keys(source)) {
+    if (TEMPLATE_INSTANCE_PRESERVABLE_KEYS.has(key) && source[key] !== undefined) {
+      out[key] = source[key];
+    }
+  }
+  return out;
+}
 
 function expandTemplateSlotsOnNode(
   node: JsonUiNode,
   slots?: Record<string, JsonUiNode[]>,
   isRoot = false,
-): JsonUiNode {
-  if (isRoot && node.type === 'slot' && typeof node.id === 'string' && node.id) {
-    const provided = slots?.[node.id];
+  fallbackRootSlotId?: string,
+): { node: JsonUiNode; replacedSingleRootId?: string } {
+  if (isRoot && node.type === 'slot') {
+    const slotId =
+      typeof node.id === 'string' && node.id ? node.id : fallbackRootSlotId || '';
+    const rootSlotProps = pickWhitelistedInstanceProps(node as unknown as Record<string, unknown>);
+    const provided = slotId ? slots?.[slotId] : undefined;
     const replacement = Array.isArray(provided)
       ? structuredClone(provided)
       : Array.isArray(node.children)
         ? structuredClone(node.children)
         : [];
-    const expandedList = replacement.map((item) => expandTemplateSlotsOnNode(item, slots, false));
+    const expandedList = replacement.map((item) => expandTemplateSlotsOnNode(item, slots, false).node);
     if (expandedList.length === 1) {
-      return expandedList[0];
+      const single = expandedList[0];
+      const originalId = typeof single.id === 'string' ? single.id : undefined;
+      if (Object.keys(rootSlotProps).length > 0) {
+        // Keep root-slot properties as base defaults underneath the supplied replacement node.
+        const mergedBase: Record<string, unknown> = { type: single.type, id: single.id };
+        safeApplyMerge(mergedBase, rootSlotProps, `slot.${slotId || 'root'}`);
+        safeApplyMerge(
+          mergedBase,
+          single as unknown as Record<string, unknown>,
+          `slot.${slotId || 'root'}`,
+        );
+        return { node: mergedBase as unknown as JsonUiNode, replacedSingleRootId: originalId };
+      }
+      return { node: single, replacedSingleRootId: originalId };
     }
-    return {
+    const container: Record<string, unknown> = {
       type: 'container',
-      id: node.id,
+      id: slotId,
       ...(expandedList.length > 0 ? { children: expandedList } : {}),
     };
+    if (Object.keys(rootSlotProps).length > 0) {
+      safeApplyMerge(container, rootSlotProps, `slot.${slotId || 'root'}`);
+    }
+    return { node: container as unknown as JsonUiNode };
   }
-  if (!Array.isArray(node.children)) return node;
+  if (!Array.isArray(node.children)) return { node };
   const expanded: JsonUiNode[] = [];
   for (const child of node.children) {
     if (child && child.type === 'slot' && typeof child.id === 'string' && child.id) {
@@ -6181,13 +6293,13 @@ function expandTemplateSlotsOnNode(
           ? structuredClone(child.children)
           : [];
       for (const item of replacement) {
-        expanded.push(expandTemplateSlotsOnNode(item, slots, false));
+        expanded.push(expandTemplateSlotsOnNode(item, slots, false).node);
       }
       continue;
     }
-    expanded.push(expandTemplateSlotsOnNode(child, slots, false));
+    expanded.push(expandTemplateSlotsOnNode(child, slots, false).node);
   }
-  return { ...node, children: expanded };
+  return { node: { ...node, children: expanded } };
 }
 
 function getTemplateRefOverridesLayers(
@@ -6237,40 +6349,34 @@ export function detachTemplateInstanceInBundle(
   return updateNodeInBundle(bundle, instancePath, (node) => {
     if (node.type !== 'templateRef' || !node.templateId) return node;
     const instanceSlots = getTemplateRefSlotsMap(node);
-    const detached = expandTemplateSlotsOnNode(structuredClone(resolvedTpl.node), instanceSlots, true);
+    const expanded = expandTemplateSlotsOnNode(
+      structuredClone(resolvedTpl.node),
+      instanceSlots,
+      true,
+      resolvedTpl.id,
+    );
+    const detached = expanded.node;
     detached.id = node.id;
 
-    const applyMerge = (targetObj: Record<string, unknown>, patchObj: Record<string, unknown>) => {
-      for (const [k, v] of Object.entries(patchObj)) {
-        if (
-          v &&
-          typeof v === 'object' &&
-          !Array.isArray(v) &&
-          targetObj[k] &&
-          typeof targetObj[k] === 'object' &&
-          !Array.isArray(targetObj[k])
-        ) {
-          applyMerge(targetObj[k] as Record<string, unknown>, v as Record<string, unknown>);
-        } else {
-          targetObj[k] = structuredClone(v);
-        }
-      }
-    };
-
-    // Preserve direct instance properties authored on the templateRef node itself (placement/style/etc.).
-    const directProps: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(node as unknown as Record<string, unknown>)) {
-      if (!TEMPLATE_REF_STRUCTURAL_KEYS.has(k) && v !== undefined) {
-        directProps[k] = v;
-      }
+    // Preserve whitelisted direct properties authored on legacy `node.templateRef` and on `node` itself.
+    const legacyDirect = pickWhitelistedInstanceProps(
+      node.templateRef && typeof node.templateRef === 'object'
+        ? (node.templateRef as Record<string, unknown>)
+        : undefined,
+    );
+    if (Object.keys(legacyDirect).length > 0) {
+      safeApplyMerge(
+        detached as unknown as Record<string, unknown>,
+        legacyDirect,
+        `${instancePath}.templateRef`,
+      );
     }
+    const directProps = pickWhitelistedInstanceProps(node as unknown as Record<string, unknown>);
     if (Object.keys(directProps).length > 0) {
-      applyMerge(detached as unknown as Record<string, unknown>, directProps);
+      safeApplyMerge(detached as unknown as Record<string, unknown>, directProps, instancePath);
     }
 
-    const findDescendant = (root: JsonUiNode, relPath: string): JsonUiNode | null => {
-      if (relPath === '' || relPath === '.') return root;
-      const parts = relPath.split('/').filter(Boolean);
+    const walkDescendant = (root: JsonUiNode, parts: string[]): JsonUiNode | null => {
       let cur: JsonUiNode = root;
       for (const part of parts) {
         const hit = (cur.children ?? []).find((c) => c.id === part);
@@ -6280,14 +6386,34 @@ export function detachTemplateInstanceInBundle(
       return cur;
     };
 
-    // Deep-merge legacy templateRef.overrides first, then top-level overrides, so overlapping relPaths
-    // never discard properties from the earlier layer.
+    const findDescendant = (root: JsonUiNode, relPath: string): JsonUiNode | null => {
+      if (relPath === '' || relPath === '.') return root;
+      const parts = relPath.split('/').filter(Boolean);
+      const direct = walkDescendant(root, parts);
+      if (direct) return direct;
+      if (expanded.replacedSingleRootId && parts[0] === expanded.replacedSingleRootId) {
+        return walkDescendant(root, parts.slice(1));
+      }
+      return null;
+    };
+
+    // Deep-merge legacy templateRef.overrides first, then top-level overrides, rejecting prototype keys.
     for (const overridesMap of getTemplateRefOverridesLayers(node)) {
-      for (const [relPath, patch] of Object.entries(overridesMap)) {
+      for (const relPath of Object.keys(overridesMap)) {
+        if (FORBIDDEN_PROTO_KEYS.has(relPath)) {
+          throw new Error(`Forbidden override path "${relPath}" on ${instancePath}.`);
+        }
+        const patch = overridesMap[relPath];
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) continue;
+        assertNoForbiddenProtoKeys(patch, `${instancePath}.overrides.${relPath}`);
         const target = findDescendant(detached, relPath);
-        if (target && patch && typeof patch === 'object') {
+        if (target) {
           assertObjectPatchPreservesReferences(target, patch);
-          applyMerge(target as Record<string, unknown>, patch);
+          safeApplyMerge(
+            target as unknown as Record<string, unknown>,
+            patch,
+            `${instancePath}.overrides.${relPath}`,
+          );
         }
       }
     }
