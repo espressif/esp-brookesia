@@ -22055,11 +22055,13 @@ describe('Studio Agent browser regressions', () => {
 
   it('connects stdio MCP when BROOKESIA_STUDIO_URL contains userinfo including valid @ in path/query/fragment', async () => {
     const authHeaders: string[] = [];
+    const pairingHeaders: string[] = [];
     const seenPaths: string[] = [];
     const srv = http.createServer((req, res) => {
       authHeaders.push(String(req.headers.authorization || ''));
       seenPaths.push(String(req.url || ''));
       if (req.url?.includes('/__studio_agent/status')) {
+        pairingHeaders.push(String(req.headers['x-studio-pairing-code'] || ''));
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -22081,6 +22083,11 @@ describe('Studio Agent browser regressions', () => {
     await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
     const port = (srv.address() as net.AddressInfo).port;
     const validUrls = [
+      `http://alice:s3cr%3At@127.0.0.1:${port}/@me?email=a@b.com#section@1`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}?email=a@b.com`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}/mcp?code=CODE77&email=a%40b.com`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}?email=studio.team%2Bui%40test.example.org`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}?a@b.com`,
       `http://alice:s3cr%3At@127.0.0.1:${port}/@me?@handle#section@1.5`,
       `http://alice:s3cr%3At@127.0.0.1:${port}/#section@1.5`,
       `http://alice:s3cr%3At@127.0.0.1:${port}#section@1.5`,
@@ -22104,11 +22111,94 @@ describe('Studio Agent browser regressions', () => {
           await runtime.shutdown();
         }
       }
-      expect(authHeaders.length).toBeGreaterThanOrEqual(10);
+      expect(authHeaders.length).toBeGreaterThanOrEqual(2 * validUrls.length);
       expect(authHeaders.every((h) => h === expectedAuth)).toBe(true);
+      expect(pairingHeaders).toContain('CODE77');
       expect(seenPaths.some((p) => p.startsWith('/@me/__studio_agent/status'))).toBe(true);
+      expect(seenPaths.every((p) => /^\/(?:@me\/)?__studio_agent\//.test(p))).toBe(true);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it('rejects ambiguous BROOKESIA_STUDIO_URL before any request, regardless of suffix syntax', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+    try {
+      const suffixes = [
+        '?x=1@127.0.0.1:5178!foo', '?x=1@localhost.', '?x=1@name-', '?x=1@name%09',
+        '?x=1@name%21foo', '#x=1@a_b', '?x=1@[::ffff:127.0.0.1]', '?x=1@1.2.3.4.5',
+        '?x=1@name.123', '/part@name/', '/part%40name/../', '/part@name/../',
+        '?x=1@name:5178%zz', '?x=%zz%40name:5178%2f', '/%zz%2540name/',
+        `?x=1%${'25'.repeat(12)}40name`, '#x=1%25%34%30name', '?email=a@b.com&x=1@name',
+        '?email=a@b.123', '?email=a@b_.com', '?email=a@b.com:5178',
+      ];
+      for (const suffix of suffixes) {
+        const rt = createStudioMcpRuntime({
+          studioUrl: `https://example:sample@studio.invalid${suffix}`,
+          autoOpen: false,
+        });
+        try {
+          await expect(rt.ensureConnectedStudioReady(), suffix).rejects.toThrow(
+            /Invalid BROOKESIA_STUDIO_URL/,
+          );
+        } finally {
+          await rt.shutdown();
+        }
+      }
+      expect(request.mock.calls.length).toBe(0);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('keeps the configured destination out of stdio transport errors and stderr', async () => {
+    const host = 'studio.invalid';
+    const logs: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((message) => {
+      logs.push(String(message));
+      return true;
+    });
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error(host));
+    const rt = createStudioMcpRuntime({
+      studioUrl: `https://example:p%40ss@${host}/mcp?code=CODE77`,
+      autoOpen: false,
+      project: 'existing',
+    });
+    try {
+      const ready = () => Response.json({ ok: true, sessions: [{ kernelStatus: 'ready' }] });
+      const limited = () =>
+        Response.json({ error: host }, { status: 429, headers: { 'Retry-After': host } });
+      request
+        .mockResolvedValueOnce(limited())
+        .mockResolvedValueOnce(ready())
+        .mockResolvedValueOnce(new Response(null, { status: 307, headers: { Location: host } }))
+        .mockResolvedValueOnce(ready())
+        .mockResolvedValueOnce(limited())
+        .mockResolvedValueOnce(ready())
+        .mockResolvedValueOnce(new Response(null, { status: 502 }))
+        .mockResolvedValueOnce(ready())
+        .mockResolvedValueOnce(Response.json({ ok: true, result: { ok: true }, sessionId: 'tab' }));
+      const call = () => rt.handleToolCall('studio_get_context');
+      for (const expected of [/Retry after/, /HTTP 307/, /rate limited/, /HTTP 502/]) {
+        const error = await call().catch((err: Error) => err.message);
+        expect(error).toMatch(expected);
+        expect(error).not.toContain(host);
+      }
+      await call();
+      const boundError = await call().catch((err: Error) => err.message);
+      expect(boundError).toMatch(/bound.*unreachable/);
+      expect(boundError).not.toContain(host);
+      expect(logs.join('')).toContain('--project');
+      expect(logs.join('')).not.toContain(host);
+      const auth = `Basic ${Buffer.from('example:p@ss').toString('base64')}`;
+      for (const [, init] of request.mock.calls) {
+        expect(init?.redirect).toBe('manual');
+        expect(new Headers(init?.headers).get('Authorization') === auth).toBe(true);
+      }
+    } finally {
+      await rt.shutdown();
+      request.mockRestore();
+      stderr.mockRestore();
     }
   });
 
@@ -22128,21 +22218,27 @@ describe('Studio Agent browser regressions', () => {
         secrets: ['JwtSec1', 'BearSec2', 'SemiSec3', 'NestSec4', 'HashSec5'],
       },
     ];
-    for (const c of cases) {
-      const rt = createStudioMcpRuntime({ studioUrl: c.url, autoOpen: false });
-      try {
-        const res = await rt.handleRpcMessage({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: { name: 'studio_get_context', arguments: {} },
-        });
-        const text = res.result.content[0].text;
-        expect(text).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
-        for (const s of c.secrets) expect(text).not.toContain(s);
-      } finally {
-        await rt.shutdown();
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+    try {
+      for (const c of cases) {
+        const rt = createStudioMcpRuntime({ studioUrl: c.url, autoOpen: false });
+        try {
+          const res = await rt.handleRpcMessage({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'studio_get_context', arguments: {} },
+          });
+          const text = res.result.content[0].text;
+          expect(text).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
+          for (const s of c.secrets) expect(text).not.toContain(s);
+        } finally {
+          await rt.shutdown();
+        }
       }
+      expect(request.mock.calls.length).toBe(0);
+    } finally {
+      request.mockRestore();
     }
 
     // Encoded / double-encoded / slash-separated credential paths on unreachable host must NEVER echo path segments.
@@ -22167,8 +22263,9 @@ describe('Studio Agent browser regressions', () => {
           params: { name: 'studio_get_context', arguments: {} },
         });
         const text = res.result.content[0].text;
+        expect(text).toContain('not reachable');
         expect(text).not.toContain(secret);
-        expect(text).toContain(`http://127.0.0.1:${closedPort}`);
+        expect(text).not.toContain('127.0.0.1');
       } finally {
         await encPathRt.shutdown();
       }
@@ -22176,6 +22273,7 @@ describe('Studio Agent browser regressions', () => {
 
     // Redirect Locations (no-port promoted password, double-encoded path, scheme-less, sensitive query/hash) must never echo secrets.
     const redirectCases = [
+      { loc: 'https://destination.invalid/', secrets: ['destination.invalid'] },
       { loc: 'http://user:dirSecret99@127.0.0.1:99999/?password=redirPw88', secrets: ['dirSecret99', 'redirPw88'] },
       { loc: 'http://alice:p@segSecret123.local?x=1@127.0.0.1', secrets: ['segSecret123'] },
       { loc: 'http://127.0.0.1:5178/alice%253ADoubleRedirSec%2540host/', secrets: ['DoubleRedirSec'] },
@@ -22205,6 +22303,7 @@ describe('Studio Agent browser regressions', () => {
         });
         const text = res.result.content[0].text;
         expect(text).toMatch(/Refusing to follow HTTP 302 redirect/);
+        expect(text).not.toContain('127.0.0.1');
         for (const s of rc.secrets) {
           expect(text).not.toContain(s);
         }

@@ -112,6 +112,10 @@ HTTP 请求竞争同一工程锁时会异步等待，最长 10 秒，超时返�
 
 也可用独立入口 `node /path/to/esp-brookesia/tools/ui_studio/bin/brookesia-ui-studio-mcp.mjs`（若本机装有外部 Toolkit CLI，也可用 `brookesia studio --mcp`）。启动新服务时，脚本会优先查找同级 `dist/` 或 `BROOKESIA_UI_STUDIO_DIST`。已有服务可通过 `BROOKESIA_STUDIO_URL` 定位。启用配对时，通过 `BROOKESIA_STUDIO_CODE` 指定目标画布。
 
+`BROOKESIA_STUDIO_URL` 请填最终的 HTTP(S) 地址，stdio 不跟随重定向。可直接粘贴带 `/mcp?code=…` 的地址，脚本会提取配对码并移除查询和片段。反代需要 Basic 认证时，请使用 HTTPS，并对用户名和密码中的 `@`、`/`、`?`、`#` 等分隔符做百分号编码。
+
+带用户名或密码时，地址后半段中的 `@` 可能是误放的凭据分隔符。stdio 只接受独立的 `/@me` 路径段、`?@handle`、`?handle@x`、`?email=a@b.com` 这类查询项和 `#section@1.5` 这类版本片段（含编码的 `@`）。其他含 `@` 的写法会在连接前报 `Invalid BROOKESIA_STUDIO_URL`。此时请核对主机、凭据编码并移除无关查询和片段；连接错误不会回显地址。
+
 画布渲染在浏览器中执行，连接期间保持标签页打开并等待 `Kernel Ready`。进程启动日志写入 stderr，stdout 用于 MCP 消息。
 
 ### 环境变量

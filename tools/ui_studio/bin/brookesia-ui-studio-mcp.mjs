@@ -39,78 +39,72 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const SCHEME_WITHOUT_SLASHES_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\/\/)/;
-// Matches `@host[:port]` in query/fragment: IPv6 literal, localhost, IPv4, FQDN with alpha TLD, or host:port.
-// Does NOT match `@handle`, `@x`, or numeric `@1.5`.
-const TAIL_AT_HOST_RE =
-  /@(?:(?:\[[0-9a-f:]+\]|localhost|(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9-]+(?:\.[a-z0-9-]*[a-z][a-z0-9-]*)+)(?::\d+)?|[a-z0-9-]+:\d+)(?:$|[/?#&;=])/i;
-
-function decodeRepeatedly(text) {
-  let current = String(text || '');
-  for (let i = 0; i < 5; i++) {
-    try {
-      const next = decodeURIComponent(current);
-      if (next === current) break;
-      current = next;
-    } catch {
-      break;
+// Inspect ASCII delimiters only. Each %HH reduction consumes two characters, including
+// nested escapes. A stray '%' elsewhere cannot stop the scan. Never send this decoded text.
+function decodeUrlSyntax(raw) {
+  if (!raw.includes('%')) return raw;
+  const chars = [];
+  for (let ch of raw) {
+    while (chars.at(-2) === '%' && /^[0-9a-f]{2}$/i.test(chars.at(-1) + ch)) {
+      ch = String.fromCharCode(Number.parseInt(chars.pop() + ch, 16));
+      chars.pop();
     }
+    chars.push(ch);
   }
-  return current;
+  return chars.join('');
 }
 
-function hasAmbiguousCredentialsInUrl(parsed) {
-  if (!parsed.username && !parsed.password) return false;
-  // Regardless of trailing '/' or ':port', if userinfo coexists with an '@host[:port]'
-  // pattern in search/hash (raw or percent-decoded), treat as ambiguous split credentials
-  // (e.g. `http://alice:p@ss.local?x=1@127.0.0.1` or `http://alice:p@127.0.0.1:5178?x=1@evil.com`).
-  // Legitimate paths (`/@me`) and non-host handles/versions (`?@handle`, `?handle@x`, `#section@1.5`) pass.
-  const tail = `${parsed.search}${parsed.hash}`;
-  if (!tail) return false;
-  return TAIL_AT_HOST_RE.test(tail) || TAIL_AT_HOST_RE.test(decodeRepeatedly(tail));
+// With Basic auth a second '@' is ambiguous. Accept only complete, supported data
+// tokens, never infer a second authority from how much the suffix resembles a host.
+function validUserinfoTail(pathname = '', query = '', fragment = '') {
+  const allowed = (part, ...formats) => {
+    const token = decodeUrlSyntax(part);
+    return !token.includes('@') || formats.some((format) => format.test(token));
+  };
+  const handle = /^@[a-z]\w*(?:-\w+)*$/i;
+  const account = /^[a-z]\w*@[a-z]\w*$/i;
+  const email = /^(?:email=)?[\w+-]+(?:\.[\w+-]+)*@(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,}$/i;
+  const section = /^[a-z][\w-]*@\d+(?:\.\d+)?$/i;
+  return (
+    pathname.split('/').every((part) => allowed(part, handle)) &&
+    query.split('&').every((part) => allowed(part, handle, account, email)) &&
+    allowed(fragment, section)
+  );
 }
 
-function redactRedirectLocation(rawLocation, baseUrl) {
-  const clean = String(rawLocation || '').trim();
-  if (!clean || SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
-    return '<redacted-location>';
-  }
-  // If Location contains '@' at any percent-encoding depth, refuse to emit even its origin
-  // because WHATWG may have promoted a password segment to hostname.
-  if (clean.includes('@') || decodeRepeatedly(clean).includes('@')) {
-    return '<redacted-location>';
-  }
+function parseStudioUrl(raw) {
+  // Check the original components: URL normalizes backslashes, control characters
+  // and dot segments, which can remove an ambiguous path before it is checked.
+  const parts = /^https?:\/\/([^/?#]+)(\/[^?#]*)?(?:\?([^#]*))?(?:#(.*))?$/i.exec(raw);
+  if (!parts || /[\\\r\n\t]/.test(raw)) return null;
+  const [, authority, pathname, query, fragment] = parts;
   try {
-    const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return '<redacted-location>';
+    const parsed = new URL(raw);
+    let authorization = '';
+    if (parsed.username || parsed.password) {
+      if (
+        authority.indexOf('@') !== authority.lastIndexOf('@') ||
+        !validUserinfoTail(pathname, query, fragment)
+      ) {
+        return null;
+      }
+      const user = decodeURIComponent(parsed.username);
+      const pass = decodeURIComponent(parsed.password);
+      authorization = `Basic ${Buffer.from(`${user}:${pass}`, 'utf8').toString('base64')}`;
+      parsed.username = '';
+      parsed.password = '';
     }
-    // Emit only scheme + host[:port] (zero userinfo, path, query, or hash).
-    return parsed.origin;
+    const code = (
+      parsed.searchParams.get('code') || parsed.searchParams.get('sessionCode') || ''
+    ).trim();
+    parsed.search = '';
+    parsed.hash = '';
+    // Accept a pasted Streamable HTTP MCP endpoint as well as the Studio base URL.
+    parsed.pathname = parsed.pathname.replace(/\/mcp\/?$/, '');
+    return { baseUrl: parsed.toString().replace(/\/+$/, ''), authorization, code };
   } catch {
-    return '<redacted-location>';
-  }
-}
-
-function redactUrlCredentials(rawUrl, baseUrl) {
-  const clean = String(rawUrl || '').trim();
-  if (!clean) return '';
-  if (SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
-    return '<redacted-url>';
-  }
-  try {
-    const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
-    if (
-      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      hasAmbiguousCredentialsInUrl(parsed)
-    ) {
-      return '<redacted-url>';
-    }
-    // Never emit userinfo, pathname, query, or fragment in error URLs so encoded paths,
-    // double-encoded credentials, arbitrary secret query params, or hash tokens can never leak.
-    return parsed.origin;
-  } catch {
-    return '<redacted-url>';
+    // Neither parser errors nor the parsed origin are safe to print for malformed userinfo.
+    return null;
   }
 }
 
@@ -120,21 +114,19 @@ async function fetchJsonWithTimeout(url, init = {}, timeoutMs = 2500, reportRefu
   try {
     const res = await fetch(url, { ...init, redirect: 'manual', signal: controller.signal });
     if (res.status >= 300 && res.status < 400) {
-      const safeUrl = redactUrlCredentials(url);
-      const rawLocation = res.headers.get('location') || '';
-      const safeLocation = rawLocation ? redactRedirectLocation(rawLocation, url) : '';
       return {
         ok: false,
         status: res.status,
-        redirectError: `Refusing to follow HTTP ${res.status} redirect from ${safeUrl}${safeLocation ? ` to ${safeLocation}` : ''} to prevent leaking Studio pairing credentials. Configure the final Studio URL directly.`,
+        redirectError: `Refusing to follow HTTP ${res.status} redirect. Configure BROOKESIA_STUDIO_URL with the final Studio address.`,
         data: null,
       };
     }
     const data = await res.json().catch(() => null);
+    const retryAfter = res.headers.get('retry-after') || '';
     return {
       ok: res.ok,
       status: res.status,
-      retryAfter: res.headers.get('retry-after') || '',
+      retryAfter: /^\d+$/.test(retryAfter) ? retryAfter : '60',
       data,
     };
   } catch (error) {
@@ -164,61 +156,16 @@ export function createStudioMcpRuntime(cfg = {}) {
   const autoExitIdleMs =
     Number.isSafeInteger(requestedIdleMs) && requestedIdleMs > 0 ? requestedIdleMs : 0;
   const rawExplicitUrl = (cfg.studioUrl || process.env.BROOKESIA_STUDIO_URL || '').trim();
-  let explicitUrl = '';
-  let explicitUrlError = null;
-  let codeFromExplicitUrl = '';
-  let explicitAuthHeader = '';
-  if (rawExplicitUrl) {
-    try {
-      if (SCHEME_WITHOUT_SLASHES_RE.test(rawExplicitUrl)) {
-        throw new Error('URL must use the http:// or https:// scheme');
-      }
-      const parsedExplicit = new URL(rawExplicitUrl);
-      if (parsedExplicit.protocol !== 'http:' && parsedExplicit.protocol !== 'https:') {
-        throw new Error('URL must use the http:// or https:// scheme');
-      }
-      if (hasAmbiguousCredentialsInUrl(parsedExplicit)) {
-        throw new Error('Unencoded special characters in URL credentials');
-      }
-      codeFromExplicitUrl = (
-        parsedExplicit.searchParams.get('code') ||
-        parsedExplicit.searchParams.get('sessionCode') ||
-        ''
-      ).trim();
-      if (parsedExplicit.username || parsedExplicit.password) {
-        let user;
-        let pass;
-        try {
-          user = decodeURIComponent(parsedExplicit.username);
-          pass = decodeURIComponent(parsedExplicit.password);
-        } catch {
-          throw new Error('Malformed percent-encoding in URL credentials');
-        }
-        explicitAuthHeader = `Basic ${Buffer.from(`${user}:${pass}`, 'utf8').toString('base64')}`;
-        parsedExplicit.username = '';
-        parsedExplicit.password = '';
-      }
-      parsedExplicit.search = '';
-      parsedExplicit.hash = '';
-      // Strip trailing /mcp if user pasted the Streamable HTTP MCP URL into BROOKESIA_STUDIO_URL
-      parsedExplicit.pathname = parsedExplicit.pathname.replace(/\/mcp\/?$/, '');
-      explicitUrl = parsedExplicit.toString().replace(/\/+$/, '');
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      // Never echo rawExplicitUrl in validation errors so malformed credentials or nested secrets cannot leak.
-      explicitUrlError = new Error(
-        `Invalid BROOKESIA_STUDIO_URL: ${detail}. Provide a valid http(s):// URL (percent-encode special characters in credentials).`,
-      );
-    }
-  }
+  const configured = rawExplicitUrl ? parseStudioUrl(rawExplicitUrl) : null;
+  const explicitUrl = configured?.baseUrl || '';
   const authHeadersForBase = (baseUrl) =>
-    explicitAuthHeader && explicitUrl && baseUrl === explicitUrl
-      ? { Authorization: explicitAuthHeader }
+    configured?.authorization && baseUrl === explicitUrl
+      ? { Authorization: configured.authorization }
       : {};
   const defaultSessionCode = (
     cfg.sessionCode ||
     process.env.BROOKESIA_STUDIO_CODE ||
-    codeFromExplicitUrl ||
+    configured?.code ||
     ''
   ).trim();
 
@@ -250,9 +197,9 @@ export function createStudioMcpRuntime(cfg = {}) {
   let lastAutoOpenAt = 0;
   const session = { boundSessionId: '', boundBaseUrl: '', dispatchSeq: 0, boundSeq: 0 };
 
-  function boundStudioUnreachable(baseUrl) {
+  function boundStudioUnreachable() {
     return new Error(
-      `The bound Brookesia UI Studio instance at ${redactUrlCredentials(baseUrl)} is unreachable. Reconnect it or restart the MCP server with the intended Studio URL.`,
+      'The bound Brookesia UI Studio instance is unreachable. Reconnect it or restart the MCP server with the intended Studio URL.',
     );
   }
 
@@ -276,11 +223,7 @@ export function createStudioMcpRuntime(cfg = {}) {
       throw new Error(resp.redirectError);
     }
     if (resp.status === 429) {
-      const safeBase = redactUrlCredentials(baseUrl);
-      throw new Error(
-        resp.data?.error ||
-          `Too many invalid pairing code attempts at ${safeBase}. Retry after ${resp.retryAfter || '60'}s.`,
-      );
+      throw new Error(`Too many invalid pairing code attempts. Retry after ${resp.retryAfter}s.`);
     }
     const status = resp.data;
     if (resp.ok && status && status.ok === true && Array.isArray(status.sessions)) {
@@ -391,8 +334,10 @@ export function createStudioMcpRuntime(cfg = {}) {
   }
 
   async function ensureConnectedStudioReady(sessionCode = '', waitMs = 12000, isCancelled = null) {
-    if (explicitUrlError) {
-      throw explicitUrlError;
+    if (rawExplicitUrl && !configured) {
+      throw new Error(
+        'Invalid BROOKESIA_STUDIO_URL. Use an http(s):// Studio base URL, percent-encode special characters in credentials and remove ambiguous @ values.',
+      );
     }
     if (shuttingDown || isCancelled?.()) {
       throw new Error('UI Studio MCP request was cancelled by client');
@@ -403,7 +348,7 @@ export function createStudioMcpRuntime(cfg = {}) {
     );
     let status = await probeStatus(baseUrl, sessionCode, canTryIPv6).catch(async (error) => {
       if (!canTryIPv6 || error?.cause?.code !== 'ECONNREFUSED') throw error;
-      if (session.boundBaseUrl) throw boundStudioUnreachable(session.boundBaseUrl);
+      if (session.boundBaseUrl) throw boundStudioUnreachable();
       if (shuttingDown || isCancelled?.()) return null;
       const alternateStatus = await probeStatus(ipv6BaseUrl, sessionCode);
       if (alternateStatus) baseUrl = activeBaseUrl = ipv6BaseUrl;
@@ -430,12 +375,10 @@ export function createStudioMcpRuntime(cfg = {}) {
       throw new Error('UI Studio MCP request was cancelled by client');
     }
 
-    const safeBaseUrl = redactUrlCredentials(baseUrl);
-
     if (!status) {
-      if (session.boundBaseUrl) throw boundStudioUnreachable(session.boundBaseUrl);
+      if (session.boundBaseUrl) throw boundStudioUnreachable();
       throw new Error(
-        `Brookesia UI Studio server is not reachable at ${safeBaseUrl}. Start it with the Studio launcher (e.g. "node tools/ui_studio/bin/brookesia-ui-studio.mjs") or set BROOKESIA_STUDIO_URL, and open ${safeBaseUrl}/ in your browser.`,
+        'Brookesia UI Studio server is not reachable. Start it with the Studio launcher or check BROOKESIA_STUDIO_URL, then open Studio in your browser.',
       );
     }
 
@@ -445,18 +388,18 @@ export function createStudioMcpRuntime(cfg = {}) {
         Boolean,
       );
       process.stderr.write(
-        `[brookesia-ui-studio-mcp] Connected to existing Studio at ${safeBaseUrl}. ${flags.join(' and ')} only apply when starting the Studio HTTP server. Restart it with those options to apply them.\n`,
+        `[brookesia-ui-studio-mcp] Connected to existing Studio. ${flags.join(' and ')} only apply when starting the Studio HTTP server. Restart it with those options to apply them.\n`,
       );
     }
     if (requirePairingCode && status.requirePairingCode !== true) {
       throw new Error(
-        `Existing Brookesia UI Studio server at ${safeBaseUrl} does not enforce --require-pairing-code. Restart it with --require-pairing-code (or BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE=1) before connecting.`,
+        'Existing Brookesia UI Studio server does not enforce --require-pairing-code. Restart it with --require-pairing-code (or BROOKESIA_STUDIO_REQUIRE_PAIRING_CODE=1) before connecting.',
       );
     }
 
     if (status.requirePairingCode && !sessionCode) {
       throw new Error(
-        `Remote UI Studio at ${safeBaseUrl} requires a 6-character pairing code. Pass sessionCode (or set BROOKESIA_STUDIO_CODE) from UI Studio's Agent panel.`,
+        "Remote UI Studio requires a 6-character pairing code. Pass sessionCode (or set BROOKESIA_STUDIO_CODE) from UI Studio's Agent panel.",
       );
     }
 
@@ -464,11 +407,11 @@ export function createStudioMcpRuntime(cfg = {}) {
     if (status.requirePairingCode && sessionCode && status.matched === false) {
       if (status.expired) {
         throw new Error(
-          `The provided pairing code has expired at ${safeBaseUrl}. Click Refresh in UI Studio's Agent panel and retry with the new 6-character code.`,
+          "The provided pairing code has expired. Click Refresh in UI Studio's Agent panel and retry with the new 6-character code.",
         );
       }
       throw new Error(
-        `The provided pairing code did not match any active browser tab at ${safeBaseUrl}. Check the 6-character code in UI Studio's Agent panel and retry.`,
+        "The provided pairing code did not match any active browser tab. Check the 6-character code in UI Studio's Agent panel and retry.",
       );
     }
 
@@ -506,7 +449,7 @@ export function createStudioMcpRuntime(cfg = {}) {
         status = next;
         if (status.requirePairingCode && sessionCode && status.matched === false) {
           throw new Error(
-            `The provided pairing code is no longer active at ${safeBaseUrl}. Check UI Studio's Agent panel for the current code.`,
+            "The provided pairing code is no longer active. Check UI Studio's Agent panel for the current code.",
           );
         }
       }
@@ -520,7 +463,7 @@ export function createStudioMcpRuntime(cfg = {}) {
     }
 
     throw new Error(
-      `Brookesia UI Studio server is running at ${safeBaseUrl}/, but no browser tab is connected yet. Please open ${safeBaseUrl}/ in Chrome/Edge so the LVGL 9.5 WASM canvas is live.`,
+      'Brookesia UI Studio server is running, but no browser tab is connected yet. Open Studio in Chrome or Edge and wait for the LVGL 9.5 WASM canvas.',
     );
   }
 
@@ -575,28 +518,20 @@ export function createStudioMcpRuntime(cfg = {}) {
       },
       timeoutMs + (tracksCommit ? STUDIO_COMMIT_GRACE_MS : 0) + 2000,
     );
-    const safeRpcBase = redactUrlCredentials(baseUrl);
     if (!resp) {
-      if (session.boundBaseUrl === baseUrl) throw unconfirmed(boundStudioUnreachable(baseUrl));
-      throw unconfirmed(
-        new Error(`Failed to reach UI Studio RPC endpoint at ${safeRpcBase}/__studio_agent/rpc`),
-      );
+      if (session.boundBaseUrl === baseUrl) throw unconfirmed(boundStudioUnreachable());
+      throw unconfirmed(new Error('Failed to reach the UI Studio RPC endpoint.'));
     }
     if (resp.redirectError) {
       throw new Error(resp.redirectError);
     }
     if (resp.status === 429) {
-      throw new Error(
-        resp.data?.error ||
-          `Rate limited at ${safeRpcBase}/__studio_agent/rpc. Retry after ${resp.retryAfter || '60'}s.`,
-      );
+      throw new Error(`UI Studio RPC rate limited. Retry after ${resp.retryAfter}s.`);
     }
     const res = resp.data;
     if (!res) {
       throw unconfirmed(
-        new Error(
-          `Invalid response (HTTP ${resp.status}) from UI Studio RPC endpoint at ${safeRpcBase}/__studio_agent/rpc`,
-        ),
+        new Error(`Invalid response (HTTP ${resp.status}) from the UI Studio RPC endpoint.`),
       );
     }
     if (res.ok === false) {
