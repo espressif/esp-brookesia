@@ -22053,11 +22053,13 @@ describe('Studio Agent browser regressions', () => {
     },
   );
 
-  it('connects stdio MCP when BROOKESIA_STUDIO_URL contains userinfo by forwarding Authorization header', async () => {
+  it('connects stdio MCP when BROOKESIA_STUDIO_URL contains userinfo including valid @ in path/query/fragment', async () => {
     const authHeaders: string[] = [];
+    const seenPaths: string[] = [];
     const srv = http.createServer((req, res) => {
       authHeaders.push(String(req.headers.authorization || ''));
-      if (req.url?.startsWith('/__studio_agent/status')) {
+      seenPaths.push(String(req.url || ''));
+      if (req.url?.includes('/__studio_agent/status')) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -22068,7 +22070,7 @@ describe('Studio Agent browser regressions', () => {
         );
         return;
       }
-      if (req.url?.startsWith('/__studio_agent/rpc')) {
+      if (req.url?.includes('/__studio_agent/rpc')) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, sessionId: 'sess-auth', result: { ok: true, hello: 'userinfo' } }));
         return;
@@ -22079,7 +22081,7 @@ describe('Studio Agent browser regressions', () => {
     await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
     const port = (srv.address() as net.AddressInfo).port;
     const runtime = createStudioMcpRuntime({
-      studioUrl: `http://alice:s3cr%3At@127.0.0.1:${port}`,
+      studioUrl: `http://alice:s3cr%3At@127.0.0.1:${port}/@me?email=a@b.com#section@1`,
       autoOpen: false,
     });
     try {
@@ -22094,6 +22096,7 @@ describe('Studio Agent browser regressions', () => {
       const expectedAuth = `Basic ${Buffer.from('alice:s3cr:t', 'utf8').toString('base64')}`;
       expect(authHeaders.length).toBeGreaterThanOrEqual(2);
       expect(authHeaders.every((h) => h === expectedAuth)).toBe(true);
+      expect(seenPaths.some((p) => p.startsWith('/@me/__studio_agent/status'))).toBe(true);
     } finally {
       await runtime.shutdown();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
@@ -22105,8 +22108,9 @@ describe('Studio Agent browser regressions', () => {
       { url: 'http://alice:TopSecretPass99@127.0.0.1:99999', secret: 'TopSecretPass99' },
       { url: 'http://alice:p@ssw0rd?x=1@127.0.0.1:99999', secret: 'ssw0rd' },
       { url: 'alice:BareSecret42@127.0.0.1:99999', secret: 'BareSecret42' },
+      { url: 'http:alice:SchemeLessSlashSecret@127.0.0.1:5178/', secret: 'SchemeLessSlashSecret' },
       { url: 'http://alice:bad%zzPass@127.0.0.1:5178', secret: 'bad%zzPass' },
-      { url: 'http://127.0.0.1:99999/?password=QuerySecret77', secret: 'QuerySecret77' },
+      { url: 'http://127.0.0.1:99999/?password=QuerySecret77&apiKey=KeySecret88#access_token=HashSecret99', secret: 'QuerySecret77' },
     ];
     for (const c of cases) {
       const rt = createStudioMcpRuntime({ studioUrl: c.url, autoOpen: false });
@@ -22120,37 +22124,46 @@ describe('Studio Agent browser regressions', () => {
         const text = res.result.content[0].text;
         expect(text).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
         expect(text).not.toContain(c.secret);
+        expect(text).not.toContain('KeySecret88');
+        expect(text).not.toContain('HashSecret99');
       } finally {
         await rt.shutdown();
       }
     }
 
-    // Redirect Location containing unparsable userinfo or ?password= must also never echo secrets.
-    const redirSrv = http.createServer((_req, res) => {
-      res.writeHead(302, { Location: 'http://user:dirSecret99@127.0.0.1:99999/?password=redirPw88' });
-      res.end();
-    });
-    await new Promise<void>((resolve) => redirSrv.listen(0, '127.0.0.1', resolve));
-    const redirPort = (redirSrv.address() as net.AddressInfo).port;
-    const redirRt = createStudioMcpRuntime({
-      studioUrl: `http://127.0.0.1:${redirPort}`,
-      autoOpen: false,
-    });
-    try {
-      const res = await redirRt.handleRpcMessage({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/call',
-        params: { name: 'studio_get_context', arguments: {} },
+    // Redirect Locations (scheme-without-slashes, bad port, sensitive query/hash) must never echo secrets.
+    const redirectCases = [
+      { loc: 'http://user:dirSecret99@127.0.0.1:99999/?password=redirPw88', secrets: ['dirSecret99', 'redirPw88'] },
+      { loc: 'http:alice:ColonSecret77@host/', secrets: ['ColonSecret77'] },
+      { loc: 'https://other.example/cb?access_token=TokLeak1&apiKey=KeyLeak2#password=HashLeak3', secrets: ['TokLeak1', 'KeyLeak2', 'HashLeak3'] },
+    ];
+    for (const rc of redirectCases) {
+      const redirSrv = http.createServer((_req, res) => {
+        res.writeHead(302, { Location: rc.loc });
+        res.end();
       });
-      const text = res.result.content[0].text;
-      expect(text).toMatch(/Refusing to follow HTTP 302 redirect/);
-      expect(text).not.toContain('dirSecret99');
-      expect(text).not.toContain('redirPw88');
-      expect(text).toContain('<invalid-url-redacted>');
-    } finally {
-      await redirRt.shutdown();
-      await new Promise<void>((resolve) => redirSrv.close(() => resolve()));
+      await new Promise<void>((resolve) => redirSrv.listen(0, '127.0.0.1', resolve));
+      const redirPort = (redirSrv.address() as net.AddressInfo).port;
+      const redirRt = createStudioMcpRuntime({
+        studioUrl: `http://127.0.0.1:${redirPort}`,
+        autoOpen: false,
+      });
+      try {
+        const res = await redirRt.handleRpcMessage({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'studio_get_context', arguments: {} },
+        });
+        const text = res.result.content[0].text;
+        expect(text).toMatch(/Refusing to follow HTTP 302 redirect/);
+        for (const s of rc.secrets) {
+          expect(text).not.toContain(s);
+        }
+      } finally {
+        await redirRt.shutdown();
+        await new Promise<void>((resolve) => redirSrv.close(() => resolve()));
+      }
     }
   });
 

@@ -39,28 +39,49 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-const SENSITIVE_URL_QUERY_KEYS = new Set([
-  'code',
-  'pairingcode',
-  'sessioncode',
-  'token',
-  'accesstoken',
-  'password',
-  'passwd',
-  'secret',
-]);
+const SENSITIVE_URL_QUERY_KEY_RE = /(?:code|token|pass|pwd|secret|key|auth|cred|sig|session)/i;
+const SCHEME_WITHOUT_SLASHES_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\/\/)/;
 
 function hasAmbiguousCredentialsInUrl(parsed) {
-  return (
-    Boolean(parsed.username || parsed.password) &&
-    (parsed.search.includes('@') || parsed.hash.includes('@') || parsed.pathname.includes('@'))
-  );
+  if (!parsed.username && !parsed.password) return false;
+  // Detect unencoded '?' or '#' inside a password that caused WHATWG URL parsing to split
+  // the real `@host[:port]` into search/hash (e.g. `http://alice:p@ss?x=1@127.0.0.1:99999`),
+  // while preserving valid URLs whose path/query/fragment legitimately contain '@'
+  // (e.g. `/@me`, `?email=a@b.com`, `#section@1`).
+  const tail = `${parsed.search}${parsed.hash}`;
+  if (!tail) return false;
+  return /@[^/?#\s]+:\d{1,5}(?:$|[/?#])/.test(tail) || /^[?#][^=&]*@/.test(tail);
+}
+
+function redactRedirectLocation(rawLocation, baseUrl) {
+  const clean = String(rawLocation || '').trim();
+  if (!clean || SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
+    return '<redacted-location>';
+  }
+  try {
+    const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      hasAmbiguousCredentialsInUrl(parsed)
+    ) {
+      return '<redacted-location>';
+    }
+    // Emit only scheme + host[:port] for redirect targets so userinfo, path, query, and hash
+    // can never leak credentials into MCP tool errors.
+    return parsed.origin;
+  } catch {
+    return '<redacted-location>';
+  }
 }
 
 function redactUrlCredentials(rawUrl, baseUrl) {
-  if (!rawUrl) return '';
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  if (SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
+    return '<invalid-url-redacted>';
+  }
   try {
-    const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
+    const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
     if (
       (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
       hasAmbiguousCredentialsInUrl(parsed)
@@ -69,10 +90,14 @@ function redactUrlCredentials(rawUrl, baseUrl) {
     }
     parsed.username = '';
     parsed.password = '';
+    parsed.hash = '';
     for (const key of Array.from(parsed.searchParams.keys())) {
-      if (SENSITIVE_URL_QUERY_KEYS.has(key.toLowerCase())) {
+      if (SENSITIVE_URL_QUERY_KEY_RE.test(key)) {
         parsed.searchParams.delete(key);
       }
+    }
+    if (/[^/]+:[^/]*@/.test(parsed.pathname)) {
+      return `${parsed.origin}/<redacted-path>`;
     }
     return parsed.toString();
   } catch {
@@ -90,7 +115,7 @@ async function fetchJsonWithTimeout(url, init = {}, timeoutMs = 2500, reportRefu
     if (res.status >= 300 && res.status < 400) {
       const safeUrl = redactUrlCredentials(url);
       const rawLocation = res.headers.get('location') || '';
-      const safeLocation = rawLocation ? redactUrlCredentials(rawLocation, url) : '';
+      const safeLocation = rawLocation ? redactRedirectLocation(rawLocation, url) : '';
       return {
         ok: false,
         status: res.status,
@@ -138,6 +163,9 @@ export function createStudioMcpRuntime(cfg = {}) {
   let explicitAuthHeader = '';
   if (rawExplicitUrl) {
     try {
+      if (SCHEME_WITHOUT_SLASHES_RE.test(rawExplicitUrl)) {
+        throw new Error('URL must use the http:// or https:// scheme');
+      }
       const parsedExplicit = new URL(rawExplicitUrl);
       if (parsedExplicit.protocol !== 'http:' && parsedExplicit.protocol !== 'https:') {
         throw new Error('URL must use the http:// or https:// scheme');

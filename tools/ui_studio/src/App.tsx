@@ -4643,6 +4643,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleDetachTemplate = useCallback(
     (instancePath: string) => {
       const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
+      try {
+        detachTemplateInstanceInBundle(
+          bundleRef.current,
+          instancePath,
+          sidecarMetaRef.current.canvasResolution,
+        );
+      } catch (error) {
+        setKernelError(error instanceof Error ? error.message : String(error));
+        return;
+      }
       commitScreenTransform(
         instancePath,
         (latest) =>

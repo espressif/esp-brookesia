@@ -1878,7 +1878,7 @@ export function RichInspector({
                           const masterLayout = matchedTemplate.asset.node.layout ?? {};
                           const masterPlacement = matchedTemplate.asset.node.placement ?? {};
                           const labelDescs = matchedTemplate.descendants.filter(
-                            (d) => d.type === 'label',
+                            (d) => !d.fromNestedTemplate && d.type === 'label',
                           );
                           return (
                             <div
@@ -2198,10 +2198,19 @@ export function RichInspector({
                                       id: matchedTemplate.id,
                                       type: matchedTemplate.asset.node.type,
                                       defaultNode: matchedTemplate.asset.node,
+                                      fromNestedTemplate: false,
+                                      nestedTemplateId: undefined as string | undefined,
                                     },
                                   ]
                                 : []),
-                              ...matchedTemplate.descendants,
+                              ...matchedTemplate.descendants.filter(
+                                (d) =>
+                                  !d.fromNestedTemplate ||
+                                  Boolean(
+                                    d.defaultNode.bindings &&
+                                      Object.keys(d.defaultNode.bindings).length > 0,
+                                  ),
+                              ),
                             ];
                             return overrideTargets.length === 0 ? (
                               <div style={{ fontSize: 11, color: '#94a3b8' }}>
@@ -2219,6 +2228,83 @@ export function RichInspector({
                                 ov.labelProps?.text ?? desc.defaultNode.labelProps?.text;
                               const curTextColor =
                                 ov.style?.textColor ?? desc.defaultNode.style?.textColor ?? '';
+
+                              if (desc.fromNestedTemplate) {
+                                const nestedBindings = Object.entries(
+                                  desc.defaultNode.bindings ?? {},
+                                );
+                                return (
+                                  <div key={desc.relativePath} className='override-card'>
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        marginBottom: 5,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          fontSize: 11,
+                                          fontFamily: 'Consolas, monospace',
+                                          color: 'var(--text-purple)',
+                                        }}
+                                      >
+                                        {desc.relativePath}{' '}
+                                        <span style={{ color: '#94a3b8' }}>({desc.type})</span>
+                                      </span>
+                                    </div>
+                                    <div className='prop-grid'>
+                                      {nestedBindings.map(([bField, bKey]) => (
+                                        <div
+                                          key={bField}
+                                          style={{
+                                            gridColumn: '1 / -1',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: 6,
+                                          }}
+                                        >
+                                          <span
+                                            style={{
+                                              fontSize: 10,
+                                              color: 'var(--text-muted)',
+                                              lineHeight: 1.35,
+                                            }}
+                                          >
+                                            {tr(
+                                              `嵌套模板「${desc.nestedTemplateId ?? ''}」继承绑定 ${bField} = "${bKey}"（需拆离后解绑）`,
+                                              `Nested template "${desc.nestedTemplateId ?? ''}" inherits ${bField} = "${bKey}" (detach to unbind)`,
+                                            )}
+                                          </span>
+                                          {onDetachTemplateAndUnbind && (
+                                            <button
+                                              type='button'
+                                              data-testid={`override-binding-detach-unbind-${desc.relativePath}`}
+                                              className='mini-pill-btn'
+                                              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                                              title={tr(
+                                                `将此实例及嵌套模板拆离为独立控件并移除 "${bKey}" 绑定（停止跟随母版同步，可撤销）`,
+                                                `Detach this instance and nested template into standalone nodes and unbind "${bKey}" (stops master sync; reversible via Undo)`,
+                                              )}
+                                              onClick={() =>
+                                                onDetachTemplateAndUnbind(
+                                                  primarySelectedPath,
+                                                  desc.relativePath,
+                                                  bField,
+                                                )
+                                              }
+                                            >
+                                              {tr('拆离并解绑', 'Detach & Unbind')}
+                                            </button>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              }
 
                               return (
                                 <div key={desc.relativePath} className='override-card'>

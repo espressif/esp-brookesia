@@ -4,11 +4,13 @@ import {
   collectOutOfBoundsFrames,
   createScreenInBundle,
   detachTemplateAndUnbindInBundle,
+  detachTemplateInstanceInBundle,
   diagnoseBundleCompatibility,
   ensureMainScreenFlow,
   findActionSourcesInBundle,
   importJsonUiPayload,
   listScreenFlowsInBundle,
+  listTemplatesInBundle,
   removeScreenFlowTransition,
   renameAnimationIdInBundle,
   repairMissingConstantRefInBundle,
@@ -514,7 +516,7 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
     expect(diagnoseBundleCompatibility(nestedUnbound)).toEqual([]);
     expect(JSON.stringify(nestedUnbound.files['screens/home.json'])).not.toContain('nested_temp');
 
-    // 3. Missing master template throws explicit error instead of silent no-op.
+    // 3. Missing master template or missing target binding field throws explicit error (both detach & detach+unbind).
     const brokenBundle = {
       files: {
         'root.json': { version: '0.1.1', assets: ['screens/home.json'] },
@@ -525,8 +527,90 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
         },
       },
     };
+    expect(() => detachTemplateInstanceInBundle(brokenBundle, '/home/broken_inst')).toThrow(
+      /could not be found/i,
+    );
     expect(() =>
       detachTemplateAndUnbindInBundle(brokenBundle, '/home/broken_inst', 'val', 'labelProps.text'),
     ).toThrow(/could not be found/i);
+    expect(() =>
+      detachTemplateAndUnbindInBundle(bundle, '/home/card_a', 'val', 'nonexistent.field'),
+    ).toThrow(/Binding field "nonexistent\.field" was not found/i);
+
+    // 4. listTemplatesInBundle enumerates nested template descendants with fromNestedTemplate metadata.
+    const cardCatalog = listTemplatesInBundle(bundle).find((t) => t.id === 'card');
+    expect(cardCatalog?.descendants.find((d) => d.relativePath === 'nested/nested_val')).toMatchObject({
+      fromNestedTemplate: true,
+      nestedTemplateId: 'inner_tpl',
+    });
+
+    // 5. Detach preserves direct placement/style on templateRef, merges legacy+top overrides deeply, and expands root-slot templates.
+    const richBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['templates/card.json', 'templates/root_slot.json', 'screens/home.json'],
+        },
+        'templates/card.json': {
+          type: 'viewTemplate',
+          id: 'card',
+          node: {
+            type: 'container',
+            style: { bgColor: '#111111', radius: '8dp' },
+            children: [{ type: 'label', id: 'val', labelProps: { text: 'Init' }, style: { textColor: '#ffffff' } }],
+          },
+        },
+        'templates/root_slot.json': {
+          type: 'viewTemplate',
+          id: 'root_slot_tpl',
+          node: {
+            type: 'slot',
+            id: 'main',
+            children: [{ type: 'label', id: 'fallback', labelProps: { text: 'Fallback' } }],
+          },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            {
+              type: 'templateRef',
+              id: 'styled_card',
+              templateId: 'card',
+              placement: { x: '16dp', y: '24dp' },
+              style: { borderColor: '#22c55e' },
+              templateRef: { overrides: { val: { style: { textColor: '#38bdf8' } } } },
+              overrides: { val: { labelProps: { text: 'Merged' } } },
+            },
+            {
+              type: 'templateRef',
+              id: 'slot_root_inst',
+              templateId: 'root_slot_tpl',
+              slots: { main: [{ type: 'button', id: 'supplied_root', children: [{ type: 'label', id: 't', labelProps: { text: 'Hi' } }] }] },
+            },
+          ],
+        },
+      },
+    };
+    const detachedRich = detachTemplateInstanceInBundle(richBundle, '/home/styled_card');
+    const richHome = detachedRich.files['screens/home.json'] as {
+      children: Array<{
+        id: string;
+        type: string;
+        placement?: Record<string, unknown>;
+        style?: Record<string, unknown>;
+        children?: Array<{ id: string; labelProps?: Record<string, unknown>; style?: Record<string, unknown> }>;
+      }>;
+    };
+    expect(richHome.children[0].placement).toEqual({ x: '16dp', y: '24dp' });
+    expect(richHome.children[0].style).toMatchObject({ bgColor: '#111111', borderColor: '#22c55e' });
+    // Both legacy style and top-level labelProps survived on the same relPath 'val'!
+    expect(richHome.children[0].children?.[0].labelProps?.text).toBe('Merged');
+    expect(richHome.children[0].children?.[0].style?.textColor).toBe('#38bdf8');
+
+    const detachedSlotRoot = detachTemplateInstanceInBundle(richBundle, '/home/slot_root_inst');
+    const slotRootHome = detachedSlotRoot.files['screens/home.json'] as { children: Array<{ id: string; type: string }> };
+    expect(slotRootHome.children[1].type).toBe('button');
+    expect(slotRootHome.children[1].id).toBe('slot_root_inst');
   });
 });
