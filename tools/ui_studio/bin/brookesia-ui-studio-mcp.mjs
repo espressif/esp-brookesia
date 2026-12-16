@@ -40,56 +40,44 @@ function sleep(ms) {
 }
 
 const SCHEME_WITHOUT_SLASHES_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\/\/)/;
+// Matches `@host[:port]` in query/fragment: IPv6 literal, localhost, IPv4, FQDN with alpha TLD, or host:port.
+// Does NOT match `@handle`, `@x`, or numeric `@1.5`.
+const TAIL_AT_HOST_RE =
+  /@(?:(?:\[[0-9a-f:]+\]|localhost|(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9-]+(?:\.[a-z0-9-]*[a-z][a-z0-9-]*)+)(?::\d+)?|[a-z0-9-]+:\d+)(?:$|[/?#&;=])/i;
 
-function hasAmbiguousCredentialsInUrl(rawUrl, parsed) {
-  if (!parsed.username && !parsed.password) return false;
-  // Detect unencoded '?' or '#' inside a password that caused WHATWG URL parsing to split
-  // the real `@host` into search/hash (e.g. `http://alice:p@ssw0rd?x=1@127.0.0.1/`),
-  // while allowing legitimate URLs whose path/query/fragment contain '@'
-  // (e.g. `/@me`, `/?@handle`, `/?email=a@b.com`, `/#section@1`, `#section@1`).
-  const clean = String(rawUrl || '').trim();
-  const schemeEnd = clean.indexOf('://');
-  if (schemeEnd < 0) return true;
-  const afterScheme = clean.slice(schemeEnd + 3);
-  const slashIdx = afterScheme.indexOf('/');
-  const qIdx = afterScheme.indexOf('?');
-  const hIdx = afterScheme.indexOf('#');
-  const firstTailIdx = Math.min(
-    qIdx < 0 ? Infinity : qIdx,
-    hIdx < 0 ? Infinity : hIdx,
-  );
-  // If a path '/' appears before '?' and '#', the authority boundary is unambiguous.
-  if (slashIdx >= 0 && slashIdx < firstTailIdx) {
-    return false;
+function decodeRepeatedly(text) {
+  let current = String(text || '');
+  for (let i = 0; i < 5; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
   }
-  const tail = `${parsed.search}${parsed.hash}`;
-  if (!tail || !tail.includes('@')) return false;
-  // No '/' before '?'/'#' AND '@' appears in search/hash: reject if it looks like a split host
-  // (e.g. `@127.0.0.1/`, `@host:port`, bare single-token password promoted to hostname, or `@domain.tld`).
-  if (/@[^/?#\s]+(?:\/|:\d{1,5}(?:$|[/?#]))/.test(tail)) return true;
-  const host = parsed.hostname || '';
-  if (!parsed.port && host !== 'localhost' && !host.includes('.') && !host.startsWith('[')) {
-    return true;
-  }
-  return /^[?#][^=&]*@[^/?#\s]+\.[^/?#\s]+/.test(tail);
+  return current;
 }
 
-function hasEncodedOrRawCredentialPattern(text) {
-  let candidate = String(text || '');
-  if (/[^/]+:[^/]*@/.test(candidate)) return true;
-  try {
-    const decoded = decodeURIComponent(candidate);
-    if (/[^/]+:[^/]*@/.test(decoded)) return true;
-  } catch {
-    // Also catch mixed/partial percent-encoding such as `alice%3Asecret%40host` or broken `%zz`.
-    if (/(?:%3a|:)[^/?#]*(?:%40|@)/i.test(candidate)) return true;
-  }
-  return false;
+function hasAmbiguousCredentialsInUrl(parsed) {
+  if (!parsed.username && !parsed.password) return false;
+  // Regardless of trailing '/' or ':port', if userinfo coexists with an '@host[:port]'
+  // pattern in search/hash (raw or percent-decoded), treat as ambiguous split credentials
+  // (e.g. `http://alice:p@ss.local?x=1@127.0.0.1` or `http://alice:p@127.0.0.1:5178?x=1@evil.com`).
+  // Legitimate paths (`/@me`) and non-host handles/versions (`?@handle`, `?handle@x`, `#section@1.5`) pass.
+  const tail = `${parsed.search}${parsed.hash}`;
+  if (!tail) return false;
+  return TAIL_AT_HOST_RE.test(tail) || TAIL_AT_HOST_RE.test(decodeRepeatedly(tail));
 }
 
 function redactRedirectLocation(rawLocation, baseUrl) {
   const clean = String(rawLocation || '').trim();
-  if (!clean || SCHEME_WITHOUT_SLASHES_RE.test(clean) || /@|%40/i.test(clean)) {
+  if (!clean || SCHEME_WITHOUT_SLASHES_RE.test(clean)) {
+    return '<redacted-location>';
+  }
+  // If Location contains '@' at any percent-encoding depth, refuse to emit even its origin
+  // because WHATWG may have promoted a password segment to hostname.
+  if (clean.includes('@') || decodeRepeatedly(clean).includes('@')) {
     return '<redacted-location>';
   }
   try {
@@ -97,7 +85,7 @@ function redactRedirectLocation(rawLocation, baseUrl) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return '<redacted-location>';
     }
-    // Emit only scheme + host[:port] for safe redirect targets (zero userinfo/path/query/hash).
+    // Emit only scheme + host[:port] (zero userinfo, path, query, or hash).
     return parsed.origin;
   } catch {
     return '<redacted-location>';
@@ -114,20 +102,13 @@ function redactUrlCredentials(rawUrl, baseUrl) {
     const parsed = baseUrl ? new URL(clean, baseUrl) : new URL(clean);
     if (
       (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      hasAmbiguousCredentialsInUrl(clean, parsed)
+      hasAmbiguousCredentialsInUrl(parsed)
     ) {
       return '<redacted-url>';
     }
-    parsed.username = '';
-    parsed.password = '';
-    // Strip query and fragment unconditionally in error/log URLs so no secret parameter
-    // (jwt, bearer, apiKey, semicolon-embedded token, nested credential URL, or #token) can ever echo.
-    parsed.search = '';
-    parsed.hash = '';
-    if (hasEncodedOrRawCredentialPattern(parsed.pathname)) {
-      return `${parsed.origin}/<redacted-path>`;
-    }
-    return parsed.toString();
+    // Never emit userinfo, pathname, query, or fragment in error URLs so encoded paths,
+    // double-encoded credentials, arbitrary secret query params, or hash tokens can never leak.
+    return parsed.origin;
   } catch {
     return '<redacted-url>';
   }
@@ -196,7 +177,7 @@ export function createStudioMcpRuntime(cfg = {}) {
       if (parsedExplicit.protocol !== 'http:' && parsedExplicit.protocol !== 'https:') {
         throw new Error('URL must use the http:// or https:// scheme');
       }
-      if (hasAmbiguousCredentialsInUrl(rawExplicitUrl, parsedExplicit)) {
+      if (hasAmbiguousCredentialsInUrl(parsedExplicit)) {
         throw new Error('Unencoded special characters in URL credentials');
       }
       codeFromExplicitUrl = (

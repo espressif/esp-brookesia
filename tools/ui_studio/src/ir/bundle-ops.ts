@@ -5156,7 +5156,9 @@ function describeTemplateAsset(
       walk(child, nextParts, visitedTemplates, nestedTemplateId, defaultSlotId);
     }
   };
-  walk(asset.node, [], new Set([asset.id]));
+  const rootSlotId =
+    asset.node.type === 'slot' ? (asset.node.id || asset.id) : undefined;
+  walk(asset.node, [], new Set([asset.id]), undefined, rootSlotId);
   return { filePath, id: asset.id, asset, descendants };
 }
 
@@ -6208,35 +6210,99 @@ function safeApplyMerge(
   }
 }
 
-// Whitelist of universal node-level properties that can safely be carried over from a
-// templateRef instance (or root slot node) onto any detached widget root without attaching
-// mismatched widget-specific props (e.g. labelProps on a container).
-const TEMPLATE_INSTANCE_PRESERVABLE_KEYS = new Set([
+// Universal node-level properties valid on any widget type.
+const TEMPLATE_INSTANCE_UNIVERSAL_KEYS = new Set([
   'placement',
   'style',
   'stateStyles',
   'partStyles',
   'styleRefs',
+  'style_refs',
   'layout',
   'commonProps',
   'bindings',
   'events',
   'animations',
   'transform',
+  'mountMode',
   'mount_mode',
+  'interactionRefs',
+  'interaction_refs',
 ]);
 
-function pickWhitelistedInstanceProps(
+// Widget-specific prop blocks allowed only when they match the detached root widget type.
+const WIDGET_PROPS_BY_TYPE: Record<string, readonly string[]> = {
+  label: ['labelProps'],
+  button: ['buttonProps', 'labelProps'],
+  image: ['imageProps'],
+  frameView: ['frameViewProps'],
+  textInput: ['textInputProps'],
+  slider: ['rangeProps'],
+  arc: ['rangeProps'],
+  progressBar: ['rangeProps'],
+  switch: ['toggleProps'],
+  checkbox: ['toggleProps', 'labelProps'],
+  dropdown: ['dropdownProps'],
+  spinner: ['spinnerProps'],
+  line: ['lineProps'],
+  table: ['tableProps'],
+  keyboard: ['keyboardProps'],
+  canvas: ['canvasProps'],
+};
+
+function pickCompatibleInstanceProps(
   source: Record<string, unknown> | undefined,
+  targetType: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!source || typeof source !== 'object') return out;
+  const typeKeys = WIDGET_PROPS_BY_TYPE[targetType] ?? [];
   for (const key of Object.keys(source)) {
-    if (TEMPLATE_INSTANCE_PRESERVABLE_KEYS.has(key) && source[key] !== undefined) {
+    if (
+      (TEMPLATE_INSTANCE_UNIVERSAL_KEYS.has(key) || typeKeys.includes(key)) &&
+      source[key] !== undefined
+    ) {
       out[key] = source[key];
     }
   }
   return out;
+}
+
+function expandSlotChildrenList(
+  children: JsonUiNode[],
+  slots: Record<string, JsonUiNode[]> | undefined,
+  declaredSlotIds: Set<string>,
+  activeSlotStack: Set<string>,
+): JsonUiNode[] {
+  const expanded: JsonUiNode[] = [];
+  for (const child of children) {
+    if (child && child.type === 'slot' && typeof child.id === 'string' && child.id) {
+      declaredSlotIds.add(child.id);
+      if (activeSlotStack.has(child.id)) {
+        continue;
+      }
+      const nextStack = new Set(activeSlotStack);
+      nextStack.add(child.id);
+      const provided = slots?.[child.id];
+      const replacement = Array.isArray(provided)
+        ? structuredClone(provided)
+        : Array.isArray(child.children)
+          ? structuredClone(child.children)
+          : [];
+      // Recursively flatten nested slot-in-slot items so no stray `type: 'slot'` node survives.
+      expanded.push(...expandSlotChildrenList(replacement, slots, declaredSlotIds, nextStack));
+      continue;
+    }
+    if (Array.isArray(child?.children)) {
+      expanded.push({
+        ...child,
+        children: expandSlotChildrenList(child.children, slots, declaredSlotIds, activeSlotStack),
+      });
+    } else {
+      expanded.push(child);
+    }
+  }
+  return expanded;
 }
 
 function expandTemplateSlotsOnNode(
@@ -6244,34 +6310,29 @@ function expandTemplateSlotsOnNode(
   slots?: Record<string, JsonUiNode[]>,
   isRoot = false,
   fallbackRootSlotId?: string,
-): { node: JsonUiNode; replacedSingleRootId?: string } {
+): { node: JsonUiNode; declaredSlotIds: Set<string> } {
+  const declaredSlotIds = new Set<string>();
   if (isRoot && node.type === 'slot') {
-    const slotId =
-      typeof node.id === 'string' && node.id ? node.id : fallbackRootSlotId || '';
-    const rootSlotProps = pickWhitelistedInstanceProps(node as unknown as Record<string, unknown>);
+    const slotId = typeof node.id === 'string' && node.id ? node.id : fallbackRootSlotId || '';
+    if (slotId) declaredSlotIds.add(slotId);
+    const rootSlotProps = pickCompatibleInstanceProps(
+      node as unknown as Record<string, unknown>,
+      'container',
+    );
     const provided = slotId ? slots?.[slotId] : undefined;
     const replacement = Array.isArray(provided)
       ? structuredClone(provided)
       : Array.isArray(node.children)
         ? structuredClone(node.children)
         : [];
-    const expandedList = replacement.map((item) => expandTemplateSlotsOnNode(item, slots, false).node);
-    if (expandedList.length === 1) {
-      const single = expandedList[0];
-      const originalId = typeof single.id === 'string' ? single.id : undefined;
-      if (Object.keys(rootSlotProps).length > 0) {
-        // Keep root-slot properties as base defaults underneath the supplied replacement node.
-        const mergedBase: Record<string, unknown> = { type: single.type, id: single.id };
-        safeApplyMerge(mergedBase, rootSlotProps, `slot.${slotId || 'root'}`);
-        safeApplyMerge(
-          mergedBase,
-          single as unknown as Record<string, unknown>,
-          `slot.${slotId || 'root'}`,
-        );
-        return { node: mergedBase as unknown as JsonUiNode, replacedSingleRootId: originalId };
-      }
-      return { node: single, replacedSingleRootId: originalId };
-    }
+    const expandedList = expandSlotChildrenList(
+      replacement,
+      slots,
+      declaredSlotIds,
+      slotId ? new Set([slotId]) : new Set(),
+    );
+    // Keep a container root for root-slot templates so root-slot properties (style/placement/bindings/events)
+    // AND every child node's own id (including nested template children like `nested/iv`) stay intact.
     const container: Record<string, unknown> = {
       type: 'container',
       id: slotId,
@@ -6280,26 +6341,31 @@ function expandTemplateSlotsOnNode(
     if (Object.keys(rootSlotProps).length > 0) {
       safeApplyMerge(container, rootSlotProps, `slot.${slotId || 'root'}`);
     }
-    return { node: container as unknown as JsonUiNode };
+    return { node: container as unknown as JsonUiNode, declaredSlotIds };
   }
-  if (!Array.isArray(node.children)) return { node };
-  const expanded: JsonUiNode[] = [];
-  for (const child of node.children) {
-    if (child && child.type === 'slot' && typeof child.id === 'string' && child.id) {
-      const provided = slots?.[child.id];
-      const replacement = Array.isArray(provided)
-        ? structuredClone(provided)
-        : Array.isArray(child.children)
-          ? structuredClone(child.children)
-          : [];
-      for (const item of replacement) {
-        expanded.push(expandTemplateSlotsOnNode(item, slots, false).node);
-      }
-      continue;
+  if (!Array.isArray(node.children)) return { node, declaredSlotIds };
+  return {
+    node: {
+      ...node,
+      children: expandSlotChildrenList(node.children, slots, declaredSlotIds, new Set()),
+    },
+    declaredSlotIds,
+  };
+}
+
+function collectDeclaredSlotIdsOnTemplate(tplNode: JsonUiNode, fallbackRootSlotId?: string): Set<string> {
+  const ids = new Set<string>();
+  const scan = (n: JsonUiNode, isRoot: boolean) => {
+    if (n.type === 'slot') {
+      const sid = typeof n.id === 'string' && n.id ? n.id : isRoot ? fallbackRootSlotId || '' : '';
+      if (sid) ids.add(sid);
     }
-    expanded.push(expandTemplateSlotsOnNode(child, slots, false).node);
-  }
-  return { node: { ...node, children: expanded } };
+    if (Array.isArray(n.children)) {
+      for (const ch of n.children) scan(ch, false);
+    }
+  };
+  scan(tplNode, true);
+  return ids;
 }
 
 function getTemplateRefOverridesLayers(
@@ -6330,11 +6396,11 @@ function getTemplateRefSlotsMap(node: JsonUiNode): Record<string, JsonUiNode[]> 
   return undefined;
 }
 
-export function detachTemplateInstanceInBundle(
+function detachTemplateInstanceCore(
   bundle: JsonUiPackageBundle,
   instancePath: string,
   resolution?: CanvasResolution,
-): JsonUiPackageBundle {
+): { bundle: JsonUiPackageBundle; declaredSlotIds: Set<string> } {
   const existingNode = findNodeInBundle(bundle, instancePath);
   if (!existingNode || existingNode.type !== 'templateRef' || !existingNode.templateId) {
     throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
@@ -6346,7 +6412,9 @@ export function detachTemplateInstanceInBundle(
     throw new Error(`Template master "${existingNode.templateId}" could not be found.`);
   }
 
-  return updateNodeInBundle(bundle, instancePath, (node) => {
+  let declaredSlotIds = collectDeclaredSlotIdsOnTemplate(resolvedTpl.node, resolvedTpl.id);
+
+  const nextBundle = updateNodeInBundle(bundle, instancePath, (node) => {
     if (node.type !== 'templateRef' || !node.templateId) return node;
     const instanceSlots = getTemplateRefSlotsMap(node);
     const expanded = expandTemplateSlotsOnNode(
@@ -6355,14 +6423,16 @@ export function detachTemplateInstanceInBundle(
       true,
       resolvedTpl.id,
     );
+    declaredSlotIds = new Set([...declaredSlotIds, ...expanded.declaredSlotIds]);
     const detached = expanded.node;
     detached.id = node.id;
 
-    // Preserve whitelisted direct properties authored on legacy `node.templateRef` and on `node` itself.
-    const legacyDirect = pickWhitelistedInstanceProps(
+    // Preserve universal + root-type-compatible direct properties authored on legacy `node.templateRef` and `node`.
+    const legacyDirect = pickCompatibleInstanceProps(
       node.templateRef && typeof node.templateRef === 'object'
         ? (node.templateRef as Record<string, unknown>)
         : undefined,
+      detached.type,
     );
     if (Object.keys(legacyDirect).length > 0) {
       safeApplyMerge(
@@ -6371,30 +6441,33 @@ export function detachTemplateInstanceInBundle(
         `${instancePath}.templateRef`,
       );
     }
-    const directProps = pickWhitelistedInstanceProps(node as unknown as Record<string, unknown>);
+    const directProps = pickCompatibleInstanceProps(
+      node as unknown as Record<string, unknown>,
+      detached.type,
+    );
     if (Object.keys(directProps).length > 0) {
       safeApplyMerge(detached as unknown as Record<string, unknown>, directProps, instancePath);
     }
 
-    const walkDescendant = (root: JsonUiNode, parts: string[]): JsonUiNode | null => {
-      let cur: JsonUiNode = root;
-      for (const part of parts) {
-        const hit = (cur.children ?? []).find((c) => c.id === part);
-        if (!hit) return null;
-        cur = hit;
-      }
-      return cur;
-    };
-
+    // Resolve descendant paths uniformly, normalizing out any vanished slot-id segments
+    // (e.g. `actions/nested/iv` -> `nested/iv`, `main` -> `.`, `main/supplied_lbl` -> `supplied_lbl`).
     const findDescendant = (root: JsonUiNode, relPath: string): JsonUiNode | null => {
       if (relPath === '' || relPath === '.') return root;
       const parts = relPath.split('/').filter(Boolean);
-      const direct = walkDescendant(root, parts);
-      if (direct) return direct;
-      if (expanded.replacedSingleRootId && parts[0] === expanded.replacedSingleRootId) {
-        return walkDescendant(root, parts.slice(1));
-      }
-      return null;
+      const search = (cur: JsonUiNode, idx: number): JsonUiNode | null => {
+        if (idx >= parts.length) return cur;
+        const seg = parts[idx];
+        const hit = (cur.children ?? []).find((c) => c.id === seg);
+        if (hit) {
+          const found = search(hit, idx + 1);
+          if (found) return found;
+        }
+        if (declaredSlotIds.has(seg)) {
+          return search(cur, idx + 1);
+        }
+        return null;
+      };
+      return search(root, 0);
     };
 
     // Deep-merge legacy templateRef.overrides first, then top-level overrides, rejecting prototype keys.
@@ -6419,6 +6492,16 @@ export function detachTemplateInstanceInBundle(
     }
     return detached;
   });
+
+  return { bundle: nextBundle, declaredSlotIds };
+}
+
+export function detachTemplateInstanceInBundle(
+  bundle: JsonUiPackageBundle,
+  instancePath: string,
+  resolution?: CanvasResolution,
+): JsonUiPackageBundle {
+  return detachTemplateInstanceCore(bundle, instancePath, resolution).bundle;
 }
 
 // --- Alignment Bar (Single or Multi-Selection in Free Layout) ---
@@ -8132,45 +8215,40 @@ export function detachTemplateAndUnbindInBundle(
   bindingField: string,
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
-  const initialNode = findNodeInBundle(bundle, instancePath);
-  if (!initialNode || initialNode.type !== 'templateRef' || !initialNode.templateId) {
-    throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
-  }
-  const hasTemplate = (working: JsonUiPackageBundle, templateId: string) =>
-    Boolean(
-      resolution
-        ? resolveStudioAsset(working, 'viewTemplate', templateId, resolution)?.asset
-        : listTemplatesInBundle(working).find((entry) => entry.id === templateId)?.asset,
-    );
-  if (!hasTemplate(bundle, initialNode.templateId)) {
-    throw new Error(`Template master "${initialNode.templateId}" could not be found.`);
-  }
+  const outer = detachTemplateInstanceCore(bundle, instancePath, resolution);
+  let working = outer.bundle;
+  const knownSlotIds = new Set<string>(outer.declaredSlotIds);
 
-  let working = detachTemplateInstanceInBundle(bundle, instancePath, resolution);
   const cleanRel = normalizeTemplateOverridePath(relativeTargetPath);
   const relParts = !cleanRel || cleanRel === '.' ? [] : cleanRel.split('/').filter(Boolean);
 
-  // If the target descendant lives inside a nested templateRef, detach along the path as well.
+  // Walk the detached tree, skipping any vanished slot-id segments (so both canonical `nested/iv`
+  // and legacy slot-prefixed `actions/nested/iv` or `main/supplied_lbl` resolve identically) and
+  // detaching any nested templateRef encountered along the path.
   const visitedNested = new Set<string>();
   let walkPath = instancePath;
   for (let i = 0; i < relParts.length; i++) {
-    walkPath = `${walkPath}/${relParts[i]}`;
-    let cur = findNodeInBundle(working, walkPath);
+    const seg = relParts[i];
+    const candidatePath = `${walkPath}/${seg}`;
+    let cur = findNodeInBundle(working, candidatePath);
+    if (!cur && knownSlotIds.has(seg)) {
+      continue;
+    }
+    walkPath = candidatePath;
     while (cur && cur.type === 'templateRef' && cur.templateId) {
       const cycleKey = `${walkPath}::${cur.templateId}`;
       if (visitedNested.has(cycleKey)) {
         throw new Error(`Template cycle detected while detaching "${cur.templateId}".`);
       }
       visitedNested.add(cycleKey);
-      if (!hasTemplate(working, cur.templateId)) {
-        throw new Error(`Nested template master "${cur.templateId}" could not be found.`);
-      }
-      working = detachTemplateInstanceInBundle(working, walkPath, resolution);
+      const inner = detachTemplateInstanceCore(working, walkPath, resolution);
+      working = inner.bundle;
+      for (const sid of inner.declaredSlotIds) knownSlotIds.add(sid);
       cur = findNodeInBundle(working, walkPath);
     }
   }
 
-  const targetPath = relParts.length === 0 ? instancePath : `${instancePath}/${relParts.join('/')}`;
+  const targetPath = walkPath;
   const targetNode = findNodeInBundle(working, targetPath);
   if (!targetNode) {
     throw new Error(`Target node "${targetPath}" was not found after detaching "${instancePath}".`);

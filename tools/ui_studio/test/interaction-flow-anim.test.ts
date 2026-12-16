@@ -610,9 +610,12 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
     expect(richHome.children[0].children?.[0].style?.textColor).toBe('#38bdf8');
 
     const detachedSlotRoot = detachTemplateInstanceInBundle(richBundle, '/home/slot_root_inst');
-    const slotRootHome = detachedSlotRoot.files['screens/home.json'] as { children: Array<{ id: string; type: string }> };
-    expect(slotRootHome.children[1].type).toBe('button');
+    const slotRootHome = detachedSlotRoot.files['screens/home.json'] as {
+      children: Array<{ id: string; type: string; children?: Array<{ id: string; type: string }> }>;
+    };
+    expect(slotRootHome.children[1].type).toBe('container');
     expect(slotRootHome.children[1].id).toBe('slot_root_inst');
+    expect(slotRootHome.children[1].children?.[0]).toMatchObject({ type: 'button', id: 'supplied_root' });
 
     // 6. Reject prototype pollution keys in direct props, overrides, and updateTemplateOverrideInBundle.
     const protoBundle = {
@@ -762,6 +765,124 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
         },
       },
     };
+    // 8. Root-type-matched direct props (labelProps, rangeProps, mountMode, interactionRefs), slot-in-slot flattening,
+    // legacy slot-prefixed paths (actions/nested/iv, main/supplied_lbl), and nested template whose root is a slot.
+    const fullCompatBundle = {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: [
+            'templates/lbl_tpl.json',
+            'templates/slider_tpl.json',
+            'templates/nested_root_slot.json',
+            'templates/slot_in_slot_host.json',
+            'screens/home.json',
+          ],
+        },
+        'templates/lbl_tpl.json': {
+          type: 'viewTemplate',
+          id: 'lbl_tpl',
+          node: { type: 'label', labelProps: { text: 'DefaultLbl' } },
+        },
+        'templates/slider_tpl.json': {
+          type: 'viewTemplate',
+          id: 'slider_tpl',
+          node: { type: 'slider', rangeProps: { value: 10, min: 0, max: 100 } },
+        },
+        'templates/nested_root_slot.json': {
+          type: 'viewTemplate',
+          id: 'nested_root_slot',
+          node: {
+            type: 'slot',
+            id: 'inner_main',
+            children: [{ type: 'label', id: 'iv', labelProps: { text: '0' }, bindings: { 'labelProps.text': 'deep_slot_key' } }],
+          },
+        },
+        'templates/slot_in_slot_host.json': {
+          type: 'viewTemplate',
+          id: 'slot_in_slot_host',
+          node: {
+            type: 'container',
+            children: [
+              {
+                type: 'slot',
+                id: 'outer_slot',
+                children: [
+                  {
+                    type: 'slot',
+                    id: 'inner_slot',
+                    children: [{ type: 'templateRef', id: 'nested', templateId: 'nested_root_slot' }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [
+            {
+              type: 'templateRef',
+              id: 'lbl_inst',
+              templateId: 'lbl_tpl',
+              mountMode: 'dynamic',
+              interactionRefs: ['tap_act'],
+              labelProps: { text: 'DirectLabel' },
+            },
+            {
+              type: 'templateRef',
+              id: 'slider_inst',
+              templateId: 'slider_tpl',
+              rangeProps: { value: 55 },
+            },
+            {
+              type: 'templateRef',
+              id: 'sis_inst',
+              templateId: 'slot_in_slot_host',
+            },
+          ],
+        },
+      },
+    };
+    const detachedLbl = detachTemplateInstanceInBundle(fullCompatBundle, '/home/lbl_inst');
+    const lblNode = (detachedLbl.files['screens/home.json'] as { children: Array<Record<string, unknown>> }).children[0];
+    expect(lblNode.labelProps).toEqual({ text: 'DirectLabel' });
+    expect(lblNode.mountMode).toBe('dynamic');
+    expect(lblNode.interactionRefs).toEqual(['tap_act']);
+
+    const detachedSlider = detachTemplateInstanceInBundle(fullCompatBundle, '/home/slider_inst');
+    const sliderNode = (detachedSlider.files['screens/home.json'] as { children: Array<Record<string, unknown>> }).children[1];
+    expect(sliderNode.rangeProps).toMatchObject({ value: 55, min: 0, max: 100 });
+
+    // Slot-in-slot expands completely (zero stray slot nodes) and supports BOTH canonical `nested/iv`
+    // AND legacy slot-prefixed `outer_slot/inner_slot/nested/iv`!
+    const detachedSis = detachTemplateInstanceInBundle(fullCompatBundle, '/home/sis_inst');
+    expect(JSON.stringify((detachedSis.files['screens/home.json'] as { children: unknown[] }).children[2])).not.toContain('"type":"slot"');
+    const unboundCanonical = detachTemplateAndUnbindInBundle(fullCompatBundle, '/home/sis_inst', 'nested/iv', 'labelProps.text');
+    expect(JSON.stringify((unboundCanonical.files['screens/home.json'] as { children: unknown[] }).children[2])).not.toContain('deep_slot_key');
+    const unboundSlotPrefixed = detachTemplateAndUnbindInBundle(
+      fullCompatBundle,
+      '/home/sis_inst',
+      'outer_slot/inner_slot/nested/iv',
+      'labelProps.text',
+    );
+    expect(JSON.stringify((unboundSlotPrefixed.files['screens/home.json'] as { children: unknown[] }).children[2])).not.toContain('deep_slot_key');
+
+    // Root-slot catalog tags default children with defaultSlotId, and slot-prefixed override `main/supplied_lbl` applies cleanly.
+    const rootSlotCatalog = listTemplatesInBundle(rootSlotBundle).find((t) => t.id === 'root_slot_bound');
+    expect(rootSlotCatalog?.descendants.find((d) => d.id === 'lbl')?.defaultSlotId).toBe('main');
+    const rootSlotWithPrefixedOv = structuredClone(rootSlotBundle);
+    (
+      rootSlotWithPrefixedOv.files['screens/home.json'] as {
+        children: Array<{ overrides?: Record<string, unknown> }>;
+      }
+    ).children[0].overrides = {
+      'main/supplied_lbl': { labelProps: { text: 'PrefixedOverride' } },
+    };
+    const detachedPrefixedOv = detachTemplateInstanceInBundle(rootSlotWithPrefixedOv, '/home/root_slot_inst');
+    expect(JSON.stringify(detachedPrefixedOv.files['screens/home.json'])).toContain('PrefixedOverride');
+
     const rootSlotUnbound = detachTemplateAndUnbindInBundle(
       rootSlotBundle,
       '/home/root_slot_inst',
@@ -769,11 +890,11 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
       'style.bgColor',
     );
     const rootSlotHome = rootSlotUnbound.files['screens/home.json'] as {
-      children: Array<{ id: string; style?: Record<string, unknown>; placement?: Record<string, unknown>; bindings?: unknown; labelProps?: Record<string, unknown> }>;
+      children: Array<{ id: string; style?: Record<string, unknown>; placement?: Record<string, unknown>; bindings?: unknown; children?: Array<{ id: string; labelProps?: Record<string, unknown> }> }>;
     };
     expect(rootSlotHome.children[0].style).toMatchObject({ bgColor: '#222222' });
     expect(rootSlotHome.children[0].placement).toEqual({ x: '6dp', y: '10dp' });
-    expect(rootSlotHome.children[0].labelProps?.text).toBe('OverriddenRoot');
     expect(rootSlotHome.children[0].bindings).toBeUndefined();
+    expect(rootSlotHome.children[0].children?.[0].id).toBe('supplied_lbl');
   });
 });

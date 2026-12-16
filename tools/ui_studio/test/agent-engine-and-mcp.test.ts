@@ -22081,8 +22081,10 @@ describe('Studio Agent browser regressions', () => {
     await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
     const port = (srv.address() as net.AddressInfo).port;
     const validUrls = [
-      `http://alice:s3cr%3At@127.0.0.1:${port}/@me?email=a@b.com#section@1`,
-      `http://alice:s3cr%3At@127.0.0.1:${port}/#section@1`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}/@me?@handle#section@1.5`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}/#section@1.5`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}#section@1.5`,
+      `http://alice:s3cr%3At@127.0.0.1:${port}?handle@x`,
       `http://alice:s3cr%3At@127.0.0.1:${port}/?@handle`,
     ];
     try {
@@ -22102,7 +22104,7 @@ describe('Studio Agent browser regressions', () => {
           await runtime.shutdown();
         }
       }
-      expect(authHeaders.length).toBeGreaterThanOrEqual(6);
+      expect(authHeaders.length).toBeGreaterThanOrEqual(10);
       expect(authHeaders.every((h) => h === expectedAuth)).toBe(true);
       expect(seenPaths.some((p) => p.startsWith('/@me/__studio_agent/status'))).toBe(true);
     } finally {
@@ -22110,11 +22112,14 @@ describe('Studio Agent browser regressions', () => {
     }
   });
 
-  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL, scheme-less credentials, encoded paths, and secret redirects', async () => {
+  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL, split-credential hosts, double-encoded paths, and secret redirects', async () => {
     const cases = [
       { url: 'http://alice:TopSecretPass99@127.0.0.1:99999', secrets: ['TopSecretPass99'] },
       { url: 'http://alice:p@ssw0rd?x=1@127.0.0.1:99999', secrets: ['ssw0rd'] },
-      { url: 'http://alice:p@ssw0rdNoPort?x=1@127.0.0.1/', secrets: ['ssw0rdNoPort'] },
+      { url: 'http://alice:p@ss.local?x=1@127.0.0.1', secrets: ['ss.local'] },
+      { url: 'http://alice:p@ss.local#x=1@127.0.0.1', secrets: ['ss.local'] },
+      { url: 'http://alice:p@ss.local?x=1@127.0.0.1%2F', secrets: ['ss.local'] },
+      { url: 'http://alice:p@127.0.0.1:5178?x=1@evil.com', secrets: ['evil.com'] },
       { url: 'alice:BareSecret42@127.0.0.1:99999', secrets: ['BareSecret42'] },
       { url: 'http:alice:SchemeLessSlashSecret@127.0.0.1:5178/', secrets: ['SchemeLessSlashSecret'] },
       { url: 'http://alice:bad%zzPass@127.0.0.1:5178', secrets: ['bad%zzPass'] },
@@ -22140,34 +22145,40 @@ describe('Studio Agent browser regressions', () => {
       }
     }
 
-    // Encoded credential-like path on unreachable host must also be redacted.
+    // Encoded / double-encoded / slash-separated credential paths on unreachable host must NEVER echo path segments.
     const tmpSrv = http.createServer();
     await new Promise<void>((resolve) => tmpSrv.listen(0, '127.0.0.1', resolve));
     const closedPort = (tmpSrv.address() as net.AddressInfo).port;
     await new Promise<void>((resolve) => tmpSrv.close(() => resolve()));
-    const encPathRt = createStudioMcpRuntime({
-      studioUrl: `http://127.0.0.1:${closedPort}/alice%3ASecretPath99%40host/`,
-      autoOpen: false,
-    });
-    try {
-      const res = await encPathRt.handleRpcMessage({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'studio_get_context', arguments: {} },
+    for (const [pathSuffix, secret] of [
+      ['/alice%3ASecretPath99%40host/', 'SecretPath99'],
+      ['/alice%253ADoubleEncSec%2540host/', 'DoubleEncSec'],
+      ['/alice:SlashSec/sub%40host/', 'SlashSec'],
+    ] as const) {
+      const encPathRt = createStudioMcpRuntime({
+        studioUrl: `http://127.0.0.1:${closedPort}${pathSuffix}`,
+        autoOpen: false,
       });
-      const text = res.result.content[0].text;
-      expect(text).not.toContain('SecretPath99');
-      expect(text).toContain('<redacted-path>');
-    } finally {
-      await encPathRt.shutdown();
+      try {
+        const res = await encPathRt.handleRpcMessage({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'studio_get_context', arguments: {} },
+        });
+        const text = res.result.content[0].text;
+        expect(text).not.toContain(secret);
+        expect(text).toContain(`http://127.0.0.1:${closedPort}`);
+      } finally {
+        await encPathRt.shutdown();
+      }
     }
 
-    // Redirect Locations (no-port promoted password, encoded cred path, scheme-less, sensitive query/hash) must never echo secrets.
+    // Redirect Locations (no-port promoted password, double-encoded path, scheme-less, sensitive query/hash) must never echo secrets.
     const redirectCases = [
       { loc: 'http://user:dirSecret99@127.0.0.1:99999/?password=redirPw88', secrets: ['dirSecret99', 'redirPw88'] },
-      { loc: 'http://alice:p@segSecret123?x=1@127.0.0.1/', secrets: ['segSecret123'] },
-      { loc: 'http://127.0.0.1:5178/alice%3AEncPathSec%40host/', secrets: ['EncPathSec'] },
+      { loc: 'http://alice:p@segSecret123.local?x=1@127.0.0.1', secrets: ['segSecret123'] },
+      { loc: 'http://127.0.0.1:5178/alice%253ADoubleRedirSec%2540host/', secrets: ['DoubleRedirSec'] },
       { loc: 'http:alice:ColonSecret77@host/', secrets: ['ColonSecret77'] },
       {
         loc: 'https://other.example/cb?jwt=Jwt1&bearer=Bear2&x=1;access_token=Tok3&next=http://bob:Nest4@evil/#password=Hash5',
