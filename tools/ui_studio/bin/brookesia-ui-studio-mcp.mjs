@@ -39,20 +39,46 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+const SENSITIVE_URL_QUERY_KEYS = new Set([
+  'code',
+  'pairingcode',
+  'sessioncode',
+  'token',
+  'accesstoken',
+  'password',
+  'passwd',
+  'secret',
+]);
+
+function hasAmbiguousCredentialsInUrl(parsed) {
+  return (
+    Boolean(parsed.username || parsed.password) &&
+    (parsed.search.includes('@') || parsed.hash.includes('@') || parsed.pathname.includes('@'))
+  );
+}
+
 function redactUrlCredentials(rawUrl, baseUrl) {
   if (!rawUrl) return '';
   try {
     const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      hasAmbiguousCredentialsInUrl(parsed)
+    ) {
+      return '<invalid-url-redacted>';
+    }
     parsed.username = '';
     parsed.password = '';
-    for (const key of ['code', 'pairingCode', 'sessionCode', 'token', 'accessToken']) {
-      parsed.searchParams.delete(key);
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (SENSITIVE_URL_QUERY_KEYS.has(key.toLowerCase())) {
+        parsed.searchParams.delete(key);
+      }
     }
     return parsed.toString();
   } catch {
-    return String(rawUrl)
-      .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/@?#\s]+)@/g, '$1***@')
-      .replace(/([?&](?:code|pairingCode|sessionCode|token|accessToken)=)[^&#]*/gi, '$1***');
+    // Never echo unparsable URL strings verbatim: they may contain scheme-less userinfo
+    // (e.g. alice:secret@host:99999), passwords with '@', '?', or spaces, or secret query values.
+    return '<invalid-url-redacted>';
   }
 }
 
@@ -114,7 +140,10 @@ export function createStudioMcpRuntime(cfg = {}) {
     try {
       const parsedExplicit = new URL(rawExplicitUrl);
       if (parsedExplicit.protocol !== 'http:' && parsedExplicit.protocol !== 'https:') {
-        throw new Error(`Unsupported protocol "${parsedExplicit.protocol}"`);
+        throw new Error('URL must use the http:// or https:// scheme');
+      }
+      if (hasAmbiguousCredentialsInUrl(parsedExplicit)) {
+        throw new Error('Unencoded special characters in URL credentials');
       }
       codeFromExplicitUrl = (
         parsedExplicit.searchParams.get('code') ||

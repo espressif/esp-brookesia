@@ -2185,15 +2185,33 @@ export function RichInspector({
                             )}
                           </div>
 
-                          {matchedTemplate.descendants.length === 0 ? (
-                            <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                              {tr(
-                                "模板无子节点；下方位置与样式修改将写入 overrides['.']。",
-                                "Template has no child nodes; placement and style changes below are saved to overrides['.'].",
-                              )}
-                            </div>
-                          ) : (
-                            matchedTemplate.descendants.map((desc) => {
+                          {(() => {
+                            const rootHasBindings = Boolean(
+                              matchedTemplate.asset.node.bindings &&
+                                Object.keys(matchedTemplate.asset.node.bindings).length > 0,
+                            );
+                            const overrideTargets = [
+                              ...(rootHasBindings
+                                ? [
+                                    {
+                                      relativePath: '.',
+                                      id: matchedTemplate.id,
+                                      type: matchedTemplate.asset.node.type,
+                                      defaultNode: matchedTemplate.asset.node,
+                                    },
+                                  ]
+                                : []),
+                              ...matchedTemplate.descendants,
+                            ];
+                            return overrideTargets.length === 0 ? (
+                              <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                                {tr(
+                                  "模板无子节点；下方位置与样式修改将写入 overrides['.']。",
+                                  "Template has no child nodes; placement and style changes below are saved to overrides['.'].",
+                                )}
+                              </div>
+                            ) : (
+                              overrideTargets.map((desc) => {
                               const ov = (selectedNode.overrides?.[desc.relativePath] ??
                                 {}) as Partial<JsonUiNode>;
                               const hasOv = Boolean(selectedNode.overrides?.[desc.relativePath]);
@@ -2411,8 +2429,8 @@ export function RichInspector({
                                                       className='mini-pill-btn'
                                                       style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                                                       title={tr(
-                                                        `将此实例拆离为独立控件并移除 "${inheritedBind}" 绑定`,
-                                                        `Detach this instance and unbind "${inheritedBind}"`,
+                                                        `将此实例拆离为独立控件并移除 "${inheritedBind}" 绑定（将停止跟随母版同步，可撤销）`,
+                                                        `Detach this instance into standalone nodes and unbind "${inheritedBind}" (stops inheriting master updates; reversible via Undo)`,
                                                       )}
                                                       onClick={() =>
                                                         onDetachTemplateAndUnbind(
@@ -2435,7 +2453,8 @@ export function RichInspector({
                                 </div>
                               );
                             })
-                          )}
+                          );
+                          })()}
                         </>
                       )}
                     </div>

@@ -357,7 +357,7 @@ interface InteractionInspectorProps {
   onDetachTemplate?: (instancePath: string) => void;
   onMutateSelectedNode: (mutator: (node: JsonUiNode) => JsonUiNode, actionLabel?: string) => void;
   onRenameEventAction?: (eventIdx: number, oldAction: string, newAction: string) => void;
-  onRenameAnimationId?: (animIdx: number, oldId: string, newId: string) => void;
+  onRenameAnimationId?: (animIdx: number, oldId: string, newId: string) => boolean | void;
   usedActions?: Set<string>;
   onRemoveEvent?: (eventIdx: number, removedAction?: string) => void;
   onWireNavigateToScreen: (widgetPath: string, targetScreenId: string) => void;
@@ -383,7 +383,7 @@ function BufferedActionInput({
   value: string;
   placeholder: string;
   validate?: (nextValue: string) => string | null;
-  onCommit: (nextValue: string) => void;
+  onCommit: (nextValue: string) => boolean | void;
 }) {
   const [draft, setDraft] = useState(value);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -410,7 +410,10 @@ function BufferedActionInput({
         }
       }
       setValidationError(null);
-      onCommit(draft);
+      const ok = onCommit(draft);
+      if (ok === false) {
+        setDraft(value);
+      }
     }
   };
 
@@ -1907,8 +1910,7 @@ export function InteractionInspector({
                         );
                         if (otherIds.has(trimmedNew)) return;
                         if (onRenameAnimationId) {
-                          onRenameAnimationId(aIdx, trimmedOld, trimmedNew);
-                          return;
+                          return onRenameAnimationId(aIdx, trimmedOld, trimmedNew);
                         }
                         onMutateSelectedNode((n) => {
                           const nextAnims = [...(n.animations ?? [])];

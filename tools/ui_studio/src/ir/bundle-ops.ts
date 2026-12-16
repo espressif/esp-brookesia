@@ -6072,6 +6072,56 @@ export function pushInstanceOverridesToTemplateInBundle(
  * Detach a `templateRef` instance into a standalone normal `JsonUiNode`, folding in any
  * `overrides` so the visual result stays identical while severing the template link.
  */
+function expandTemplateSlotsOnNode(
+  node: JsonUiNode,
+  slots?: Record<string, JsonUiNode[]>,
+): JsonUiNode {
+  if (!Array.isArray(node.children)) return node;
+  const expanded: JsonUiNode[] = [];
+  for (const child of node.children) {
+    if (child && child.type === 'slot' && typeof child.id === 'string' && child.id) {
+      const provided = slots?.[child.id];
+      const replacement = Array.isArray(provided)
+        ? structuredClone(provided)
+        : Array.isArray(child.children)
+          ? structuredClone(child.children)
+          : [];
+      for (const item of replacement) {
+        expanded.push(expandTemplateSlotsOnNode(item, slots));
+      }
+      continue;
+    }
+    expanded.push(expandTemplateSlotsOnNode(child, slots));
+  }
+  return { ...node, children: expanded };
+}
+
+function getTemplateRefOverridesMap(
+  node: JsonUiNode,
+): Record<string, Record<string, unknown>> | undefined {
+  const top = node.overrides;
+  const legacy = (
+    node.templateRef as { overrides?: Record<string, Record<string, unknown>> } | undefined
+  )?.overrides;
+  if (top && typeof top === 'object' && legacy && typeof legacy === 'object') {
+    return { ...legacy, ...(top as Record<string, Record<string, unknown>>) };
+  }
+  if (top && typeof top === 'object') return top as Record<string, Record<string, unknown>>;
+  if (legacy && typeof legacy === 'object') return legacy;
+  return undefined;
+}
+
+function getTemplateRefSlotsMap(node: JsonUiNode): Record<string, JsonUiNode[]> | undefined {
+  const top = node.slots;
+  const legacy = (node.templateRef as { slots?: Record<string, JsonUiNode[]> } | undefined)?.slots;
+  if (top && typeof top === 'object' && legacy && typeof legacy === 'object') {
+    return { ...legacy, ...top };
+  }
+  if (top && typeof top === 'object') return top;
+  if (legacy && typeof legacy === 'object') return legacy;
+  return undefined;
+}
+
 export function detachTemplateInstanceInBundle(
   bundle: JsonUiPackageBundle,
   instancePath: string,
@@ -6084,7 +6134,8 @@ export function detachTemplateInstanceInBundle(
       : listTemplatesInBundle(bundle).find((entry) => entry.id === node.templateId)?.asset;
     if (!tpl) return node;
 
-    const detached = structuredClone(tpl.node);
+    const instanceSlots = getTemplateRefSlotsMap(node);
+    const detached = expandTemplateSlotsOnNode(structuredClone(tpl.node), instanceSlots);
     detached.id = node.id;
 
     const applyMerge = (targetObj: Record<string, unknown>, patchObj: Record<string, unknown>) => {
@@ -6116,8 +6167,9 @@ export function detachTemplateInstanceInBundle(
       return cur;
     };
 
-    if (node.overrides) {
-      for (const [relPath, patch] of Object.entries(node.overrides)) {
+    const overridesMap = getTemplateRefOverridesMap(node);
+    if (overridesMap) {
+      for (const [relPath, patch] of Object.entries(overridesMap)) {
         const target = findDescendant(detached, relPath);
         if (target && patch && typeof patch === 'object') {
           assertObjectPatchPreservesReferences(target, patch);
@@ -7627,7 +7679,7 @@ export function renameAnimationIdInBundle(
       const nextEffects = ev.effects.map((eff) => {
         if (
           (eff.type === 'startAnimation' || eff.type === 'stopAnimation') &&
-          eff.animationId === trimmedOld &&
+          (eff.animationId ?? '').trim() === trimmedOld &&
           (eff.target === targetNodePath ||
             (ownerPath === targetNodePath && (!eff.target || eff.target === 'self')))
         ) {
@@ -7644,6 +7696,54 @@ export function renameAnimationIdInBundle(
     return changed ? nextEvents : events;
   };
 
+  const rewriteOverridesMap = (
+    overridesObj: Record<string, unknown>,
+    currentPath: string,
+  ): { next: Record<string, unknown>; changed: boolean } => {
+    let overridesChanged = false;
+    const nextOverrides: Record<string, unknown> = { ...overridesObj };
+    for (const [key, rawOv] of Object.entries(overridesObj)) {
+      if (!rawOv || typeof rawOv !== 'object' || Array.isArray(rawOv)) continue;
+      const ov = rawOv as Record<string, unknown>;
+      const cleanKey = key.replace(/^\/+|\/+$/g, '');
+      const ownerPath = !cleanKey || cleanKey === '.' ? currentPath : `${currentPath}/${cleanKey}`;
+      let ovChanged = false;
+      let nextOv = ov;
+      if (ownerPath === targetNodePath && Array.isArray(ov.animations)) {
+        const nextAnims = renameInAnimationList(ov.animations as JsonUiAnimation[]);
+        if (nextAnims !== ov.animations) {
+          nextOv = { ...nextOv, animations: nextAnims };
+          ovChanged = true;
+        }
+      }
+      if (Array.isArray(ov.events)) {
+        const updatedOvEvents = rewriteEffects(ov.events as JsonUiEventBinding[], ownerPath);
+        if (updatedOvEvents !== ov.events) {
+          nextOv = { ...nextOv, events: updatedOvEvents };
+          ovChanged = true;
+        }
+      }
+      if (Array.isArray(ov.children)) {
+        let ovChildChanged = false;
+        const mappedChildren = (ov.children as JsonUiNode[]).map((ch) => {
+          const childPath = `${ownerPath}/${ch.id || ''}`;
+          const updatedChild = walk(ch, childPath);
+          if (updatedChild !== ch) ovChildChanged = true;
+          return updatedChild;
+        });
+        if (ovChildChanged) {
+          nextOv = { ...nextOv, children: mappedChildren };
+          ovChanged = true;
+        }
+      }
+      if (ovChanged) {
+        nextOverrides[key] = nextOv;
+        overridesChanged = true;
+      }
+    }
+    return { next: nextOverrides, changed: overridesChanged };
+  };
+
   const walk = (node: JsonUiNode, currentPath: string): JsonUiNode => {
     let nextNode = node;
     if (currentPath === targetNodePath && Array.isArray(node.animations)) {
@@ -7657,36 +7757,28 @@ export function renameAnimationIdInBundle(
       nextNode = { ...nextNode, events: nextEvents };
     }
     if (nextNode.overrides && typeof nextNode.overrides === 'object') {
-      let overridesChanged = false;
-      const nextOverrides: Record<string, unknown> = { ...nextNode.overrides };
-      for (const [key, rawOv] of Object.entries(nextNode.overrides)) {
-        if (!rawOv || typeof rawOv !== 'object' || Array.isArray(rawOv)) continue;
-        const ov = rawOv as Record<string, unknown>;
-        const cleanKey = key.replace(/^\/+|\/+$/g, '');
-        const ownerPath = !cleanKey || cleanKey === '.' ? currentPath : `${currentPath}/${cleanKey}`;
-        let ovChanged = false;
-        let nextOv = ov;
-        if (ownerPath === targetNodePath && Array.isArray(ov.animations)) {
-          const nextAnims = renameInAnimationList(ov.animations as JsonUiAnimation[]);
-          if (nextAnims !== ov.animations) {
-            nextOv = { ...nextOv, animations: nextAnims };
-            ovChanged = true;
-          }
-        }
-        if (Array.isArray(ov.events)) {
-          const updatedOvEvents = rewriteEffects(ov.events as JsonUiEventBinding[], ownerPath);
-          if (updatedOvEvents !== ov.events) {
-            nextOv = { ...nextOv, events: updatedOvEvents };
-            ovChanged = true;
-          }
-        }
-        if (ovChanged) {
-          nextOverrides[key] = nextOv;
-          overridesChanged = true;
-        }
+      const res = rewriteOverridesMap(
+        nextNode.overrides as Record<string, unknown>,
+        currentPath,
+      );
+      if (res.changed) {
+        nextNode = { ...nextNode, overrides: res.next as JsonUiNode['overrides'] };
       }
-      if (overridesChanged) {
-        nextNode = { ...nextNode, overrides: nextOverrides as JsonUiNode['overrides'] };
+    }
+    const tplRefObj = nextNode.templateRef as
+      | {
+          slots?: Record<string, JsonUiNode[]>;
+          overrides?: Record<string, unknown>;
+          [k: string]: unknown;
+        }
+      | undefined;
+    if (tplRefObj?.overrides && typeof tplRefObj.overrides === 'object') {
+      const res = rewriteOverridesMap(tplRefObj.overrides, currentPath);
+      if (res.changed) {
+        nextNode = {
+          ...nextNode,
+          templateRef: { ...tplRefObj, overrides: res.next },
+        } as JsonUiNode;
       }
     }
     if (Array.isArray(nextNode.children)) {
@@ -7722,13 +7814,13 @@ export function renameAnimationIdInBundle(
         nextNode = { ...nextNode, slots: nextSlots };
       }
     }
-    const tplRef = nextNode.templateRef as
+    const currentTplRef = nextNode.templateRef as
       | { slots?: Record<string, JsonUiNode[]>; [k: string]: unknown }
       | undefined;
-    if (tplRef?.slots && typeof tplRef.slots === 'object') {
+    if (currentTplRef?.slots && typeof currentTplRef.slots === 'object') {
       let tplSlotsChanged = false;
-      const nextTplSlots: Record<string, JsonUiNode[]> = { ...tplRef.slots };
-      for (const [slotName, slotItems] of Object.entries(tplRef.slots)) {
+      const nextTplSlots: Record<string, JsonUiNode[]> = { ...currentTplRef.slots };
+      for (const [slotName, slotItems] of Object.entries(currentTplRef.slots)) {
         if (!Array.isArray(slotItems)) continue;
         let itemChanged = false;
         const mapped = slotItems.map((ch) => {
@@ -7745,7 +7837,7 @@ export function renameAnimationIdInBundle(
       if (tplSlotsChanged) {
         nextNode = {
           ...nextNode,
-          templateRef: { ...tplRef, slots: nextTplSlots },
+          templateRef: { ...currentTplRef, slots: nextTplSlots },
         } as JsonUiNode;
       }
     }
@@ -7774,15 +7866,24 @@ export function renameAnimationIdInBundle(
     }
   }
 
-  return renamed
-    ? { bundle: { ...bundle, files: nextFiles }, renamed: true, updatedEffects }
-    : { bundle, renamed: false, updatedEffects: 0 };
+  if (!renamed) {
+    return {
+      bundle,
+      renamed: false,
+      updatedEffects: 0,
+      error: `Animation "${trimmedOld}" on ${targetNodePath} was not found on the screen node (if inherited from a template master, edit the master template or detach the instance first).`,
+    };
+  }
+
+  return { bundle: { ...bundle, files: nextFiles }, renamed: true, updatedEffects };
 }
 
 /**
- * Detach a `templateRef` instance into standalone nodes and remove `bindingField` from the target
- * descendant (or root when `relativeTargetPath === '.'`) in one atomic JSON UI 0.1.1-valid transform.
- * Required when unbinding a master-inherited binding because JSON UI 0.1.1 `overrides` only merge.
+ * Detach a `templateRef` instance into standalone nodes (expanding its `slots` and merging
+ * `overrides` in runtime order, and recursively detaching any nested `templateRef` along
+ * `relativeTargetPath`) and remove `bindingField` from the target node in one atomic
+ * JSON UI 0.1.1-valid transform. Throws a clear error if the instance, master template,
+ * or target node cannot be resolved so callers never experience silent no-ops.
  */
 export function detachTemplateAndUnbindInBundle(
   bundle: JsonUiPackageBundle,
@@ -7791,10 +7892,51 @@ export function detachTemplateAndUnbindInBundle(
   bindingField: string,
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
-  const detached = detachTemplateInstanceInBundle(bundle, instancePath, resolution);
+  const initialNode = findNodeInBundle(bundle, instancePath);
+  if (!initialNode || initialNode.type !== 'templateRef' || !initialNode.templateId) {
+    throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
+  }
+  const hasTemplate = (working: JsonUiPackageBundle, templateId: string) =>
+    Boolean(
+      resolution
+        ? resolveStudioAsset(working, 'viewTemplate', templateId, resolution)?.asset
+        : listTemplatesInBundle(working).find((entry) => entry.id === templateId)?.asset,
+    );
+  if (!hasTemplate(bundle, initialNode.templateId)) {
+    throw new Error(`Template master "${initialNode.templateId}" could not be found.`);
+  }
+
+  let working = detachTemplateInstanceInBundle(bundle, instancePath, resolution);
   const cleanRel = normalizeTemplateOverridePath(relativeTargetPath);
-  const targetPath = !cleanRel || cleanRel === '.' ? instancePath : `${instancePath}/${cleanRel}`;
-  return updateNodeInBundle(detached, targetPath, (node) => {
+  const relParts = !cleanRel || cleanRel === '.' ? [] : cleanRel.split('/').filter(Boolean);
+
+  // If the target descendant lives inside a nested templateRef, detach along the path as well.
+  const visitedNested = new Set<string>();
+  let walkPath = instancePath;
+  for (let i = 0; i < relParts.length; i++) {
+    walkPath = `${walkPath}/${relParts[i]}`;
+    let cur = findNodeInBundle(working, walkPath);
+    while (cur && cur.type === 'templateRef' && cur.templateId) {
+      const cycleKey = `${walkPath}::${cur.templateId}`;
+      if (visitedNested.has(cycleKey)) {
+        throw new Error(`Template cycle detected while detaching "${cur.templateId}".`);
+      }
+      visitedNested.add(cycleKey);
+      if (!hasTemplate(working, cur.templateId)) {
+        throw new Error(`Nested template master "${cur.templateId}" could not be found.`);
+      }
+      working = detachTemplateInstanceInBundle(working, walkPath, resolution);
+      cur = findNodeInBundle(working, walkPath);
+    }
+  }
+
+  const targetPath = relParts.length === 0 ? instancePath : `${instancePath}/${relParts.join('/')}`;
+  const targetNode = findNodeInBundle(working, targetPath);
+  if (!targetNode) {
+    throw new Error(`Target node "${targetPath}" was not found after detaching "${instancePath}".`);
+  }
+
+  return updateNodeInBundle(working, targetPath, (node) => {
     if (!node.bindings || !(bindingField in node.bindings)) return node;
     const nextBindings = { ...node.bindings };
     delete nextBindings[bindingField];

@@ -4610,6 +4610,19 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleDetachTemplateAndUnbind = useCallback(
     (instancePath: string, relPath: string, bindingField: string) => {
       const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
+      try {
+        // Validate eagerly against current bundle so missing templates / targets report an explicit error.
+        detachTemplateAndUnbindInBundle(
+          bundleRef.current,
+          instancePath,
+          relPath,
+          bindingField,
+          sidecarMetaRef.current.canvasResolution,
+        );
+      } catch (error) {
+        setKernelError(error instanceof Error ? error.message : String(error));
+        return;
+      }
       commitScreenTransform(
         instancePath,
         (latest) =>
@@ -6806,11 +6819,28 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   );
 
   const handleRenameAnimationId = useCallback(
-    (animIdx: number, oldId: string, newId: string) => {
-      if (!primarySelectedPath) return;
+    (animIdx: number, oldId: string, newId: string): boolean => {
+      if (!primarySelectedPath) return false;
       const trimmedNew = newId.trim();
       const trimmedOld = oldId.trim();
-      if (!trimmedNew || trimmedNew === trimmedOld) return;
+      if (!trimmedNew || trimmedNew === trimmedOld) return false;
+      const probe = renameAnimationIdInBundle(
+        bundleRef.current,
+        primarySelectedPath,
+        trimmedOld,
+        trimmedNew,
+        animIdx,
+      );
+      if (probe.error || !probe.renamed) {
+        setKernelError(
+          probe.error ||
+            tr(
+              `未能重命名动画 "${trimmedOld}"`,
+              `Could not rename animation "${trimmedOld}"`,
+            ),
+        );
+        return false;
+      }
       const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
       commitBundleTransform(
         (latest) => {
@@ -6821,8 +6851,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             trimmedNew,
             animIdx,
           );
-          if (res.error) {
-            setKernelError(res.error);
+          if (res.error || !res.renamed) {
+            if (res.error) setKernelError(res.error);
             return latest;
           }
           return res.bundle;
@@ -6834,6 +6864,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
           coalesceKey: `rename-anim:${primarySelectedPath}:${animIdx}`,
         },
       );
+      return true;
     },
     [commitBundleTransform, primarySelectedPath],
   );

@@ -22100,40 +22100,57 @@ describe('Studio Agent browser regressions', () => {
     }
   });
 
-  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL or malformed userinfo encoding', async () => {
-    const badPortRuntime = createStudioMcpRuntime({
-      studioUrl: 'http://alice:TopSecretPass99@127.0.0.1:99999',
-      autoOpen: false,
+  it('fails fast with redacted error on unparsable BROOKESIA_STUDIO_URL, scheme-less credentials, special chars, and secret redirects', async () => {
+    const cases = [
+      { url: 'http://alice:TopSecretPass99@127.0.0.1:99999', secret: 'TopSecretPass99' },
+      { url: 'http://alice:p@ssw0rd?x=1@127.0.0.1:99999', secret: 'ssw0rd' },
+      { url: 'alice:BareSecret42@127.0.0.1:99999', secret: 'BareSecret42' },
+      { url: 'http://alice:bad%zzPass@127.0.0.1:5178', secret: 'bad%zzPass' },
+      { url: 'http://127.0.0.1:99999/?password=QuerySecret77', secret: 'QuerySecret77' },
+    ];
+    for (const c of cases) {
+      const rt = createStudioMcpRuntime({ studioUrl: c.url, autoOpen: false });
+      try {
+        const res = await rt.handleRpcMessage({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'studio_get_context', arguments: {} },
+        });
+        const text = res.result.content[0].text;
+        expect(text).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
+        expect(text).not.toContain(c.secret);
+      } finally {
+        await rt.shutdown();
+      }
+    }
+
+    // Redirect Location containing unparsable userinfo or ?password= must also never echo secrets.
+    const redirSrv = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: 'http://user:dirSecret99@127.0.0.1:99999/?password=redirPw88' });
+      res.end();
     });
-    const badEncRuntime = createStudioMcpRuntime({
-      studioUrl: 'http://alice:bad%zzPass@127.0.0.1:5178',
+    await new Promise<void>((resolve) => redirSrv.listen(0, '127.0.0.1', resolve));
+    const redirPort = (redirSrv.address() as net.AddressInfo).port;
+    const redirRt = createStudioMcpRuntime({
+      studioUrl: `http://127.0.0.1:${redirPort}`,
       autoOpen: false,
     });
     try {
-      const r1 = await badPortRuntime.handleRpcMessage({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'studio_get_context', arguments: {} },
-      });
-      const text1 = r1.result.content[0].text;
-      expect(text1).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
-      expect(text1).not.toContain('TopSecretPass99');
-      expect(text1).toContain('***@');
-
-      const r2 = await badEncRuntime.handleRpcMessage({
+      const res = await redirRt.handleRpcMessage({
         jsonrpc: '2.0',
         id: 2,
         method: 'tools/call',
         params: { name: 'studio_get_context', arguments: {} },
       });
-      const text2 = r2.result.content[0].text;
-      expect(text2).toMatch(/Invalid BROOKESIA_STUDIO_URL/);
-      expect(text2).toMatch(/Malformed percent-encoding/);
-      expect(text2).not.toContain('bad%zzPass');
+      const text = res.result.content[0].text;
+      expect(text).toMatch(/Refusing to follow HTTP 302 redirect/);
+      expect(text).not.toContain('dirSecret99');
+      expect(text).not.toContain('redirPw88');
+      expect(text).toContain('<invalid-url-redacted>');
     } finally {
-      await badPortRuntime.shutdown();
-      await badEncRuntime.shutdown();
+      await redirRt.shutdown();
+      await new Promise<void>((resolve) => redirSrv.close(() => resolve()));
     }
   });
 

@@ -365,14 +365,84 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
     const slotOut = JSON.stringify(slotRes.bundle.files);
     expect(slotOut).not.toContain('pulse_1');
     expect(slotOut).toContain('pulse_v2');
+
+    // Missing / template-master-inherited animation returns explicit error instead of silent no-op.
+    const missingRes = renameAnimationIdInBundle(slotBundle, '/slot_screen/shell/inherited_child', 'master_anim', 'master_anim_v2');
+    expect(missingRes.renamed).toBe(false);
+    expect(missingRes.error).toMatch(/not found/i);
+
+    // Trimmed animationId matching and legacy templateRef.overrides + override children events are rewritten.
+    const legacyBundle = importJsonUiPayload(
+      JSON.stringify({
+        type: 'viewScreen',
+        id: 'legacy_screen',
+        children: [
+          {
+            type: 'button',
+            id: 'target_btn',
+            animations: [
+              { id: 'fade_1', trigger: 'manual', property: 'opacity', fromMode: 'absolute', from: 100, toMode: 'absolute', to: 255, duration: 200, delay: 0, easing: 'easeOut', repeat: 0, playback: false },
+            ],
+          },
+          {
+            type: 'templateRef',
+            id: 'legacy_ref',
+            templateId: 'some_tpl',
+            templateRef: {
+              overrides: {
+                inner: {
+                  events: [
+                    {
+                      type: 'clicked',
+                      effects: [{ type: 'startAnimation', target: '/legacy_screen/target_btn', animationId: ' fade_1 ' }],
+                    },
+                  ],
+                  children: [
+                    {
+                      type: 'button',
+                      id: 'nested_btn',
+                      events: [
+                        {
+                          type: 'clicked',
+                          effects: [{ type: 'stopAnimation', target: '/legacy_screen/target_btn', animationId: 'fade_1' }],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      }),
+    );
+    const legacyRes = renameAnimationIdInBundle(legacyBundle, '/legacy_screen/target_btn', 'fade_1', 'fade_v2');
+    expect(legacyRes.renamed).toBe(true);
+    expect(legacyRes.updatedEffects).toBe(2);
+    expect(JSON.stringify(legacyRes.bundle.files)).not.toContain('fade_1');
   });
 
-  it('detaches a template instance and removes an inherited binding without affecting other instances', () => {
+  it('detaches a template instance preserving slots, handles root/nested templates, and throws on missing template', () => {
     const bundle = {
       files: {
         'root.json': {
           version: '0.1.1',
-          assets: ['templates/card.json', 'screens/home.json'],
+          assets: ['templates/inner.json', 'templates/card.json', 'templates/root_lbl.json', 'screens/home.json'],
+        },
+        'templates/inner.json': {
+          type: 'viewTemplate',
+          id: 'inner_tpl',
+          node: {
+            type: 'container',
+            children: [
+              {
+                type: 'label',
+                id: 'nested_val',
+                labelProps: { text: '0' },
+                bindings: { 'labelProps.text': 'nested_temp' },
+              },
+            ],
+          },
         },
         'templates/card.json': {
           type: 'viewTemplate',
@@ -386,26 +456,77 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
                 labelProps: { text: '0' },
                 bindings: { 'labelProps.text': 'temp_val' },
               },
+              {
+                type: 'slot',
+                id: 'actions',
+                children: [{ type: 'label', id: 'default_placeholder', labelProps: { text: 'Placeholder' } }],
+              },
+              { type: 'templateRef', id: 'nested', templateId: 'inner_tpl' },
             ],
+          },
+        },
+        'templates/root_lbl.json': {
+          type: 'viewTemplate',
+          id: 'root_lbl',
+          node: {
+            type: 'label',
+            labelProps: { text: 'Root' },
+            bindings: { 'labelProps.text': 'root_store_key' },
           },
         },
         'screens/home.json': {
           type: 'viewScreen',
           id: 'home',
           children: [
-            { type: 'templateRef', id: 'card_a', templateId: 'card' },
+            {
+              type: 'templateRef',
+              id: 'card_a',
+              templateId: 'card',
+              slots: {
+                actions: [{ type: 'button', id: 'custom_slot_btn', children: [{ type: 'label', id: 'btn_lbl', labelProps: { text: 'OK' } }] }],
+              },
+            },
             { type: 'templateRef', id: 'card_b', templateId: 'card' },
+            { type: 'templateRef', id: 'root_inst', templateId: 'root_lbl' },
           ],
         },
       },
     };
+    // 1. Detach & unbind preserves supplied slot children instead of dropping them back to template placeholder.
     const next = detachTemplateAndUnbindInBundle(bundle, '/home/card_a', 'val', 'labelProps.text');
     expect(diagnoseBundleCompatibility(next)).toEqual([]);
     const home = next.files['screens/home.json'] as {
-      children: Array<{ id: string; type: string; children?: Array<{ id: string; bindings?: Record<string, string> }> }>;
+      children: Array<{ id: string; type: string; bindings?: Record<string, string>; children?: Array<{ id: string; type: string; bindings?: Record<string, string> }> }>;
     };
     expect(home.children[0].type).toBe('container');
-    expect(home.children[0].children?.[0].bindings).toBeUndefined();
+    expect(home.children[0].children?.find((c) => c.id === 'val')?.bindings).toBeUndefined();
+    expect(home.children[0].children?.some((c) => c.id === 'custom_slot_btn')).toBe(true);
+    expect(home.children[0].children?.some((c) => c.id === 'default_placeholder')).toBe(false);
     expect(home.children[1].type).toBe('templateRef');
+
+    // 2. Detach & unbind works on template root binding (relativePath === '.') and nested templateRef descendants.
+    const rootUnbound = detachTemplateAndUnbindInBundle(bundle, '/home/root_inst', '.', 'labelProps.text');
+    const rootHome = rootUnbound.files['screens/home.json'] as { children: Array<{ id: string; type: string; bindings?: Record<string, string> }> };
+    expect(rootHome.children[2].type).toBe('label');
+    expect(rootHome.children[2].bindings).toBeUndefined();
+
+    const nestedUnbound = detachTemplateAndUnbindInBundle(bundle, '/home/card_a', 'nested/nested_val', 'labelProps.text');
+    expect(diagnoseBundleCompatibility(nestedUnbound)).toEqual([]);
+    expect(JSON.stringify(nestedUnbound.files['screens/home.json'])).not.toContain('nested_temp');
+
+    // 3. Missing master template throws explicit error instead of silent no-op.
+    const brokenBundle = {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['screens/home.json'] },
+        'screens/home.json': {
+          type: 'viewScreen',
+          id: 'home',
+          children: [{ type: 'templateRef', id: 'broken_inst', templateId: 'does_not_exist' }],
+        },
+      },
+    };
+    expect(() =>
+      detachTemplateAndUnbindInBundle(brokenBundle, '/home/broken_inst', 'val', 'labelProps.text'),
+    ).toThrow(/could not be found/i);
   });
 });
