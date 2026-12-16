@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -17,8 +17,10 @@ import { useI18n } from '../i18n/index.ts';
 import {
   type AlignmentKind,
   assertObjectPatchPreservesReferences,
+  getRecommendedBindingField,
   hasFontGlyphMismatch,
   type InteractionCompletenessReport,
+  listTemplateInstanceTargets,
   mergeObjectPatch,
   type OverflowFrameInfo,
   type OverflowRepairOption,
@@ -500,34 +502,41 @@ export function RichInspector({
   const matchedTemplate = isTemplateRef
     ? (templates.find((t) => t.id === selectedNode.templateId) ?? null)
     : null;
-
-  // Effective node view (for templateRef, merge template root with overrides['.'])
-  const rootOverride = isTemplateRef
-    ? ((selectedNode.overrides?.['.'] ?? selectedNode.overrides?.[''] ?? {}) as Partial<JsonUiNode>)
-    : {};
+  const instanceView = useMemo(() => {
+    if (selectedNode?.type !== 'templateRef') return { targets: [] };
+    try {
+      return { targets: listTemplateInstanceTargets(templates, selectedNode) };
+    } catch (error) {
+      return { targets: [], error: error instanceof Error ? error.message : String(error) };
+    }
+  }, [selectedNode, templates]);
+  const rootTarget = instanceView.targets[0];
+  const inheritedRoot = rootTarget?.defaultNode ?? matchedTemplate?.asset.node;
+  const rootOverride: Partial<JsonUiNode> = rootTarget
+    ? rootTarget.override ?? {}
+    : selectedNode?.overrides?.['.'] ?? selectedNode?.overrides?.[''] ?? {};
   const effectiveNode: JsonUiNode | null = selectedNode
-    ? isTemplateRef && matchedTemplate
+    ? isTemplateRef && inheritedRoot
       ? {
-          ...matchedTemplate.asset.node,
+          ...inheritedRoot,
           ...rootOverride,
           id: selectedNode.id,
           placement:
-            typeof rootOverride.placement === 'string' ||
-            typeof matchedTemplate.asset.node.placement === 'string'
+            typeof rootOverride.placement === 'string' || typeof inheritedRoot.placement === 'string'
               ? typeof rootOverride.placement === 'string'
                 ? rootOverride.placement
-                : matchedTemplate.asset.node.placement
-              : { ...matchedTemplate.asset.node.placement, ...rootOverride.placement },
+                : inheritedRoot.placement
+              : { ...inheritedRoot.placement, ...rootOverride.placement },
           style: {
-            ...matchedTemplate.asset.node.style,
+            ...inheritedRoot.style,
             ...rootOverride.style,
           },
           stateStyles: {
-            ...matchedTemplate.asset.node.stateStyles,
+            ...inheritedRoot.stateStyles,
             ...rootOverride.stateStyles,
           },
           partStyles: (() => {
-            const baseParts = matchedTemplate.asset.node.partStyles ?? {};
+            const baseParts = inheritedRoot.partStyles ?? {};
             const ovParts = rootOverride.partStyles ?? {};
             const mergedParts: NonNullable<JsonUiNode['partStyles']> = { ...baseParts };
             for (const [pKey, ovPart] of Object.entries(ovParts)) {
@@ -2186,60 +2195,48 @@ export function RichInspector({
                           </div>
 
                           {(() => {
-                            const rootHasBindings = Boolean(
-                              matchedTemplate.asset.node.bindings &&
-                                Object.keys(matchedTemplate.asset.node.bindings).length > 0,
-                            );
-                            const instanceSlots = {
-                              ...((selectedNode.templateRef as { slots?: Record<string, unknown> } | undefined)
-                                ?.slots ?? {}),
-                              ...(selectedNode.slots ?? {}),
-                            };
-                            const overrideTargets = [
-                              ...(rootHasBindings
-                                ? [
-                                    {
-                                      relativePath: '.',
-                                      id: matchedTemplate.id,
-                                      type: matchedTemplate.asset.node.type,
-                                      defaultNode: matchedTemplate.asset.node,
-                                      fromNestedTemplate: false,
-                                      nestedTemplateId: undefined as string | undefined,
-                                      defaultSlotId: undefined as string | undefined,
-                                    },
-                                  ]
-                                : []),
-                              ...matchedTemplate.descendants.filter(
-                                (d) =>
-                                  !(d.defaultSlotId && Object.prototype.hasOwnProperty.call(instanceSlots, d.defaultSlotId)) &&
-                                  (!d.fromNestedTemplate ||
-                                    Boolean(
-                                      d.defaultNode.bindings &&
-                                        Object.keys(d.defaultNode.bindings).length > 0,
-                                    )),
-                              ),
-                            ];
-                            return overrideTargets.length === 0 ? (
-                              <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                                {tr(
-                                  "模板无子节点；下方位置与样式修改将写入 overrides['.']。",
-                                  "Template has no child nodes; placement and style changes below are saved to overrides['.'].",
-                                )}
-                              </div>
-                            ) : (
-                              overrideTargets.map((desc) => {
-                              const ov = (selectedNode.overrides?.[desc.relativePath] ??
-                                {}) as Partial<JsonUiNode>;
-                              const hasOv = Boolean(selectedNode.overrides?.[desc.relativePath]);
+                            if (instanceView.error) {
+                              return (
+                                <div className='metric-err' role='alert'>
+                                  {instanceView.error}
+                                </div>
+                              );
+                            }
+                            const overrideTargets = instanceView.targets.filter((target) => {
+                              if (
+                                Object.keys(target.defaultNode.bindings ?? {}).length ||
+                                Object.keys(target.override?.bindings ?? {}).length
+                              ) {
+                                return true;
+                              }
+                              if (target.fromNestedTemplate) return false;
+                              return (
+                                target.relativePath !== '.' || matchedTemplate.asset.node.type === 'slot'
+                              );
+                            });
+                            if (!overrideTargets.length) {
+                              return (
+                                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                  {tr(
+                                    "下方位置与样式修改将写入 overrides['.']。",
+                                    "Placement and style changes below are saved to overrides['.'].",
+                                  )}
+                                </div>
+                              );
+                            }
+                            return overrideTargets.map((desc) => {
+                              const ov = desc.override ?? {};
+                              const hasOv = Object.keys(ov).length > 0;
                               const curText =
                                 ov.labelProps?.text ?? desc.defaultNode.labelProps?.text;
                               const curTextColor =
                                 ov.style?.textColor ?? desc.defaultNode.style?.textColor ?? '';
 
                               if (desc.fromNestedTemplate) {
-                                const nestedBindings = Object.entries(
-                                  desc.defaultNode.bindings ?? {},
-                                );
+                                const nestedBindings = Object.entries({
+                                  ...desc.defaultNode.bindings,
+                                  ...ov.bindings,
+                                });
                                 return (
                                   <div key={desc.relativePath} className='override-card'>
                                     <div
@@ -2262,7 +2259,7 @@ export function RichInspector({
                                       </span>
                                     </div>
                                     <div className='prop-grid'>
-                                      {nestedBindings.map(([bField, bKey]) => (
+                                      {nestedBindings.map(([bField, bKey], index) => (
                                         <div
                                           key={bField}
                                           style={{
@@ -2275,8 +2272,9 @@ export function RichInspector({
                                         >
                                           <span
                                             style={{
-                                              fontSize: 10,
-                                              color: 'var(--text-muted)',
+                                              fontSize: 11,
+                                              color: 'var(--text-secondary)',
+                                              overflowWrap: 'anywhere',
                                               lineHeight: 1.35,
                                             }}
                                           >
@@ -2288,7 +2286,8 @@ export function RichInspector({
                                           {onDetachTemplateAndUnbind && (
                                             <button
                                               type='button'
-                                              data-testid={`override-binding-detach-unbind-${desc.relativePath}`}
+                                              data-testid={`override-binding-detach-unbind-${desc.relativePath}${index ? `:${bField}` : ''}`}
+                                              aria-label={tr(`拆离并解绑 ${bField}`, `Detach and unbind ${bField}`)}
                                               className='mini-pill-btn'
                                               style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                                               title={tr(
@@ -2313,6 +2312,15 @@ export function RichInspector({
                                 );
                               }
 
+                              const fields = new Set<string>();
+                              if (
+                                ['switch', 'checkbox', 'slider', 'arc', 'progressBar', 'label'].includes(desc.type)
+                              ) {
+                                fields.add(getRecommendedBindingField(desc.type));
+                              }
+                              for (const bindings of [desc.defaultNode.bindings, ov.bindings]) {
+                                for (const field of Object.keys(bindings ?? {})) fields.add(field);
+                              }
                               return (
                                 <div key={desc.relativePath} className='override-card'>
                                   <div
@@ -2418,21 +2426,8 @@ export function RichInspector({
                                         />
                                       </>
                                     )}
-                                    {(desc.type === 'switch' ||
-                                      desc.type === 'checkbox' ||
-                                      desc.type === 'slider' ||
-                                      desc.type === 'arc' ||
-                                      desc.type === 'progressBar' ||
-                                      desc.type === 'label') &&
-                                      (() => {
-                                        const bindField =
-                                          desc.type === 'switch' || desc.type === 'checkbox'
-                                            ? 'toggleProps.checked'
-                                            : desc.type === 'slider' ||
-                                                desc.type === 'arc' ||
-                                                desc.type === 'progressBar'
-                                              ? 'rangeProps.value'
-                                              : 'labelProps.text';
+                                    {[...fields].map((bindField, index) => {
+                                        const fieldId = index ? `${desc.relativePath}:${bindField}` : desc.relativePath;
                                         const inheritedBind =
                                           desc.defaultNode.bindings?.[bindField] ?? '';
                                         const overrideBind = ov.bindings?.[bindField] ?? '';
@@ -2454,14 +2449,17 @@ export function RichInspector({
                                           );
                                         };
                                         return (
-                                          <>
-                                            <span className='prop-label'>
-                                              {tr('绑定变量', 'Binding Key')}
+                                          <Fragment key={bindField}>
+                                            <span className='prop-label' title={bindField} style={{ overflowWrap: 'anywhere' }}>
+                                              {fields.size > 1 || bindField !== getRecommendedBindingField(desc.type)
+                                                ? bindField
+                                                : tr('绑定变量', 'Binding Key')}
                                             </span>
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                                               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                                                 <BufferedInput
-                                                  testId={`override-binding-${desc.relativePath}`}
+                                                  testId={`override-binding-${fieldId}`}
+                                                  title={bindField}
                                                   className='prop-input'
                                                   commitOnBlurOnly
                                                   placeholder={
@@ -2481,7 +2479,7 @@ export function RichInspector({
                                                 {inheritedBind && overrideBind && (
                                                   <button
                                                     type='button'
-                                                    data-testid={`override-binding-reset-${desc.relativePath}`}
+                                                    data-testid={`override-binding-reset-${fieldId}`}
                                                     className='mini-pill-btn'
                                                     style={{ whiteSpace: 'nowrap' }}
                                                     title={tr(
@@ -2505,8 +2503,9 @@ export function RichInspector({
                                                 >
                                                   <span
                                                     style={{
-                                                      fontSize: 10,
-                                                      color: 'var(--text-muted)',
+                                                      fontSize: 11,
+                                                      color: 'var(--text-secondary)',
+                                                      overflowWrap: 'anywhere',
                                                       lineHeight: 1.35,
                                                     }}
                                                   >
@@ -2518,7 +2517,8 @@ export function RichInspector({
                                                   {onDetachTemplateAndUnbind && (
                                                     <button
                                                       type='button'
-                                                      data-testid={`override-binding-detach-unbind-${desc.relativePath}`}
+                                                      data-testid={`override-binding-detach-unbind-${fieldId}`}
+                                                      aria-label={tr(`拆离并解绑 ${bindField}`, `Detach and unbind ${bindField}`)}
                                                       className='mini-pill-btn'
                                                       style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                                                       title={tr(
@@ -2539,14 +2539,13 @@ export function RichInspector({
                                                 </div>
                                               )}
                                             </div>
-                                          </>
+                                          </Fragment>
                                         );
-                                      })()}
+                                      })}
                                   </div>
                                 </div>
                               );
-                            })
-                          );
+                            });
                           })()}
                         </>
                       )}

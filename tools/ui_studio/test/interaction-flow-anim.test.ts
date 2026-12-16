@@ -8,12 +8,16 @@ import {
   diagnoseBundleCompatibility,
   ensureMainScreenFlow,
   findActionSourcesInBundle,
+  findNodeInBundle,
   importJsonUiPayload,
+  listActiveTemplatesInBundle,
   listScreenFlowsInBundle,
+  listTemplateInstanceTargets,
   listTemplatesInBundle,
   removeScreenFlowTransition,
   renameAnimationIdInBundle,
   repairMissingConstantRefInBundle,
+  resetTemplateOverrideInBundle,
   updateNodeInBundle,
   updateScreenFlowInitial,
   updateTemplateOverrideInBundle,
@@ -21,7 +25,7 @@ import {
   wireWidgetNavigateToScreen,
 } from '../src/ir/bundle-ops.ts';
 import { applySemanticThemeToBundle, SEMANTIC_THEME_PRESETS } from '../src/ir/theme-presets.ts';
-import type { WasmResolvedFrame } from '../src/ir/types.ts';
+import type { JsonUiNode, JsonUiPackageBundle, WasmResolvedFrame } from '../src/ir/types.ts';
 
 describe('Interaction, ScreenFlow & Animation Authoring', () => {
   it('wires a widget click directly into screenFlow and validates unique routes', () => {
@@ -613,9 +617,11 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
     const slotRootHome = detachedSlotRoot.files['screens/home.json'] as {
       children: Array<{ id: string; type: string; children?: Array<{ id: string; type: string }> }>;
     };
-    expect(slotRootHome.children[1].type).toBe('container');
+    expect(slotRootHome.children[1].type).toBe('button');
     expect(slotRootHome.children[1].id).toBe('slot_root_inst');
-    expect(slotRootHome.children[1].children?.[0]).toMatchObject({ type: 'button', id: 'supplied_root' });
+    expect(slotRootHome.children[1].children?.[0]).toMatchObject({
+      type: 'label', id: 't', labelProps: { text: 'Hi' },
+    });
 
     // 6. Reject prototype pollution keys in direct props, overrides, and updateTemplateOverrideInBundle.
     const protoBundle = {
@@ -889,12 +895,261 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
       '.',
       'style.bgColor',
     );
-    const rootSlotHome = rootSlotUnbound.files['screens/home.json'] as {
-      children: Array<{ id: string; style?: Record<string, unknown>; placement?: Record<string, unknown>; bindings?: unknown; children?: Array<{ id: string; labelProps?: Record<string, unknown> }> }>;
+    const rootSlot = findNodeInBundle(rootSlotUnbound, '/home/root_slot_inst');
+    expect(rootSlot?.type).toBe('label');
+    expect(rootSlot?.style).toMatchObject({ bgColor: '#222222' });
+    expect(rootSlot?.placement).toEqual({ x: '6dp', y: '10dp' });
+    expect(rootSlot?.labelProps?.text).toBe('OverriddenRoot');
+    expect(rootSlot?.bindings).toBeUndefined();
+  });
+});
+
+describe('Template slot targets', () => {
+  const path = '/home/item';
+  const resolution = { width: 480, height: 480, density: 1 };
+  const label: JsonUiNode = {
+    type: 'label', id: 'value', labelProps: { text: 'Provided' },
+    bindings: { 'labelProps.text': 'reading' },
+  };
+  const slot: JsonUiNode = {
+    type: 'slot', id: 'main', style: { bgColor: '#111111' },
+    bindings: { 'style.bgColor': 'background' },
+    children: [{ type: 'label', id: 'fallback', labelProps: { text: 'Fallback' } }],
+  };
+
+  function fixture(
+    node: JsonUiNode,
+    instance: Partial<JsonUiNode> = {},
+    nested?: JsonUiNode,
+  ): JsonUiPackageBundle {
+    return {
+      files: {
+        'root.json': {
+          version: '0.1.1',
+          assets: ['master.json', ...(nested ? ['nested.json'] : []), 'home.json'],
+        },
+        'master.json': { type: 'viewTemplate', id: 'master', node },
+        ...(nested ? { 'nested.json': { type: 'viewTemplate', id: 'inner', node: nested } } : {}),
+        'home.json': {
+          type: 'viewScreen', id: 'home',
+          children: [{ type: 'templateRef', id: 'item', templateId: 'master', ...instance }],
+        },
+      },
     };
-    expect(rootSlotHome.children[0].style).toMatchObject({ bgColor: '#222222' });
-    expect(rootSlotHome.children[0].placement).toEqual({ x: '6dp', y: '10dp' });
-    expect(rootSlotHome.children[0].bindings).toBeUndefined();
-    expect(rootSlotHome.children[0].children?.[0].id).toBe('supplied_lbl');
+  }
+
+  it('promotes the only replacement before applying direct widget properties and root overrides', () => {
+    const supplied = { ...label, style: { textColor: '#ffffff' }, events: [{ type: 'clicked' as const, action: 'tap' }] };
+    const bundle = fixture(slot, {
+      slots: { main: [supplied] },
+      templateRef: { labelProps: { text: 'Legacy', longMode: 'clip' } },
+      labelProps: { text: 'Direct' },
+    });
+    expect(findNodeInBundle(detachTemplateInstanceInBundle(bundle, path), path)).toMatchObject({
+      id: 'item', type: 'label', labelProps: { text: 'Direct', longMode: 'clip' },
+      style: { bgColor: '#111111', textColor: '#ffffff' },
+      bindings: { 'style.bgColor': 'background', 'labelProps.text': 'reading' },
+      events: supplied.events,
+    });
+    for (const alias of ['.', 'main', 'value', 'main/value']) {
+      const edited = updateTemplateOverrideInBundle(bundle, path, alias, { labelProps: { text: alias } });
+      const result = detachTemplateAndUnbindInBundle(edited, path, alias, 'labelProps.text', resolution);
+      expect(findNodeInBundle(result, path)).toEqual({
+        type: 'label', id: 'item', labelProps: { text: alias, longMode: 'clip' },
+        style: { bgColor: '#111111', textColor: '#ffffff' }, events: supplied.events,
+        bindings: { 'style.bgColor': 'background' },
+      });
+    }
+    expect(findNodeInBundle(bundle, path)?.slots?.main).toEqual([supplied]);
+  });
+
+  it('detaches button roots without copying label-only properties or losing the actual text child', () => {
+    const button: JsonUiNode = { type: 'button', children: [label] };
+    const bundle = fixture(button, {
+      labelProps: { text: 'Wrong' }, templateRef: { labelProps: { text: 'Also wrong' } },
+    });
+    const detached = detachTemplateInstanceInBundle(bundle, path);
+    expect(diagnoseBundleCompatibility(detached)).toEqual([]);
+    expect(findNodeInBundle(detached, path)).toEqual({ ...button, id: 'item' });
+  });
+
+  it('flattens unnamed defaults and their unambiguous replacements in the same location', () => {
+    const master: JsonUiNode = { type: 'container', children: [{ type: 'slot', children: [label] }] };
+    const defaults = fixture(master);
+    expect(listTemplatesInBundle(defaults)[0].descendants.map((d) => d.relativePath)).toEqual(['value']);
+    for (const key of ['', 'content']) {
+      const supplied = { ...label, id: 'provided' };
+      const bundle = fixture(master, { slots: { [key]: [supplied] } });
+      const detached = detachTemplateInstanceInBundle(bundle, path);
+      expect(findNodeInBundle(detached, path)?.children).toEqual([supplied]);
+      const unbound = detachTemplateAndUnbindInBundle(bundle, path, 'provided', 'labelProps.text');
+      expect(findNodeInBundle(unbound, path)?.children).toEqual([
+        { type: 'label', id: 'provided', labelProps: label.labelProps },
+      ]);
+    }
+    const fallback = detachTemplateAndUnbindInBundle(defaults, path, 'value', 'labelProps.text');
+    expect(findNodeInBundle(fallback, path)?.children?.[0]?.id).toBe('value');
+  });
+
+  it('uses the innermost default slot for nested roots and resolves both root and original child paths', () => {
+    const nested: JsonUiNode = { type: 'templateRef', id: 'nested', templateId: 'inner' };
+    const bundle = fixture(
+      { type: 'container', children: [{ type: 'slot', id: 'outer', children: [nested] }] },
+      {}, { ...slot, children: [label] },
+    );
+    for (const catalog of [listTemplatesInBundle(bundle), listActiveTemplatesInBundle(bundle, resolution)]) {
+      const entries = catalog.find((item) => item.id === 'master')!.descendants;
+      expect(entries.find((d) => d.relativePath === 'nested')?.defaultSlotId).toBe('outer');
+      expect(entries.find((d) => d.relativePath === 'nested/value')).toMatchObject({
+        defaultSlotId: 'main', nestedTemplateId: 'inner',
+      });
+    }
+    for (const alias of ['nested', 'nested/value', 'outer/nested/main/value']) {
+      const next = detachTemplateAndUnbindInBundle(bundle, path, alias, 'labelProps.text', resolution);
+      const target = findNodeInBundle(next, `${path}/nested`);
+      expect(target?.type).toBe('label');
+      expect(target?.bindings).toEqual({ 'style.bgColor': 'background' });
+    }
+  });
+
+  it('keeps zero/multiple replacement roots and does not skip a slot name in an unrelated branch', () => {
+    for (const main of [[], [label, { ...label, id: 'other' }]]) {
+      const detached = detachTemplateInstanceInBundle(fixture(slot, { slots: { main } }), path);
+      const root = findNodeInBundle(detached, path);
+      expect(root?.type).toBe('container');
+      expect(root?.children ?? []).toEqual(main);
+      expect(root?.bindings).toEqual(slot.bindings);
+    }
+    const unrelated = fixture({
+      type: 'container', children: [
+        { type: 'container', id: 'left', children: [slot] },
+        { type: 'container', id: 'right', children: [label] },
+      ],
+    });
+    expect(() => detachTemplateAndUnbindInBundle(unrelated, path, 'right/main/value', 'labelProps.text'))
+      .toThrow(/target.*not found/i);
+  });
+
+  it('prefers the real nested child over an identically named promoted root alias', () => {
+    const field = 'commonProps.hidden';
+    const bundle = fixture(
+      { type: 'slot' },
+      { slots: { main: [{ type: 'templateRef', id: 'component', templateId: 'inner' }] } },
+      {
+        type: 'container', bindings: { [field]: 'parent' },
+        children: [{ ...label, id: 'main', bindings: { [field]: 'child' } }],
+      },
+    );
+    const targets = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
+    expect(targets.map((d) => d.relativePath)).toEqual(['.', 'main']);
+    for (const key of ['main', 'main/component/main']) {
+      const edited = detachTemplateAndUnbindInBundle(bundle, path, key, field);
+      expect(findNodeInBundle(edited, path)?.bindings).toEqual({ [field]: 'parent' });
+      expect(findNodeInBundle(edited, `${path}/main`)?.bindings).toBeUndefined();
+    }
+  });
+
+  it('reads, edits and resets legacy aliases of the same override without losing siblings', () => {
+    const instance = fixture(slot, {
+      slots: { main: [label] },
+      overrides: {
+        'main/value': { bindings: { 'labelProps.text': 'manual' }, style: { textColor: '#ffffff' } },
+        '.': { labelProps: { text: 'Other' } },
+      },
+    });
+    const [target] = listTemplateInstanceTargets(
+      listTemplatesInBundle(instance), findNodeInBundle(instance, path)!,
+    );
+    expect(target.relativePath).toBe('.');
+    expect(target.defaultNode.bindings?.['labelProps.text']).toBe('reading');
+    expect(target.override).toEqual({
+      bindings: { 'labelProps.text': 'manual' }, style: { textColor: '#ffffff' },
+      labelProps: { text: 'Other' },
+    });
+    const edited = updateTemplateOverrideInBundle(instance, path, '.', { bindings: {} }, resolution);
+    const detached = detachTemplateInstanceInBundle(edited, path);
+    expect(findNodeInBundle(detached, path)).toMatchObject({
+      bindings: { 'labelProps.text': 'reading' }, style: { textColor: '#ffffff' },
+      labelProps: { text: 'Other' },
+    });
+    const reset = resetTemplateOverrideInBundle(instance, path, '.', resolution);
+    expect(findNodeInBundle(reset, path)?.overrides ?? {}).toEqual({});
+
+    const sibling = { style: { opacity: 120 } };
+    const children = fixture(
+      { type: 'container', children: [slot, { type: 'button', id: 'other' }] },
+      { slots: { main: [label] }, overrides: { 'main/value': target.override!, other: sibling } },
+    );
+    const cleared = resetTemplateOverrideInBundle(children, path, 'value', resolution);
+    expect(findNodeInBundle(cleared, path)?.overrides).toEqual({ other: sibling });
+  });
+
+  it('preserves references to a promoted input and does not rewrite sibling instances', () => {
+    const input: JsonUiNode = { type: 'textInput', id: 'field', textInputProps: { text: 'Sample' } };
+    const base = fixture({ type: 'slot' }, { slots: { main: [input] } });
+    const bundle = updateNodeInBundle(base, '/home', (home) => ({
+      ...home,
+      children: [
+        ...home.children!,
+        { type: 'keyboard', id: 'kb', keyboardProps: { targetTextInput: '/home/item/field' } },
+        { type: 'label', id: 'hint', placement: { relativeTo: '${view.item.field}' } },
+        { type: 'templateRef', id: 'other', templateId: 'master', slots: { main: [input] } },
+      ],
+    }));
+    const detached = detachTemplateInstanceInBundle(bundle, path);
+    expect(findNodeInBundle(detached, '/home/kb')?.keyboardProps?.targetTextInput).toBe(path);
+    expect(findNodeInBundle(detached, '/home/hint')?.placement?.relativeTo).toBe('${view.item}');
+    expect(findNodeInBundle(detached, '/home/other')).toEqual(findNodeInBundle(bundle, '/home/other'));
+    expect(diagnoseBundleCompatibility(detached)).toEqual([]);
+  });
+
+  it('edits only the inline screen and template variant selected on the canvas', () => {
+    const bundle = fixture({ type: 'button' });
+    const active = fixture({ type: 'slot', children: [label] });
+    bundle.files['root.json'] = {
+      version: '0.1.1',
+      assets: [],
+      variants: [
+        { when: '${expr(${env.widthPx} < 400)}', assets: ['master.json', 'home.json'] },
+        {
+          when: '${expr(${env.widthPx} >= 400)}',
+          assets: [active.files['master.json'], active.files['home.json']],
+        },
+      ],
+    };
+    const next = detachTemplateAndUnbindInBundle(bundle, path, '.', 'labelProps.text', resolution);
+    expect(findNodeInBundle(next, path, resolution)).toEqual({
+      type: 'label', id: 'item', labelProps: label.labelProps,
+    });
+    expect(findNodeInBundle(next, path, { ...resolution, width: 320 })?.type).toBe('templateRef');
+    expect(next.files['home.json']).toEqual(bundle.files['home.json']);
+    expect(next.files['master.json']).toEqual(bundle.files['master.json']);
+    expect(Object.keys(next.files).sort()).toEqual(Object.keys(bundle.files).sort());
+  });
+
+  it('refuses structural overrides and ambiguous supplies without committing a partial detach', () => {
+    const badPatch = fixture({ type: 'button', children: [label] }, {
+      overrides: { '.': { children: [] } },
+    });
+    const ambiguous = fixture({
+      type: 'container', children: [{ type: 'slot' }, { type: 'slot' }],
+    }, { slots: { body: [label] } });
+    for (const key of ['id', 'type', 'children', 'node', 'templateId', 'template_id', 'overrides', 'slots']) {
+      expect(() => updateTemplateOverrideInBundle(fixture(label), path, '.', { [key]: undefined }))
+        .toThrow(/cannot replace field/i);
+    }
+    expect(() => detachTemplateInstanceInBundle(badPatch, path)).toThrow(/cannot replace.*children/i);
+    expect(findNodeInBundle(badPatch, path)?.overrides).toEqual({ '.': { children: [] } });
+    expect(() => detachTemplateInstanceInBundle(ambiguous, path)).toThrow(/cannot match supplied slot/i);
+    expect(findNodeInBundle(ambiguous, path)?.slots).toEqual({ body: [label] });
+  });
+
+  it('does not discard a constant-backed slot or override map when detaching', () => {
+    for (const key of ['slots', 'overrides']) {
+      const instance = { [key]: '${constant.properties}' };
+      const bundle = fixture({ type: 'container', children: [slot] }, instance);
+      expect(() => detachTemplateInstanceInBundle(bundle, path)).toThrow(new RegExp(key));
+      expect(findNodeInBundle(bundle, path)).toMatchObject(instance);
+    }
   });
 });

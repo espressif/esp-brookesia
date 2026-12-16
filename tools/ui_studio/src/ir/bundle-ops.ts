@@ -1005,6 +1005,8 @@ export interface TemplateDescendantSlotInfo {
   id: string;
   type: string;
   defaultNode: JsonUiNode;
+  /** Editable instance overrides, including legacy paths to this same target. */
+  override?: Partial<JsonUiNode>;
   fromNestedTemplate?: boolean;
   nestedTemplateId?: string;
   defaultSlotId?: string;
@@ -5093,73 +5095,94 @@ export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTempla
   return items;
 }
 
+type TemplateResolver = (id: string) => JsonUiTemplateAsset | undefined;
+
 function describeTemplateAsset(
   asset: JsonUiTemplateAsset,
   filePath: string,
-  resolveNestedTemplate?: (templateId: string) => JsonUiTemplateAsset | undefined,
+  resolveNestedTemplate: TemplateResolver,
 ): StudioTemplateCatalogItem {
-  const descendants: TemplateDescendantSlotInfo[] = [];
-  const walk = (
-    node: JsonUiNode,
-    relParts: string[],
-    visitedTemplates: Set<string>,
-    nestedTemplateId?: string,
-    defaultSlotId?: string,
-  ) => {
-    if (!Array.isArray(node.children)) return;
-    for (const child of node.children) {
-      if (!child.id) continue;
-      // At runtime and after detach, a `slot` wrapper is replaced in-place by its children,
-      // so the slot's own id never appears as a path segment in the expanded/detached tree.
-      if (child.type === 'slot') {
-        walk(child, relParts, visitedTemplates, nestedTemplateId, defaultSlotId ?? child.id);
-        continue;
+  return {
+    filePath,
+    id: asset.id,
+    asset,
+    descendants: describeTemplateTargets(asset, resolveNestedTemplate),
+  };
+}
+
+/** The master catalog lists defaults. An instance instead exposes the actual slot contents
+ * and inherited bindings before its own editable overrides are applied. */
+export function listTemplateInstanceTargets(
+  templates: readonly StudioTemplateCatalogItem[],
+  instance: JsonUiNode,
+): TemplateDescendantSlotInfo[] {
+  const resolve = (id: string) => templates.find((item) => item.id === id)?.asset;
+  const master = instance.templateId && resolve(instance.templateId);
+  return master ? describeTemplateTargets(master, resolve, instance) : [];
+}
+
+function describeTemplateTargets(
+  asset: JsonUiTemplateAsset,
+  resolve: TemplateResolver,
+  instance?: JsonUiNode,
+): TemplateDescendantSlotInfo[] {
+  const targets: TemplateDescendantSlotInfo[] = [];
+  const visiting = new Set<string>();
+  const overrides = new Map<string, Partial<JsonUiNode>>();
+
+  function visitTemplate(
+    master: JsonUiTemplateAsset,
+    ref: JsonUiNode | undefined,
+    prefix: string,
+    enclosingSlot?: string,
+  ) {
+    if (!isPropertyMap(master.node)) return;
+    const nested = visiting.size > 0;
+    visiting.add(master.id);
+    const root = instance && ref
+      ? materializeTemplate(master, ref, resolve, nested ? undefined : overrides)
+      : expandTemplateSlots(master, ref);
+    const nestedTemplateId = root.nestedTemplateId ?? (nested ? master.id : undefined);
+
+    function visit(branch: TemplateBranch, path: string, inheritedSlot?: string) {
+      const { node } = branch;
+      const defaultSlotId = branch.defaultSlotId ?? inheritedSlot;
+      if (node.type === 'templateRef' && node.templateId && !visiting.has(node.templateId)) {
+        const inner = resolve(node.templateId);
+        if (inner) {
+          visitTemplate(inner, node, path, defaultSlotId);
+          return;
+        }
       }
-      const nextParts = [...relParts, child.id];
-      if (child.type === 'templateRef' && child.templateId && resolveNestedTemplate) {
-        const nested = !visitedTemplates.has(child.templateId)
-          ? resolveNestedTemplate(child.templateId)
-          : undefined;
-        descendants.push({
-          relativePath: nextParts.join('/'),
-          id: child.id,
-          type: nested?.node.type ?? child.type,
-          defaultNode: nested
-            ? ({
-                ...nested.node,
-                id: child.id,
-                bindings: { ...(nested.node.bindings ?? {}), ...(child.bindings ?? {}) },
-              } as JsonUiNode)
-            : child,
-          ...(nested
-            ? { fromNestedTemplate: true, nestedTemplateId: child.templateId }
-            : nestedTemplateId
-              ? { fromNestedTemplate: true, nestedTemplateId }
-              : {}),
+      if (path || instance) {
+        const id = branch === root ? ref?.id ?? master.id : node.id!;
+        const defaultNode = branch === root && ref && !instance
+          ? { ...node, id, bindings: { ...node.bindings, ...ref.bindings } }
+          : node;
+        const relativePath = path || '.';
+        const override = overrides.get(relativePath);
+        targets.push({
+          relativePath,
+          id,
+          type: node.type,
+          defaultNode,
+          ...(override ? { override } : {}),
+          ...(nestedTemplateId ? { fromNestedTemplate: true, nestedTemplateId } : {}),
           ...(defaultSlotId ? { defaultSlotId } : {}),
         });
-        if (nested) {
-          const nextVisited = new Set(visitedTemplates);
-          nextVisited.add(child.templateId);
-          walk(nested.node, nextParts, nextVisited, child.templateId, defaultSlotId);
-        }
-        continue;
       }
-      descendants.push({
-        relativePath: nextParts.join('/'),
-        id: child.id,
-        type: child.type,
-        defaultNode: child,
-        ...(nestedTemplateId ? { fromNestedTemplate: true, nestedTemplateId } : {}),
-        ...(defaultSlotId ? { defaultSlotId } : {}),
-      });
-      walk(child, nextParts, visitedTemplates, nestedTemplateId, defaultSlotId);
+      for (const child of branch.children) {
+        const id = child.node?.id;
+        if (id) visit(child, path ? `${path}/${id}` : id, defaultSlotId);
+      }
     }
-  };
-  const rootSlotId =
-    asset.node.type === 'slot' ? (asset.node.id || asset.id) : undefined;
-  walk(asset.node, [], new Set([asset.id]), undefined, rootSlotId);
-  return { filePath, id: asset.id, asset, descendants };
+
+    visit(root, prefix, enclosingSlot);
+    visiting.delete(master.id);
+  }
+
+  visitTemplate(asset, instance, '');
+  return targets;
 }
 
 export function listAuthoredTemplatesInBundle(bundle: JsonUiPackageBundle): JsonUiTemplateAsset[] {
@@ -5854,6 +5877,36 @@ export function wrapLabelWithUnitSiblingInBundle(
   return { bundle: nextBundle, groupPath, valueLabelPath };
 }
 
+// Editing a canonical path must also replace any older slot-prefixed spelling.
+// Keep unrelated overrides (including unresolved constant references) untouched.
+function matchingOverrideKeys(
+  bundle: JsonUiPackageBundle,
+  instance: JsonUiNode,
+  path: string,
+  resolution?: CanvasResolution,
+): string[] {
+  const keys = Object.keys(instance.overrides ?? {}).filter((key) => !key.startsWith('/'));
+  const normalized = normalizeTemplateOverridePath(path);
+  const literal = keys.filter((key) => normalizeTemplateOverridePath(key) === normalized);
+  if (!instance.templateId || literal.length === keys.length) return literal;
+  const resolve = templateResolver(bundle, resolution);
+  const master = resolve(instance.templateId);
+  if (!master || !isPropertyMap(master.node)) return literal;
+  if (
+    master.node.type !== 'slot' &&
+    master.node.type !== 'templateRef' &&
+    !path.includes('/') &&
+    !keys.some((key) => key.includes('/'))
+  ) return literal;
+  const root = materializeTemplate(master, { ...instance, overrides: undefined }, resolve);
+  const locate = (key: string) => {
+    const target = findTemplateTarget(root, templatePathParts(key));
+    return target && !target.remaining.length ? target.branch : undefined;
+  };
+  const target = locate(path);
+  return target ? keys.filter((key) => locate(key) === target) : literal;
+}
+
 export function updateTemplateOverrideInBundle(
   bundle: JsonUiPackageBundle,
   instancePath: string,
@@ -5864,13 +5917,18 @@ export function updateTemplateOverrideInBundle(
   return updateNodeInBundle(bundle, instancePath, (node) => {
     if (node.type !== 'templateRef') return node;
     assertObjectPatchable(node.overrides, 'overrides');
+    assertTemplateOverride(relativeTargetPath, patch);
     const prevOverrides = structuredClone(node.overrides ?? {});
     const relativePath = normalizeTemplateOverridePath(relativeTargetPath);
-    for (const [path, override] of Object.entries(prevOverrides)) {
-      if (!path.startsWith('/') && normalizeTemplateOverridePath(path) === relativePath) {
-        assertObjectPatchable(override, `overrides.${path}`);
-        assertObjectPatchPreservesReferences(override, patch);
-      }
+    const existingTarget: Record<string, unknown> = {};
+    for (const path of matchingOverrideKeys(bundle, node, relativeTargetPath, resolution)) {
+      const override = prevOverrides[path];
+      assertObjectPatchable(override, `overrides.${path}`);
+      assertTemplateOverride(path, override);
+      assertObjectPatchPreservesReferences(override, patch);
+      assertObjectPatchPreservesReferences(existingTarget, override);
+      safeApplyMerge(existingTarget, override, `overrides.${path}`);
+      delete prevOverrides[path];
     }
     if (node.templateId && bundle.files['root.json'] && Object.values(patch).some(isPropertyMap)) {
       const screenId = instancePath.split('/')[1];
@@ -5885,8 +5943,6 @@ export function updateTemplateOverrideInBundle(
         }
       }
     }
-    const existingTarget = (prevOverrides[relativeTargetPath] ?? {}) as Record<string, unknown>;
-    assertNoForbiddenProtoKeys(patch, `overrides.${relativeTargetPath}`);
     const deepMergeObject = (
       target: Record<string, unknown>,
       src: Record<string, unknown>,
@@ -5948,27 +6004,10 @@ export function updateTemplateOverrideInBundle(
     };
 
     const mergedTarget = deepMergeObject(existingTarget, patch);
-    if (patch.styleRefs !== undefined) {
-      delete mergedTarget.style_refs;
-      const targetPath = normalizeTemplateOverridePath(relativeTargetPath);
-      for (const [path, override] of Object.entries(prevOverrides)) {
-        if (
-          path !== relativeTargetPath &&
-          !path.startsWith('/') &&
-          normalizeTemplateOverridePath(path) === targetPath &&
-          isPropertyMap(override)
-        ) {
-          delete override.style_refs;
-          delete override.styleRefs;
-          if (Object.keys(override).length === 0) delete prevOverrides[path];
-        }
-      }
-    }
+    if (patch.styleRefs !== undefined) delete mergedTarget.style_refs;
 
     if (Object.keys(mergedTarget).length > 0) {
       prevOverrides[relativeTargetPath] = mergedTarget;
-    } else {
-      delete prevOverrides[relativeTargetPath];
     }
 
     const nextNode = { ...node };
@@ -5985,20 +6024,21 @@ export function resetTemplateOverrideInBundle(
   bundle: JsonUiPackageBundle,
   instancePath: string,
   relativeTargetPath?: string,
+  resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
   return updateNodeInBundle(bundle, instancePath, (node) => {
     if (node.type !== 'templateRef') return node;
-    if (!relativeTargetPath) {
-      const copy = { ...node };
-      delete copy.overrides;
-      return copy;
+    const copy = { ...node };
+    if (relativeTargetPath !== undefined) {
+      assertObjectPatchable(node.overrides, 'overrides');
+      const overrides = { ...node.overrides };
+      for (const key of matchingOverrideKeys(bundle, node, relativeTargetPath, resolution)) {
+        delete overrides[key];
+      }
+      if (Object.keys(overrides).length) return { ...copy, overrides };
     }
-    const nextOverrides = { ...node.overrides };
-    delete nextOverrides[relativeTargetPath];
-    return {
-      ...node,
-      overrides: nextOverrides,
-    };
+    delete copy.overrides;
+    return copy;
   });
 }
 
@@ -6155,11 +6195,27 @@ export function pushInstanceOverridesToTemplateInBundle(
   };
 }
 
-/**
- * Detach a `templateRef` instance into a standalone normal `JsonUiNode`, folding in any
- * `overrides` so the visual result stays identical while severing the template link.
- */
 const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Match apply_template_overrides in parser_node.cpp. These would invalidate the
+// expanded tree and cannot be represented as property changes.
+const TEMPLATE_STRUCTURE_KEYS = new Set([
+  'id', 'type', 'children', 'node', 'templateId', 'template_id', 'overrides', 'slots',
+]);
+
+function assertTemplateOverride(
+  path: string,
+  patch: unknown,
+): asserts patch is Record<string, unknown> {
+  if (FORBIDDEN_PROTO_KEYS.has(path)) throw new Error(`Forbidden override path "${path}".`);
+  if (!isPropertyMap(patch)) throw new Error(`Invalid template override "${path}".`);
+  assertNoForbiddenProtoKeys(patch, `overrides.${path}`);
+  for (const key of Object.keys(patch)) {
+    if (TEMPLATE_STRUCTURE_KEYS.has(key)) {
+      throw new Error(`Template override cannot replace field: ${key}`);
+    }
+  }
+}
 
 function assertNoForbiddenProtoKeys(value: unknown, pathLabel: string): void {
   if (!value || typeof value !== 'object') return;
@@ -6230,270 +6286,320 @@ const TEMPLATE_INSTANCE_UNIVERSAL_KEYS = new Set([
   'interaction_refs',
 ]);
 
-// Widget-specific prop blocks allowed only when they match the detached root widget type.
-const WIDGET_PROPS_BY_TYPE: Record<string, readonly string[]> = {
-  label: ['labelProps'],
-  button: ['buttonProps', 'labelProps'],
-  image: ['imageProps'],
-  frameView: ['frameViewProps'],
-  textInput: ['textInputProps'],
-  slider: ['rangeProps'],
-  arc: ['rangeProps'],
-  progressBar: ['rangeProps'],
-  switch: ['toggleProps'],
-  checkbox: ['toggleProps', 'labelProps'],
-  dropdown: ['dropdownProps'],
-  spinner: ['spinnerProps'],
-  line: ['lineProps'],
-  table: ['tableProps'],
-  keyboard: ['keyboardProps'],
-  canvas: ['canvasProps'],
-};
+// Reuse the SDK's widget owners (e.g. labelProps belongs to label and checkbox,
+// never button). Only these blocks have no bindable fields in the SDK table.
+const UNBOUND_WIDGET_PROPS = new Map([
+  ['buttonProps', ['button']],
+  ['spinnerProps', ['spinner']],
+]);
 
 function pickCompatibleInstanceProps(
   source: Record<string, unknown> | undefined,
   targetType: string,
+  override = false,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!source || typeof source !== 'object') return out;
-  const typeKeys = WIDGET_PROPS_BY_TYPE[targetType] ?? [];
   for (const key of Object.keys(source)) {
-    if (
-      (TEMPLATE_INSTANCE_UNIVERSAL_KEYS.has(key) || typeKeys.includes(key)) &&
-      source[key] !== undefined
-    ) {
-      out[key] = source[key];
-    }
+    const owners = SDK_WIDGET_BINDING_PROPERTIES.get(key)?.widgets ?? UNBOUND_WIDGET_PROPS.get(key);
+    const compatible = owners
+      ? targetType === 'templateRef' || owners.includes(targetType)
+      : override || TEMPLATE_INSTANCE_UNIVERSAL_KEYS.has(key);
+    if (compatible && source[key] !== undefined) out[key] = source[key];
   }
   return out;
 }
 
-function expandSlotChildrenList(
-  children: JsonUiNode[],
-  slots: Record<string, JsonUiNode[]> | undefined,
-  declaredSlotIds: Set<string>,
-  activeSlotStack: Set<string>,
-): JsonUiNode[] {
-  const expanded: JsonUiNode[] = [];
-  for (const child of children) {
-    if (child && child.type === 'slot' && typeof child.id === 'string' && child.id) {
-      declaredSlotIds.add(child.id);
-      if (activeSlotStack.has(child.id)) {
+// Slots disappear from the runtime path. Keep their names on the edge they came
+// from, not in a global set: `left/body/value` must never match `right/value`.
+interface TemplateBranch {
+  node: JsonUiNode;
+  children: TemplateBranch[];
+  via: string[];
+  defaultSlotId?: string;
+  promotedIds?: string[];
+  nestedTemplateId?: string;
+}
+
+function expandTemplateSlots(
+  master: JsonUiTemplateAsset,
+  instance?: JsonUiNode,
+  strict = false,
+): TemplateBranch {
+  const legacy = instance?.templateRef as Partial<JsonUiNode> | undefined;
+  const slots = {
+    ...(isPropertyMap(legacy?.slots) ? legacy.slots : {}),
+    ...(isPropertyMap(instance?.slots) ? instance.slots : {}),
+  };
+  const supplied = Object.keys(slots);
+  const used = new Set<string>();
+  const anonymous: JsonUiNode[] = [];
+  const declared = new Set<string>();
+  function collect(node: JsonUiNode) {
+    if (node?.type === 'slot') {
+      if (node.id) declared.add(node.id);
+      else anonymous.push(node);
+    }
+    if (Array.isArray(node?.children)) node.children.forEach(collect);
+  }
+  // Legacy input may omit a slot ID. Only infer a key for a one-to-one match;
+  // otherwise flatten its defaults and reject any unconsumed supply on detach.
+  if (supplied.length) collect(master.node);
+  const unmatched = supplied.filter((id) => !declared.has(id));
+  const slotId = (node: JsonUiNode) => {
+    if (node.id) return node.id;
+    if (anonymous.length === 1 && anonymous[0] === node && unmatched.length === 1) {
+      return unmatched[0];
+    }
+    return node === master.node && !supplied.length ? master.id : undefined;
+  };
+
+  function expand(node: JsonUiNode, via: string[] = [], defaultSlotId?: string): TemplateBranch[] {
+    if (node?.type !== 'slot') {
+      if (strict && !isPropertyMap(node)) {
+        throw new Error(`Cannot expand a non-object child in template "${master.id}".`);
+      }
+      const children = Array.isArray(node?.children)
+        ? node.children.flatMap((child) => expand(child))
+        : [];
+      return [{ node, children, via, defaultSlotId }];
+    }
+    const id = slotId(node);
+    const provided = id !== undefined && Object.hasOwn(slots, id);
+    if (provided && used.has(id)) {
+      if (strict) throw new Error(`Duplicate or recursive template slot "${id}".`);
+      return [];
+    }
+    if (provided) used.add(id);
+    const content = provided ? slots[id] : node.children ?? [];
+    if (!Array.isArray(content)) {
+      if (strict) throw new Error(`Template slot "${id ?? ''}" must contain an array.`);
+      return [];
+    }
+    const route = id ? [...via, id] : via;
+    const owner = provided ? defaultSlotId : id || defaultSlotId;
+    return content.flatMap((child) => expand(child, route, owner));
+  }
+
+  const expanded = expand(master.node);
+  if (strict) {
+    const unused = supplied.find((key) => !used.has(key));
+    if (unused !== undefined) {
+      throw new Error(`Cannot match supplied slot "${unused}" in "${master.id}".`);
+    }
+  }
+  if (master.node.type !== 'slot') return expanded[0];
+  // The authored catalog retains the original child ID even when it will be promoted.
+  const id = slotId(master.node);
+  if (id) {
+    for (const child of expanded) child.via = child.via.slice(1);
+  }
+  return { node: master.node, via: id ? [id] : [], children: expanded };
+}
+
+function templatePathParts(path: string): string[] {
+  const normalized = normalizeTemplateOverridePath(path);
+  return normalized === '.' ? [] : normalized.split('/');
+}
+
+/** Stop at the next templateRef: its slot names and overrides belong to a new scope. */
+function findTemplateTarget(root: TemplateBranch, parts: string[]) {
+  const afterAliases = (branch: TemplateBranch, start: number) => {
+    let next = start;
+    for (const alias of branch.via) {
+      if (parts[next] === alias) next++;
+    }
+    return next;
+  };
+  const walk = (start: number) => {
+    let branch = root;
+    let index = start;
+    const ids: string[] = [];
+    while (index < parts.length && branch.node.type !== 'templateRef') {
+      const direct = branch.children.find((child) => child.node.id === parts[index]);
+      if (direct) {
+        branch = direct;
+        ids.push(parts[index++]);
         continue;
       }
-      const nextStack = new Set(activeSlotStack);
-      nextStack.add(child.id);
-      const provided = slots?.[child.id];
-      const replacement = Array.isArray(provided)
-        ? structuredClone(provided)
-        : Array.isArray(child.children)
-          ? structuredClone(child.children)
-          : [];
-      // Recursively flatten nested slot-in-slot items so no stray `type: 'slot'` node survives.
-      expanded.push(...expandSlotChildrenList(replacement, slots, declaredSlotIds, nextStack));
-      continue;
-    }
-    if (Array.isArray(child?.children)) {
-      expanded.push({
-        ...child,
-        children: expandSlotChildrenList(child.children, slots, declaredSlotIds, activeSlotStack),
+      const throughSlot = branch.children.find((child) => {
+        const next = afterAliases(child, index);
+        return next > index && next < parts.length && child.node.id === parts[next];
       });
-    } else {
-      expanded.push(child);
+      if (!throughSlot) return undefined;
+      index = afterAliases(throughSlot, index);
+      ids.push(parts[index++]);
+      branch = throughSlot;
     }
-  }
-  return expanded;
+    return { branch, remaining: parts.slice(index), path: ids.join('/') || '.' };
+  };
+  const prefix = afterAliases(root, 0);
+  return walk(0) ?? (prefix ? walk(prefix) : undefined);
 }
 
-function expandTemplateSlotsOnNode(
-  node: JsonUiNode,
-  slots?: Record<string, JsonUiNode[]>,
-  isRoot = false,
-  fallbackRootSlotId?: string,
-): { node: JsonUiNode; declaredSlotIds: Set<string> } {
-  const declaredSlotIds = new Set<string>();
-  if (isRoot && node.type === 'slot') {
-    const slotId = typeof node.id === 'string' && node.id ? node.id : fallbackRootSlotId || '';
-    if (slotId) declaredSlotIds.add(slotId);
-    const rootSlotProps = pickCompatibleInstanceProps(
-      node as unknown as Record<string, unknown>,
-      'container',
-    );
-    const provided = slotId ? slots?.[slotId] : undefined;
-    const replacement = Array.isArray(provided)
-      ? structuredClone(provided)
-      : Array.isArray(node.children)
-        ? structuredClone(node.children)
-        : [];
-    const expandedList = expandSlotChildrenList(
-      replacement,
-      slots,
-      declaredSlotIds,
-      slotId ? new Set([slotId]) : new Set(),
-    );
-    // Keep a container root for root-slot templates so root-slot properties (style/placement/bindings/events)
-    // AND every child node's own id (including nested template children like `nested/iv`) stay intact.
-    const container: Record<string, unknown> = {
-      type: 'container',
-      id: slotId,
-      ...(expandedList.length > 0 ? { children: expandedList } : {}),
+function templateResolver(
+  bundle: JsonUiPackageBundle,
+  resolution?: CanvasResolution,
+): TemplateResolver {
+  if (resolution) return (id) => resolveStudioAsset(bundle, 'viewTemplate', id, resolution)?.asset;
+  const templates = listAuthoredTemplatesInBundle(bundle);
+  return (id) => {
+    const matches = templates.filter((entry) => entry.id === id);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+}
+
+function materializeTemplate(
+  master: JsonUiTemplateAsset,
+  instance: JsonUiNode,
+  resolve: TemplateResolver,
+  editableOverrides?: Map<string, Partial<JsonUiNode>>,
+  ancestors: string[] = [],
+): TemplateBranch {
+  if (!isPropertyMap(master.node)) throw new Error(`Cannot expand template "${master.id}".`);
+  if (ancestors.includes(master.id)) throw new Error(`Template cycle detected at "${master.id}".`);
+  const legacy = instance.templateRef as Partial<JsonUiNode> | undefined;
+  for (const source of [legacy, instance]) {
+    for (const key of ['slots', 'overrides'] as const) {
+      if (source?.[key] !== undefined && !isPropertyMap(source[key])) {
+        throw new Error(`Cannot expand template "${master.id}": ${key} must be an object.`);
+      }
+    }
+  }
+  const tree = structuredClone(expandTemplateSlots(master, instance, true));
+  const slot = tree.node.type === 'slot';
+  const only = slot && tree.children.length === 1 ? tree.children[0] : undefined;
+  let root = only ?? tree;
+  if (only) {
+    root.promotedIds = only.node.id ? [only.node.id] : [];
+    root.via = [...tree.via, ...only.via, ...root.promotedIds];
+  }
+  // A promoted templateRef occupies the same path. Resolve it before matching
+  // aliases so a real child named like the old slot always wins.
+  if (root.node.type === 'templateRef') {
+    const id = root.node.templateId;
+    const inner = id && resolve(id);
+    if (!inner) throw new Error(`Template master "${id}" could not be found.`);
+    const nested = materializeTemplate(inner, root.node, resolve, undefined, [...ancestors, master.id]);
+    root = {
+      ...nested,
+      via: [...root.via, ...nested.via],
+      promotedIds: [...(root.promotedIds ?? []), ...(nested.promotedIds ?? [])],
+      defaultSlotId: nested.defaultSlotId ?? root.defaultSlotId,
+      nestedTemplateId: nested.nestedTemplateId ?? inner.id,
     };
-    if (Object.keys(rootSlotProps).length > 0) {
-      safeApplyMerge(container, rootSlotProps, `slot.${slotId || 'root'}`);
+  }
+  if (slot) {
+    // Slot defaults < replacement < direct instance props < override layers.
+    const node: JsonUiNode = { type: only ? root.node.type : 'container' };
+    safeApplyMerge(node, pickCompatibleInstanceProps(tree.node, node.type), master.id);
+    if (only) {
+      assertObjectPatchPreservesReferences(node, root.node);
+      safeApplyMerge(node, root.node, master.id);
     }
-    return { node: container as unknown as JsonUiNode, declaredSlotIds };
+    root.node = node;
   }
-  if (!Array.isArray(node.children)) return { node, declaredSlotIds };
-  return {
-    node: {
-      ...node,
-      children: expandSlotChildrenList(node.children, slots, declaredSlotIds, new Set()),
-    },
-    declaredSlotIds,
-  };
-}
+  root.node.id = instance.id;
+  for (const source of [legacy, instance]) {
+    if (!isPropertyMap(source)) continue;
+    const props = pickCompatibleInstanceProps(source, root.node.type);
+    assertObjectPatchPreservesReferences(root.node, props);
+    safeApplyMerge(root.node, props, master.id);
+  }
 
-function collectDeclaredSlotIdsOnTemplate(tplNode: JsonUiNode, fallbackRootSlotId?: string): Set<string> {
-  const ids = new Set<string>();
-  const scan = (n: JsonUiNode, isRoot: boolean) => {
-    if (n.type === 'slot') {
-      const sid = typeof n.id === 'string' && n.id ? n.id : isRoot ? fallbackRootSlotId || '' : '';
-      if (sid) ids.add(sid);
+  for (const layer of [legacy?.overrides, instance.overrides]) {
+    if (!layer) continue;
+    for (const [path, patch] of Object.entries(layer)) {
+      assertTemplateOverride(path, patch);
+      const target = findTemplateTarget(root, templatePathParts(path));
+      if (!target || target.remaining.length) {
+        throw new Error(`Template override target "${path}" was not found in "${master.id}".`);
+      }
+      const { node } = target.branch;
+      const props = pickCompatibleInstanceProps(patch, node.type, true);
+      assertObjectPatchPreservesReferences(node, props);
+      // The inspector edits only the outer layer. Keep the inherited values
+      // available for reset, merging aliases in the same order as detach.
+      if (editableOverrides && layer === instance.overrides) {
+        const override = editableOverrides.get(target.path) ?? {};
+        assertObjectPatchPreservesReferences(override, props);
+        safeApplyMerge(override, props, `overrides.${path}`);
+        editableOverrides.set(target.path, override);
+      } else {
+        safeApplyMerge(node, props, `overrides.${path}`);
+      }
     }
-    if (Array.isArray(n.children)) {
-      for (const ch of n.children) scan(ch, false);
-    }
-  };
-  scan(tplNode, true);
-  return ids;
+  }
+  return root;
 }
 
-function getTemplateRefOverridesLayers(
-  node: JsonUiNode,
-): Array<Record<string, Record<string, unknown>>> {
-  const layers: Array<Record<string, Record<string, unknown>>> = [];
-  const legacy = (
-    node.templateRef as { overrides?: Record<string, Record<string, unknown>> } | undefined
-  )?.overrides;
-  if (legacy && typeof legacy === 'object') {
-    layers.push(legacy);
-  }
-  const top = node.overrides;
-  if (top && typeof top === 'object') {
-    layers.push(top as Record<string, Record<string, unknown>>);
-  }
-  return layers;
-}
-
-function getTemplateRefSlotsMap(node: JsonUiNode): Record<string, JsonUiNode[]> | undefined {
-  const top = node.slots;
-  const legacy = (node.templateRef as { slots?: Record<string, JsonUiNode[]> } | undefined)?.slots;
-  if (top && typeof top === 'object' && legacy && typeof legacy === 'object') {
-    return { ...legacy, ...top };
-  }
-  if (top && typeof top === 'object') return top;
-  if (legacy && typeof legacy === 'object') return legacy;
-  return undefined;
-}
-
-function detachTemplateInstanceCore(
+export function detachTemplateWithPaths(
   bundle: JsonUiPackageBundle,
   instancePath: string,
   resolution?: CanvasResolution,
-): { bundle: JsonUiPackageBundle; declaredSlotIds: Set<string> } {
-  const existingNode = findNodeInBundle(bundle, instancePath);
-  if (!existingNode || existingNode.type !== 'templateRef' || !existingNode.templateId) {
-    throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
-  }
-  const resolvedTpl = resolution
-    ? resolveStudioAsset(bundle, 'viewTemplate', existingNode.templateId, resolution)?.asset
-    : listTemplatesInBundle(bundle).find((entry) => entry.id === existingNode.templateId)?.asset;
-  if (!resolvedTpl) {
-    throw new Error(`Template master "${existingNode.templateId}" could not be found.`);
-  }
-
-  let declaredSlotIds = collectDeclaredSlotIdsOnTemplate(resolvedTpl.node, resolvedTpl.id);
-
-  const nextBundle = updateNodeInBundle(bundle, instancePath, (node) => {
-    if (node.type !== 'templateRef' || !node.templateId) return node;
-    const instanceSlots = getTemplateRefSlotsMap(node);
-    const expanded = expandTemplateSlotsOnNode(
-      structuredClone(resolvedTpl.node),
-      instanceSlots,
-      true,
-      resolvedTpl.id,
-    );
-    declaredSlotIds = new Set([...declaredSlotIds, ...expanded.declaredSlotIds]);
-    const detached = expanded.node;
-    detached.id = node.id;
-
-    // Preserve universal + root-type-compatible direct properties authored on legacy `node.templateRef` and `node`.
-    const legacyDirect = pickCompatibleInstanceProps(
-      node.templateRef && typeof node.templateRef === 'object'
-        ? (node.templateRef as Record<string, unknown>)
-        : undefined,
-      detached.type,
-    );
-    if (Object.keys(legacyDirect).length > 0) {
-      safeApplyMerge(
-        detached as unknown as Record<string, unknown>,
-        legacyDirect,
-        `${instancePath}.templateRef`,
-      );
+  unbind?: { path: string; field: string },
+) {
+  const resolve = templateResolver(bundle, resolution);
+  const visiting = new Set<string>();
+  const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
+  function detach(instance: JsonUiNode, parts: string[], path: string): TemplateBranch {
+    const id = instance.templateId;
+    if (instance.type !== 'templateRef' || !id) {
+      throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
     }
-    const directProps = pickCompatibleInstanceProps(
-      node as unknown as Record<string, unknown>,
-      detached.type,
-    );
-    if (Object.keys(directProps).length > 0) {
-      safeApplyMerge(detached as unknown as Record<string, unknown>, directProps, instancePath);
-    }
+    if (visiting.has(id)) throw new Error(`Template cycle detected while detaching "${id}".`);
+    visiting.add(id);
+    const master = resolve(id);
+    if (!master) throw new Error(`Template master "${id}" could not be found.`);
 
-    // Resolve descendant paths uniformly, normalizing out any vanished slot-id segments
-    // (e.g. `actions/nested/iv` -> `nested/iv`, `main` -> `.`, `main/supplied_lbl` -> `supplied_lbl`).
-    const findDescendant = (root: JsonUiNode, relPath: string): JsonUiNode | null => {
-      if (relPath === '' || relPath === '.') return root;
-      const parts = relPath.split('/').filter(Boolean);
-      const search = (cur: JsonUiNode, idx: number): JsonUiNode | null => {
-        if (idx >= parts.length) return cur;
-        const seg = parts[idx];
-        const hit = (cur.children ?? []).find((c) => c.id === seg);
-        if (hit) {
-          const found = search(hit, idx + 1);
-          if (found) return found;
-        }
-        if (declaredSlotIds.has(seg)) {
-          return search(cur, idx + 1);
-        }
-        return null;
-      };
-      return search(root, 0);
-    };
-
-    // Deep-merge legacy templateRef.overrides first, then top-level overrides, rejecting prototype keys.
-    for (const overridesMap of getTemplateRefOverridesLayers(node)) {
-      for (const relPath of Object.keys(overridesMap)) {
-        if (FORBIDDEN_PROTO_KEYS.has(relPath)) {
-          throw new Error(`Forbidden override path "${relPath}" on ${instancePath}.`);
-        }
-        const patch = overridesMap[relPath];
-        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) continue;
-        assertNoForbiddenProtoKeys(patch, `${instancePath}.overrides.${relPath}`);
-        const target = findDescendant(detached, relPath);
-        if (target) {
-          assertObjectPatchPreservesReferences(target, patch);
-          safeApplyMerge(
-            target as unknown as Record<string, unknown>,
-            patch,
-            `${instancePath}.overrides.${relPath}`,
-          );
-        }
+    const root = materializeTemplate(master, instance, resolve);
+    for (const promoted of root.promotedIds ?? []) {
+      if (!root.children.some((child) => child.node.id === promoted)) {
+        remappedPaths.push({ oldPath: `${path}/${promoted}`, newPath: path });
       }
     }
-    return detached;
-  });
+    const target = findTemplateTarget(root, parts);
+    if (!target) {
+      throw new Error(`Target node "${unbind?.path}" was not found in "${instancePath}".`);
+    }
+    const { branch, remaining } = target;
+    const { node } = branch;
+    if (node.type === 'templateRef') {
+      Object.assign(branch, detach(node, remaining, `${path}/${target.path}`));
+    } else if (unbind) {
+      if (!isPropertyMap(node.bindings) || !Object.hasOwn(node.bindings, unbind.field)) {
+        throw new Error(`Binding field "${unbind.field}" was not found on "${unbind.path}".`);
+      }
+      const bindings = { ...node.bindings };
+      delete bindings[unbind.field];
+      if (Object.keys(bindings).length) node.bindings = bindings;
+      else delete node.bindings;
+    }
+    return root;
+  }
 
-  return { bundle: nextBundle, declaredSlotIds };
+  function toNode({ node, children }: TemplateBranch): JsonUiNode {
+    if (children.length || Array.isArray(node.children)) node.children = children.map(toNode);
+    return node;
+  }
+
+  // Work on a private tree, then publish exactly one screen edit, including nested unbinds.
+  const screenId = instancePath.split('/').filter(Boolean)[0];
+  const draft = resolution ? createResolvedScreenDraft(bundle, screenId, resolution) : undefined;
+  if (resolution && !draft) {
+    throw new Error(`Screen '${screenId}' has no active definition at this canvas resolution.`);
+  }
+  const screenBundle = draft?.bundle ?? bundle;
+  let found = false;
+  let edited = updateNodeInBundle(screenBundle, instancePath, (instance) => {
+    found = true;
+    return toNode(detach(instance, unbind ? templatePathParts(unbind.path) : [], instancePath));
+  });
+  if (!found) throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
+  for (const { oldPath, newPath } of remappedPaths) {
+    edited = remapScreenNodeReferences(edited, oldPath, newPath);
+  }
+  return { bundle: draft ? draft.commit(edited) : edited, remappedPaths };
 }
 
 export function detachTemplateInstanceInBundle(
@@ -6501,7 +6607,7 @@ export function detachTemplateInstanceInBundle(
   instancePath: string,
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
-  return detachTemplateInstanceCore(bundle, instancePath, resolution).bundle;
+  return detachTemplateWithPaths(bundle, instancePath, resolution).bundle;
 }
 
 // --- Alignment Bar (Single or Multi-Selection in Free Layout) ---
@@ -8215,60 +8321,10 @@ export function detachTemplateAndUnbindInBundle(
   bindingField: string,
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
-  const outer = detachTemplateInstanceCore(bundle, instancePath, resolution);
-  let working = outer.bundle;
-  const knownSlotIds = new Set<string>(outer.declaredSlotIds);
-
-  const cleanRel = normalizeTemplateOverridePath(relativeTargetPath);
-  const relParts = !cleanRel || cleanRel === '.' ? [] : cleanRel.split('/').filter(Boolean);
-
-  // Walk the detached tree, skipping any vanished slot-id segments (so both canonical `nested/iv`
-  // and legacy slot-prefixed `actions/nested/iv` or `main/supplied_lbl` resolve identically) and
-  // detaching any nested templateRef encountered along the path.
-  const visitedNested = new Set<string>();
-  let walkPath = instancePath;
-  for (let i = 0; i < relParts.length; i++) {
-    const seg = relParts[i];
-    const candidatePath = `${walkPath}/${seg}`;
-    let cur = findNodeInBundle(working, candidatePath);
-    if (!cur && knownSlotIds.has(seg)) {
-      continue;
-    }
-    walkPath = candidatePath;
-    while (cur && cur.type === 'templateRef' && cur.templateId) {
-      const cycleKey = `${walkPath}::${cur.templateId}`;
-      if (visitedNested.has(cycleKey)) {
-        throw new Error(`Template cycle detected while detaching "${cur.templateId}".`);
-      }
-      visitedNested.add(cycleKey);
-      const inner = detachTemplateInstanceCore(working, walkPath, resolution);
-      working = inner.bundle;
-      for (const sid of inner.declaredSlotIds) knownSlotIds.add(sid);
-      cur = findNodeInBundle(working, walkPath);
-    }
-  }
-
-  const targetPath = walkPath;
-  const targetNode = findNodeInBundle(working, targetPath);
-  if (!targetNode) {
-    throw new Error(`Target node "${targetPath}" was not found after detaching "${instancePath}".`);
-  }
-  if (!targetNode.bindings || !(bindingField in targetNode.bindings)) {
-    throw new Error(`Binding field "${bindingField}" was not found on "${targetPath}".`);
-  }
-
-  return updateNodeInBundle(working, targetPath, (node) => {
-    if (!node.bindings || !(bindingField in node.bindings)) return node;
-    const nextBindings = { ...node.bindings };
-    delete nextBindings[bindingField];
-    const nextNode = { ...node };
-    if (Object.keys(nextBindings).length > 0) {
-      nextNode.bindings = nextBindings;
-    } else {
-      delete nextNode.bindings;
-    }
-    return nextNode;
-  });
+  return detachTemplateWithPaths(bundle, instancePath, resolution, {
+    path: relativeTargetPath,
+    field: bindingField,
+  }).bundle;
 }
 
 type FlowActionRename = {

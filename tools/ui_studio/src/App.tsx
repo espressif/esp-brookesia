@@ -134,8 +134,7 @@ import {
   deleteScreenFromBundle,
   deleteTemplateFromBundle,
   deriveCompanionTextBindingKey,
-  detachTemplateAndUnbindInBundle,
-  detachTemplateInstanceInBundle,
+  detachTemplateWithPaths,
   diagnoseBundleCompatibility,
   resolveScreenFlowTransitionForSource,
   type ProjectBindingEntry,
@@ -4599,7 +4598,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
       commitScreenTransform(
         instancePath,
-        (latest) => resetTemplateOverrideInBundle(latest, instancePath, relPath),
+        (latest) =>
+          resetTemplateOverrideInBundle(
+            latest,
+            instancePath,
+            relPath,
+            sidecarMetaRef.current.canvasResolution,
+          ),
         undefined,
         { label: bi(`重置组件实例 ${id}`, `Reset component instance ${id}`) },
       );
@@ -4607,65 +4612,40 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     [commitScreenTransform],
   );
 
-  const handleDetachTemplateAndUnbind = useCallback(
-    (instancePath: string, relPath: string, bindingField: string) => {
+  const handleDetachTemplate = useCallback(
+    (instancePath: string, unbind?: { path: string; field: string }) => {
       const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
+      const resolution = sidecarMetaRef.current.canvasResolution;
+      const label = unbind
+        ? bi(`拆离并解绑组件实例 ${id}`, `Detach & unbind component instance ${id}`)
+        : bi(`脱离组件模板 ${id}`, `Detach component template ${id}`);
       try {
-        // Validate eagerly against current bundle so missing templates / targets report an explicit error.
-        detachTemplateAndUnbindInBundle(
-          bundleRef.current,
-          instancePath,
-          relPath,
-          bindingField,
-          sidecarMetaRef.current.canvasResolution,
+        let result: ReturnType<typeof detachTemplateWithPaths>;
+        commitBundleTransform(
+          (latest) => {
+            result = detachTemplateWithPaths(latest, instancePath, resolution, unbind);
+            return result.bundle;
+          },
+          undefined,
+          (prevMeta) =>
+            result.remappedPaths.reduce(
+              (meta, { oldPath, newPath }) =>
+                remapSidecarPathMetadata(result.bundle, meta, oldPath, newPath),
+              prevMeta,
+            ),
+          { label },
         );
       } catch (error) {
         setKernelError(error instanceof Error ? error.message : String(error));
-        return;
       }
-      commitScreenTransform(
-        instancePath,
-        (latest) =>
-          detachTemplateAndUnbindInBundle(
-            latest,
-            instancePath,
-            relPath,
-            bindingField,
-            sidecarMetaRef.current.canvasResolution,
-          ),
-        undefined,
-        { label: bi(`拆离并解绑组件实例 ${id}`, `Detach & unbind component instance ${id}`) },
-      );
     },
-    [commitScreenTransform],
+    [commitBundleTransform],
   );
 
-  const handleDetachTemplate = useCallback(
-    (instancePath: string) => {
-      const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
-      try {
-        detachTemplateInstanceInBundle(
-          bundleRef.current,
-          instancePath,
-          sidecarMetaRef.current.canvasResolution,
-        );
-      } catch (error) {
-        setKernelError(error instanceof Error ? error.message : String(error));
-        return;
-      }
-      commitScreenTransform(
-        instancePath,
-        (latest) =>
-          detachTemplateInstanceInBundle(
-            latest,
-            instancePath,
-            sidecarMetaRef.current.canvasResolution,
-          ),
-        undefined,
-        { label: bi(`脱离组件模板 ${id}`, `Detach component template ${id}`) },
-      );
-    },
-    [commitScreenTransform],
+  const handleDetachTemplateAndUnbind = useCallback(
+    (instancePath: string, path: string, field: string) =>
+      handleDetachTemplate(instancePath, { path, field }),
+    [handleDetachTemplate],
   );
 
   const handlePushOverridesToTemplate = useCallback(

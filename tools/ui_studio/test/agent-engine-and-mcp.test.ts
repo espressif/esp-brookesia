@@ -14577,6 +14577,63 @@ describe('Studio Agent browser regressions', () => {
   });
 
   browserTest(
+    'detaches and unbinds the supplied slot target from the inspector in one undo step',
+    async (ctx) => {
+      const studio = await openStudio();
+      if (!studio) return ctx.skip();
+      const { page, rpc } = studio;
+      const { bundle, meta } = createFixture([blankHome]);
+      const root = bundle.files['root.json'] as TestManifest;
+      const value = {
+        type: 'label', id: 'reading', labelProps: { text: 'Current' },
+        bindings: { 'labelProps.text': 'measurement', 'commonProps.hidden': 'hide_reading' },
+      };
+      root.assets.unshift('templates/card.json', 'templates/metric.json');
+      bundle.files['templates/card.json'] = {
+        type: 'viewTemplate', id: 'card',
+        node: {
+          type: 'container',
+          bindings: { 'commonProps.hidden': 'hide_card' },
+          children: [{ type: 'slot', id: 'body', children: [{ ...value, id: 'unused' }] }],
+        },
+      };
+      bundle.files['templates/metric.json'] = {
+        type: 'viewTemplate', id: 'metric',
+        node: { type: 'container', children: [value] },
+      };
+      const item = {
+        type: 'templateRef' as const, id: 'item', templateId: 'card',
+        slots: { body: [{ type: 'templateRef' as const, id: 'nested', templateId: 'metric' }] },
+      };
+      const sibling = { type: 'templateRef' as const, id: 'other', templateId: 'card' };
+      (bundle.files['screens/home.json'] as JsonUiScreenAsset).children = [item, sibling];
+      await importFixture(page, bundle, meta);
+      const savedBundle = async () => {
+        const { archive } = await rpc('export_project', { includeScreenshots: false });
+        return archiveEntriesToBundle(await parseZipArchive(Buffer.from(archive.zipBase64, 'base64'))).bundle;
+      };
+
+      await page.getByTestId('left-tab-layers').click();
+      await page.getByTestId('layer-row-/home/item').click();
+      await page.getByTestId('template-overrides-panel').waitFor();
+      const unbind = (path: string) => page.getByTestId(`override-binding-detach-unbind-${path}`);
+      expect(await unbind('unused').count()).toBe(0);
+      expect(await unbind('.').count()).toBe(1);
+      expect(await unbind('nested/reading').count()).toBe(1);
+      await unbind('nested/reading').click();
+      await page.getByTestId('template-overrides-panel').waitFor({ state: 'detached' });
+      const detached = await savedBundle();
+      expect(findNodeInBundle(detached, '/home/item/nested/reading')?.bindings).toEqual({
+        'commonProps.hidden': 'hide_reading',
+      });
+      expect(findNodeInBundle(detached, '/home/item')?.bindings).toEqual({ 'commonProps.hidden': 'hide_card' });
+      expect(findNodeInBundle(detached, '/home/other')).toEqual(sibling);
+      expect(await rpc('undo_redo', { action: 'undo', includeScreenshot: false })).toMatchObject({ ok: true });
+      expect(findNodeInBundle(await savedBundle(), '/home/item')).toEqual(item);
+    },
+  );
+
+  browserTest(
     'keeps interaction template references through widget creation, replacement, and instance overrides',
     async (ctx) => {
       const studio = await openStudio();
