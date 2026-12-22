@@ -285,6 +285,11 @@ export class StudioWasmBridge {
 
   public writeBundleToMemfs(bundle: JsonUiPackageBundle, baseDir = PROJECT_FS_ROOT): string {
     const { files, binaryAssets } = checkedBundleEntries(bundle);
+    // Preflight failures leave the active files and their binding document intact.
+    if (baseDir === PROJECT_FS_ROOT) {
+      this.loadedBundle = null;
+      this.bindingDocument = undefined;
+    }
     this.clearDirRecursive(baseDir);
     this.mod.FS.mkdirTree(baseDir);
 
@@ -354,9 +359,6 @@ export class StudioWasmBridge {
   }
 
   private async applyBundleInternal(bundle: JsonUiPackageBundle, operation: 'load' | 'update') {
-    // A rejected load/update can leave the previous frames on screen and change MEMFS.
-    this.loadedBundle = null;
-    this.bindingDocument = undefined;
     const t0 = performance.now();
     const rootPath = this.writeBundleToMemfs(bundle);
     const ok =

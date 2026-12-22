@@ -66,21 +66,51 @@ function normalizeEntryPath(raw: string, allowDirectory = false): string {
   return path;
 }
 
-/** Validate the full file set before exporting or replacing the current MEMFS project. */
-export function checkedBundleEntries(bundle: JsonUiPackageBundle) {
-  const seen = new Set<string>();
-  function entries<T>(files: Record<string, T>): [string, T][] {
-    return Object.entries(files).map(([key, value]) => {
-      const path = normalizeEntryPath(key);
-      const folded = path.toLowerCase();
-      if (seen.has(folded)) {
-        throw new Error(tr(`工程文件路径重复：${path}`, `Duplicate package file path: ${path}`));
-      }
-      seen.add(folded);
-      return [path, value];
-    });
+class PackagePaths {
+  private readonly seen = new Set<string>();
+
+  add(raw: string, directoryMode: 'ignore' | 'emit' | 'reject' = 'reject'): string {
+    const path = normalizeEntryPath(raw, directoryMode !== 'reject');
+    const key = path.toLowerCase();
+    // Readers skip directory records, which older writers may repeat.
+    // Keep one marker so a file occupying that directory still conflicts.
+    if (this.seen.has(key) && !(directoryMode === 'ignore' && key.endsWith('/'))) {
+      throw new Error(tr(`工程文件路径重复：${path}`, `Duplicate package file path: ${path}`));
+    }
+    this.seen.add(key);
+    return path;
   }
-  return { files: entries(bundle.files), binaryAssets: entries(bundle.binaryAssets ?? {}) };
+
+  assertNoFileParents(): void {
+    // Sort on a segment boundary so "img-old" cannot separate "img" from
+    // "img/a". A file with descendants must then precede one of them.
+    // This keeps one key per entry even for very deep ZIP paths.
+    const keys = Array.from(this.seen, (key) => key.endsWith('/') ? key : key + '/').sort();
+    for (let i = 1; i < keys.length; i++) {
+      const parent = keys[i - 1];
+      if (!keys[i].startsWith(parent)) continue;
+      const conflict = parent.slice(0, -1);
+      if (this.seen.has(conflict)) {
+        throw new Error(tr(
+          `文件与目录路径冲突：${conflict}`,
+          `Conflicting file and directory paths: ${conflict}`,
+        ));
+      }
+    }
+  }
+}
+
+/** Validate the full file set before exporting or replacing the current MEMFS project. */
+export function checkedBundleEntries(bundle: JsonUiPackageBundle, generatedFiles: readonly string[] = []) {
+  const paths = new PackagePaths();
+  for (const name of generatedFiles) paths.add(name);
+  function entries<T>(files: Record<string, T>): [string, T][] {
+    return Object.entries(files).map(([key, value]) => [paths.add(key), value]);
+  }
+  const files = entries(bundle.files);
+  const binaryAssets = entries(bundle.binaryAssets ?? {});
+  paths.assertNoFileParents();
+  return { files, binaryAssets };
 }
 
 function assertArchiveEntriesWithinLimits(entries: ArchiveEntry[]): void {
@@ -173,33 +203,20 @@ export function buildZipArchive(
   entries: ArchiveEntry[],
   opts?: { mtime?: Date },
 ): Uint8Array {
-  const normalized = entries
-    .map((e) => ({
-      path: normalizeEntryPath(e.path, true),
-      data: e.data,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-
-  if (normalized.length > MAX_ZIP32_UINT16) {
+  if (entries.length > MAX_ZIP32_UINT16) {
     throw new Error(
       tr(
-        `ZIP 条目数量超过标准 ZIP32 上限 (${MAX_ZIP32_UINT16}): ${normalized.length}`,
-        `ZIP entry count (${normalized.length}) exceeds standard ZIP32 limit (${MAX_ZIP32_UINT16}).`,
+        `ZIP 条目数量超过标准 ZIP32 上限 (${MAX_ZIP32_UINT16}): ${entries.length}`,
+        `ZIP entry count (${entries.length}) exceeds standard ZIP32 limit (${MAX_ZIP32_UINT16}).`,
       ),
     );
   }
-  assertArchiveEntriesWithinLimits(normalized);
-
-  const seenPaths = new Set<string>();
-  for (const entry of normalized) {
-    const key = entry.path.toLowerCase();
-    if (seenPaths.has(key)) {
-      throw new Error(
-        tr(`ZIP 中存在重复路径: ${entry.path}`, `Duplicate ZIP entry path: ${entry.path}`),
-      );
-    }
-    seenPaths.add(key);
-  }
+  assertArchiveEntriesWithinLimits(entries);
+  const paths = new PackagePaths();
+  const normalized = entries
+    .map((e) => ({ path: paths.add(e.path, 'emit'), data: e.data }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+  paths.assertNoFileParents();
 
   const { dosTime, dosDate } = toDosTimeDate(opts?.mtime);
   const localParts: Uint8Array[] = [];
@@ -444,7 +461,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
   let cursor = cdOffset;
   let totalUncompressedBytes = 0;
   const entries: ArchiveEntry[] = [];
-  const seenPaths = new Set<string>();
+  const paths = new PackagePaths();
 
   for (let i = 0; i < entryCount; i++) {
     if (cursor + 46 > cdEnd || view.getUint32(cursor, true) !== 0x02014b50) {
@@ -499,7 +516,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     }
     cursor = recordEnd;
 
-    const normalizedPath = normalizeEntryPath(fileName, true);
+    const normalizedPath = paths.add(fileName, 'ignore');
     if (normalizedPath.endsWith('/')) {
       continue;
     }
@@ -512,17 +529,6 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
         ),
       );
     }
-
-    const foldedPath = normalizedPath.toLowerCase();
-    if (seenPaths.has(foldedPath)) {
-      throw new Error(
-        tr(
-          `ZIP 中存在重复条目路径: ${normalizedPath}`,
-          `Duplicate entry path in ZIP archive: ${normalizedPath}`,
-        ),
-      );
-    }
-    seenPaths.add(foldedPath);
 
     if (uncompressedSize > MAX_ZIP_SINGLE_ENTRY_BYTES) {
       throw new Error(
@@ -623,6 +629,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     );
   }
 
+  paths.assertNoFileParents();
   return entries;
 }
 
@@ -639,12 +646,11 @@ export function bundleToArchiveEntries(
   const entries: ArchiveEntry[] = [];
   const prefix = layout === 'full-studio' ? 'runtime/' : '';
 
-  const { files, binaryAssets } = checkedBundleEntries(bundle);
   const autoFontSet = buildAutoFontSetForBundle(bundle);
-  let hasSiblingFontSet = false;
+  const emitFontSet = autoFontSet && !Object.hasOwn(bundle.files, 'fontSet.json');
+  const { files, binaryAssets } = checkedBundleEntries(bundle, emitFontSet ? ['fontSet.json'] : []);
   for (const [cleanPath, jsonContent] of files) {
     const isSiblingFontSet = cleanPath === 'fontSet.json';
-    if (isSiblingFontSet) hasSiblingFontSet = true;
     const content =
       isSiblingFontSet && autoFontSet
         ? mergeMissingBuiltinFonts(jsonContent, autoFontSet)
@@ -664,7 +670,7 @@ export function bundleToArchiveEntries(
 
   // Emit sibling `fontSet.json` next to `root.json` when built-in `${font.default}`/`${font.zh_CN}`
   // are referenced so esp-brookesia MR !135 `jsonui_codegen export` auto-discovers it.
-  if (autoFontSet && !hasSiblingFontSet) {
+  if (emitFontSet) {
     entries.push({
       path: `${prefix}fontSet.json`,
       data: textEncoder.encode(`${JSON.stringify(autoFontSet, null, 2)}\n`),
@@ -739,24 +745,12 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
   bundle: JsonUiPackageBundle;
   studioMeta?: StudioSidecarMeta;
 } {
+  const paths = new PackagePaths();
   const normalized = rawEntries
-    .map((e) => ({ path: normalizeEntryPath(e.path, true), data: e.data }))
+    .map((e) => ({ path: paths.add(e.path, 'ignore'), data: e.data }))
     .filter((e) => !e.path.endsWith('/'));
   assertArchiveEntriesWithinLimits(normalized);
-
-  const seenArchivePaths = new Set<string>();
-  for (const entry of normalized) {
-    const key = entry.path.toLowerCase();
-    if (seenArchivePaths.has(key)) {
-      throw new Error(
-        tr(
-          `归档中包含重复的文件路径: ${entry.path}`,
-          `Archive contains duplicate entry path: ${entry.path}`,
-        ),
-      );
-    }
-    seenArchivePaths.add(key);
-  }
+  paths.assertNoFileParents();
 
   // Locate `root.json` to determine runtime root prefix
   const rootJsonEntry =

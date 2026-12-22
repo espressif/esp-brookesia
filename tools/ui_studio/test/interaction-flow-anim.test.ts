@@ -9,6 +9,7 @@ import {
   detachTemplateWithPaths,
   diagnoseBundleCompatibility,
   ensureMainScreenFlow,
+  extractTemplateFromNode,
   findActionSourcesInBundle,
   findNodeInBundle,
   importJsonUiPayload,
@@ -16,6 +17,7 @@ import {
   listScreenFlowsInBundle,
   listTemplateInstanceTargets,
   listTemplatesInBundle,
+  pushInstanceOverridesToTemplateInBundle,
   removeScreenFlowTransition,
   renameAnimationIdInBundle,
   repairMissingConstantRefInBundle,
@@ -949,6 +951,118 @@ describe('Edits on screens with multiple variant definitions', () => {
     expect(findNodeInBundle(edited, path, narrow)?.overrides?.val).toEqual(patch);
     expect(resetTemplateOverrideInBundle(edited, path, 'val', narrow)).toEqual(bundle);
     expect(bundle).toEqual(original);
+  });
+
+  it.each([false, true])('rejects ambiguous edits after resolving variant screen IDs (inline=%s)', (inline) => {
+    const bundle = fixture(inline);
+    const manifest = bundle.files['root.json'] as { variants: { assets: unknown[] }[] };
+    const assets = manifest.variants[1].assets;
+    const wideScreen = (inline ? assets[1] : bundle.files['wide.json']) as { id: string };
+    wideScreen.id = '${constant.wideId}';
+    assets.unshift({ type: 'constant', data: { wideId: 'home' } });
+    const original = structuredClone(bundle);
+    const patch = { labelProps: { text: 'New' } };
+    expect(findNodeInBundle(bundle, path, narrow)?.templateId).toBe('small');
+    expect(findNodeInBundle(bundle, path, wide)?.templateId).toBe('large');
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'val', patch)).toThrow(/resolution/i);
+    expect(() => resetTemplateOverrideInBundle(bundle, path, '.')).toThrow(/resolution/i);
+    expect(() => resetTemplateOverrideInBundle(bundle, path)).toThrow(/resolution/i);
+    expect(() => batchApplyStyleColorInBundle(bundle, [path], 'bgColor', '#123456')).toThrow(/resolution/i);
+    expect(() => detachTemplateInstanceInBundle(bundle, path)).toThrow(/resolution/i);
+    expect(() => extractTemplateFromNode(bundle, '/home/play')).toThrow(/resolution/i);
+    expect(() => pushInstanceOverridesToTemplateInBundle(bundle, path)).toThrow(/resolution/i);
+    expect(() => renameAnimationIdInBundle(bundle, '/home/play', 'pulse', 'steady')).toThrow(/resolution/i);
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'val', patch, wide)).toThrow(/button.*labelProps/);
+    const colored = batchApplyStyleColorInBundle(bundle, [path], 'bgColor', '#123456', wide).bundle;
+    expect(colored.files['narrow.json']).toEqual(original.files['narrow.json']);
+    expect(findNodeInBundle(colored, path, wide)?.overrides?.['.'].style)
+      .toEqual({ radius: 3, bgColor: '#123456' });
+    const owner = inline
+      ? (colored.files['root.json'] as typeof manifest).variants[1].assets[2]
+      : colored.files['wide.json'];
+    expect(owner).toMatchObject({ id: '${constant.wideId}' });
+    expect(bundle).toEqual(original);
+  });
+
+  it('deduplicates registrations of a shared file, including aliases and constant IDs', () => {
+    const bundle = fixture();
+    const manifest = bundle.files['root.json'] as { assets: unknown[]; variants: { assets: unknown[] }[] };
+    const shared = { ...screen('small'), id: '${constant.screenId}' };
+    manifest.assets = [{ type: 'constant', data: { screenId: 'home' } }, manifest.variants[0].assets[0]];
+    manifest.variants[0].assets = ['./shared.json'];
+    manifest.variants[1].assets = ['shared.json'];
+    bundle.files = { 'root.json': manifest, 'shared.json': shared };
+    const patch = { labelProps: { text: 'Shared' } };
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'val', patch);
+    expect(edited.files['shared.json']).toMatchObject({ id: shared.id });
+    for (const canvas of [narrow, wide]) {
+      expect(findNodeInBundle(edited, path, canvas)?.overrides?.val).toEqual(patch);
+    }
+    expect(resetTemplateOverrideInBundle(edited, path, 'val')).toEqual(bundle);
+  });
+
+  it('allows a literal screen when a variant constant resolves to a different ID', () => {
+    const bundle = fixture();
+    const manifest = bundle.files['root.json'] as { variants: { assets: unknown[] }[] };
+    manifest.variants[1].assets.unshift({ type: 'constant', data: { wideId: 'other' } });
+    Object.assign(bundle.files['wide.json'] as object, { id: '${constant.wideId}' });
+    const result = resetTemplateOverrideInBundle(bundle, path, '.');
+    expect(findNodeInBundle(result, path, narrow)?.overrides).toBeUndefined();
+    expect(result.files['wide.json']).toEqual(bundle.files['wide.json']);
+  });
+
+  it('only checks templates loaded with a unique inline screen when its ID is a constant', () => {
+    const bundle = fixture(true);
+    const manifest = bundle.files['root.json'] as { variants: { assets: unknown[] }[] };
+    const narrowAssets = manifest.variants[0].assets;
+    const wideAssets = manifest.variants[1].assets;
+    narrowAssets[1] = { ...screen('small'), id: '${constant.page}' };
+    narrowAssets.unshift({ type: 'constant', data: { page: 'home' } });
+    delete bundle.files['narrow.json'];
+    Object.assign(wideAssets[0] as object, { id: 'small' });
+    wideAssets[1] = { ...screen('small'), id: 'other' };
+    const original = structuredClone(bundle);
+    const patch = { labelProps: { text: 'Local' } };
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'val', patch);
+    expect(findNodeInBundle(edited, path, narrow)?.overrides?.val).toEqual(patch);
+    expect(resetTemplateOverrideInBundle(edited, path, 'val')).toEqual(original);
+    const detached = detachTemplateInstanceInBundle(edited, path);
+    expect(findNodeInBundle(detached, path + '/val', narrow)?.labelProps).toEqual(patch.labelProps);
+    const pushed = pushInstanceOverridesToTemplateInBundle(edited, path);
+    expect(pushed.templateId).toBe('small');
+    for (const result of [edited, detached, pushed.bundle]) {
+      expect((result.files['root.json'] as typeof manifest).variants[1].assets).toEqual(wideAssets);
+    }
+    expect(bundle).toEqual(original);
+  });
+
+  it('does not edit a master registered only in another screen variant', () => {
+    const bundle = fixture();
+    const manifest = bundle.files['root.json'] as { variants: { assets: unknown[] }[] };
+    const narrowAssets = manifest.variants[0].assets;
+    const wideAssets = manifest.variants[1].assets;
+    bundle.files['small.json'] = narrowAssets.shift();
+    wideAssets.push('small.json');
+    Object.assign(bundle.files['wide.json'] as object, { id: 'other' });
+    const original = structuredClone(bundle);
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'val', { labelProps: { text: 'New' } }))
+      .toThrow(/not found/);
+    expect(() => detachTemplateInstanceInBundle(bundle, path)).toThrow(/not be found/);
+    expect(pushInstanceOverridesToTemplateInBundle(bundle, path).instanceCount).toBe(0);
+    expect(bundle).toEqual(original);
+  });
+
+  it('requires a canvas if a single shared file changes its resolved ID across variants', () => {
+    const bundle = fixture();
+    const manifest = bundle.files['root.json'] as { variants: { assets: unknown[] }[] };
+    Object.assign(bundle.files['narrow.json'] as object, { id: '${constant.page}' });
+    delete bundle.files['wide.json'];
+    manifest.variants[0].assets.unshift({ type: 'constant', data: { page: 'home' } });
+    manifest.variants[1].assets = [
+      { type: 'constant', data: { page: 'other' } }, manifest.variants[0].assets[1], 'narrow.json',
+    ];
+    expect(() => resetTemplateOverrideInBundle(bundle, path)).toThrow(/resolution/i);
+    expect(() => resetTemplateOverrideInBundle(bundle, '/other/card')).toThrow(/resolution/i);
   });
 
   it.each([false, true])('projects raw bundles for batch color edits (inline=%s)', (inline) => {

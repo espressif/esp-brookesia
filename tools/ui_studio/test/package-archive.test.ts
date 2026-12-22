@@ -112,16 +112,60 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
     }
   });
 
+  it.each([
+    ['images', 'images/icon.json'],
+    ['Images', 'images\\nested\\icon.json'],
+    ['a/b', 'A/B/child.json'],
+    ['resources', 'resources/'],
+    ['resources', 'resources/sub/'],
+  ])('rejects a file occupying a directory: %s and %s, in either order', (file, child) => {
+    const data = new TextEncoder().encode('{}');
+    for (const pair of [[file, child], [child, file]]) {
+      const entries = ['root.json', 'images-old', 'images.png', ...pair].map((path) => ({ path, data }));
+      expect(() => archiveEntriesToBundle(entries)).toThrow(/conflict|冲突/i);
+      expect(() => buildZipArchive(entries)).toThrow(/conflict|冲突/i);
+    }
+  });
+
+  it('validates export paths across JSON, binary and generated font files', () => {
+    const data = Uint8Array.of(1);
+    for (const layout of ['runtime-only', 'full-studio'] as const) {
+      const files = { 'root.json': {} };
+      for (const invalid of [
+        { files: { ...files, 'images/icon.json': {} }, binaryAssets: { images: data } },
+        { files: { ...files, 'theme.json': {} }, binaryAssets: { 'THEME.JSON/sub/icon': data } },
+        { files: { ...files, 'theme.json/icon.json': {}, 'theme.json': {} } },
+        { files, binaryAssets: { assets: data, 'assets/nested/icon.png': data } },
+        { files: { 'root.json': { font: '${font.default}' }, 'fontSet.json/child.json': {} } },
+      ]) {
+        expect(() => bundleToArchiveEntries(invalid, undefined, layout)).toThrow(/conflict|冲突/i);
+      }
+    }
+  });
+
   it('keeps safe wrapped directories and converts Windows separators once', async () => {
     const data = new TextEncoder().encode('{}');
     const zip = buildZipArchive([
       { path: '工程/runtime/', data: new Uint8Array() },
       { path: '工程\\runtime\\root.json', data },
       { path: '工程/runtime/images/1.png', data },
+      { path: '工程/runtime/images/2.png', data },
+      { path: '工程/runtime/images/', data: new Uint8Array() },
+      { path: '工程/runtime/image', data },
     ]);
     const { bundle } = archiveEntriesToBundle(await parseZipArchive(zip));
     expect(bundle.files).toEqual({ 'root.json': {} });
-    expect(bundle.binaryAssets).toEqual({ 'images/1.png': data });
+    expect(bundle.binaryAssets).toEqual({ 'images/1.png': data, 'images/2.png': data, image: data });
+  });
+
+  it('ignores repeated directory markers when reading but does not generate duplicates', () => {
+    const directory = { path: 'runtime/', data: new Uint8Array() };
+    const root = { path: 'runtime/root.json', data: new TextEncoder().encode('{}') };
+    const entries = [directory, root, directory];
+    expect(archiveEntriesToBundle(entries).bundle.files).toEqual({ 'root.json': {} });
+    expect(() => buildZipArchive(entries)).toThrow(/duplicate|重复/i);
+    expect(() => archiveEntriesToBundle([...entries, { ...directory, path: 'RUNTIME' }]))
+      .toThrow(/conflict|冲突/i);
   });
 
   it('rejects corrupted CRC32 and size mismatches for both STORE and DEFLATE ZIP archives', async () => {
@@ -202,6 +246,11 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
         { path: name, data: encoder.encode('{}'), method: 0 },
       ]);
       await expect(parseZipArchive(unsafe)).rejects.toThrow(/path|路径/i);
+    }
+    for (const pair of [['images', 'images/icon.json'], ['images\\a/b.png', 'IMAGES'], ['images/', 'images']]) {
+      const paths = ['root.json', ...pair].map((name) => 'wrapper/runtime/' + name);
+      const zip = buildTestZip(paths.map((path) => ({ path, data: encoder.encode('{}'), method: 0 })));
+      await expect(parseZipArchive(zip)).rejects.toThrow(/conflict|冲突/i);
     }
     const mismatched = buildTestZip([{ path: 'app/root.json', data: encoder.encode('{}'), method: 0 }]);
     mismatched[30] = 'b'.charCodeAt(0);
@@ -343,7 +392,7 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
         method: 0 as const,
       })),
     ];
-    const parsedDirPlus500 = await parseZipArchive(buildTestZip(dirPlusFiles));
+    const parsedDirPlus500 = await parseZipArchive(buildTestZip([...dirPlusFiles, dirPlusFiles[0]]));
     expect(parsedDirPlus500).toHaveLength(500);
 
     // 64 MiB payload (4 x 16 MiB entries) exported via STORE + ZIP headers must re-import cleanly

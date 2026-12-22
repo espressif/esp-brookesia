@@ -32,6 +32,9 @@ it('validates all package paths before clearing or writing any MEMFS files', () 
     { files: { ...files, 'a/../root.json': {} } },
     { files, binaryAssets: { 'images\\..\\file.bin': new Uint8Array() } },
     { files, binaryAssets: { 'ROOT.json': new Uint8Array() } },
+    { files: { ...files, 'images/icon.json': {} }, binaryAssets: { images: Uint8Array.of(1) } },
+    { files: { ...files, 'a.json': {} }, binaryAssets: { 'A.JSON\\x\\y.png': Uint8Array.of(1) } },
+    { files, binaryAssets: { 'shared/a.png': Uint8Array.of(1), shared: Uint8Array.of(2) } },
   ]) {
     expect(() => bridge.writeBundleToMemfs(invalid)).toThrow(/path|路径/i);
   }
@@ -39,8 +42,11 @@ it('validates all package paths before clearing or writing any MEMFS files', () 
   expect(FS.mkdirTree).not.toHaveBeenCalled();
   expect(FS.writeFile).not.toHaveBeenCalled();
   const bytes = Uint8Array.of(1);
-  bridge.writeBundleToMemfs({ files, binaryAssets: { 'images\\a.png': bytes } }, '/project');
+  bridge.writeBundleToMemfs({
+    files: { ...files, 'images/index.json': {} }, binaryAssets: { 'images\\a.png': bytes },
+  }, '/project');
   expect(FS.writeFile).toHaveBeenCalledWith('/project/images/a.png', bytes);
+  expect(FS.writeFile).toHaveBeenCalledWith('/project/images/index.json', '{}');
 });
 
 async function loadedBridge() {
@@ -315,6 +321,20 @@ it.runIf(existsSync(wasmEntry))(
       const project = { files: { 'root.json': { version: '0.1.1', assets: [home] } } };
       await bridge.init(width, height);
       await bridge.loadBundle(project);
+      // Rejected paths must not discard the last successfully loaded document.
+      const rootPath = '/brookesia/fs/littlefs/studio/project/root.json';
+      const previous = mod.FS.readFile(rootPath, { encoding: 'utf8' });
+      const bindings = bridge.getBindingDocumentForBundle(project, resolution);
+      expect(bindings).toBeDefined();
+      const conflicting = {
+        files: { 'root.json': {}, 'images/icon.json': {} },
+        binaryAssets: { images: Uint8Array.of(1) },
+      };
+      for (const method of ['loadBundle', 'updateBundle'] as const) {
+        await expect(bridge[method](conflicting)).rejects.toThrow(/conflict|冲突/i);
+        expect(mod.FS.readFile(rootPath, { encoding: 'utf8' })).toEqual(previous);
+        expect(bridge.getBindingDocumentForBundle(project, resolution)).toBe(bindings);
+      }
       // Even without async:true Emscripten returns a Promise on an actual Asyncify unwind.
       const bytes = width * height * 4;
       const ptr = mod._malloc(bytes);

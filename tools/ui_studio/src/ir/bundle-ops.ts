@@ -1245,7 +1245,9 @@ export function createResolvedScreenDraft(
   resolution?: CanvasResolution,
   adoptUnregistered = false,
 ) {
-  let resolved = resolveStudioAsset(bundle, 'viewScreen', screenId, resolution);
+  let resolved = resolution
+    ? resolveStudioAsset(bundle, 'viewScreen', screenId, resolution)
+    : screenWithoutCanvas(bundle, screenId);
   let needsRegistration = false;
   if (!resolved && adoptUnregistered) {
     const authored = listAuthoredScreensInBundle(bundle).filter((screen) => screen.id === screenId);
@@ -1297,27 +1299,54 @@ export function createResolvedScreenDraft(
   };
 }
 
-/** File-based edits need a single owner. A shared screen can use different
- * templates per variant, but distinct screens must not be chosen by file order. */
+/** Resolve IDs in the scopes where they are declared. Several registrations
+ * of the same file are one owner, unlike two separate inline definitions. */
+function screenWithoutCanvas(
+  bundle: JsonUiPackageBundle,
+  screenId: string,
+): ResolvedStudioAsset<JsonUiScreenAsset> | undefined {
+  const screens = listAuthoredScreensInBundle(bundle);
+  const literal = screens.filter((screen) => screen.id === screenId);
+  const ambiguous = () => new Error(
+    `Cannot identify a unique definition for screen "${screenId}". Specify the canvas resolution.`,
+  );
+  if (literal.length > 1) throw ambiguous();
+  if (!screens.some((screen) => screen.id.includes('${'))) {
+    const entry = listManifestAssets(bundle).find(({ asset }) => asset === literal[0]);
+    return entry && { asset: literal[0], location: entry.location };
+  }
+  const { scopes, truncated } = listManifestValidationScopes(bundle);
+  if (truncated) throw ambiguous();
+  let owner: ResolvedStudioAsset<JsonUiScreenAsset> | undefined;
+  for (const { entries, constants } of scopes) {
+    for (const { asset, location } of entries) {
+      const screen = asset as Partial<JsonUiScreenAsset>;
+      if (screen.type !== 'viewScreen' || typeof screen.id !== 'string') continue;
+      const id = resolveStudioString(screen.id, constants);
+      if (!id) throw ambiguous();
+      if (id !== screenId) continue;
+      if (owner && !sameAssetDefinition(owner.location, location)) throw ambiguous();
+      if (screen.id !== id && literal.length) throw ambiguous();
+      owner = {
+        asset: { ...screen, type: 'viewScreen', id },
+        location: screen.id === id ? location : { ...location, authoredId: screen.id },
+      };
+    }
+  }
+  const authoredId = owner?.location.authoredId;
+  if (owner && authoredId && scopesForAsset(scopes, owner.location).some(
+    ({ constants }) => resolveStudioString(authoredId, constants) !== screenId,
+  )) throw ambiguous();
+  return owner;
+}
+
 function screenDraftForEdit(
   bundle: JsonUiPackageBundle,
   screenId: string,
   resolution?: CanvasResolution,
 ) {
-  if (!resolution) {
-    const definitions = listAuthoredScreensInBundle(bundle).filter((screen) => screen.id === screenId);
-    if (definitions.length > 1) {
-      throw new Error(`Screen "${screenId}" has multiple definitions. Specify the canvas resolution.`);
-    }
-    const entry = listScreensInBundle(bundle).find(({ screen }) => screen.id === screenId);
-    if (entry) {
-      return {
-        asset: entry.screen, filePath: entry.filePath, bundle,
-        commit: (edited: JsonUiPackageBundle) => edited,
-      };
-    }
-  }
-  const draft = createResolvedScreenDraft(bundle, screenId, resolution);
+  // Legacy file bundles without a manifest are editable without a canvas.
+  const draft = createResolvedScreenDraft(bundle, screenId, resolution, !resolution);
   if (!draft) throw new Error(`Screen "${screenId}" is not active at this canvas resolution.`);
   return draft;
 }
@@ -5432,9 +5461,9 @@ export function extractTemplateFromNode(
     return { bundle, templateId: null, liftedActionCount: 0 };
   }
 
-  const draft = resolution ? createResolvedScreenDraft(bundle, segments[0], resolution) : undefined;
-  if (resolution && !draft) return { bundle, templateId: null, liftedActionCount: 0 };
-  const targetNode = findNodeInBundle(draft?.bundle ?? bundle, nodePath);
+  const draft = createResolvedScreenDraft(bundle, segments[0], resolution, !resolution);
+  if (!draft) return { bundle, templateId: null, liftedActionCount: 0 };
+  const targetNode = findNodeInBundle(draft.bundle, nodePath);
   if (!targetNode || targetNode.type === 'templateRef' || targetNode.type === 'slot') {
     return { bundle, templateId: null, liftedActionCount: 0 };
   }
@@ -5540,7 +5569,7 @@ export function extractTemplateFromNode(
   stripInstanceScopedFields(templateRootNode, [], true);
 
   const templateFilePath = `templates/${templateId}.json`;
-  const replacedBundle = updateNodeInBundle(draft?.bundle ?? bundle, nodePath, () => ({
+  const replacedBundle = updateNodeInBundle(draft.bundle, nodePath, () => ({
     type: 'templateRef',
     id: instanceId,
     templateId,
@@ -5555,10 +5584,10 @@ export function extractTemplateFromNode(
     id: templateId,
     node: templateRootNode,
   } satisfies JsonUiTemplateAsset;
-  const scopes = draft
+  const scopes = !draft.needsRegistration
     ? new Set(
         listManifestAssets(bundle)
-          .filter(({ asset }) => asset === draft.authoredAsset)
+          .filter(({ location }) => sameAssetDefinition(location, draft.location))
           .map(({ location }) => location.variantIndex),
       )
     : new Set([undefined]);
@@ -5568,7 +5597,7 @@ export function extractTemplateFromNode(
 
   const nextBundle = withBinaryAssets(nextFiles, bundle);
   return {
-    bundle: draft ? draft.commit(nextBundle) : nextBundle,
+    bundle: draft.commit(nextBundle),
     templateId,
     liftedActionCount,
   };
@@ -5943,8 +5972,14 @@ function resolveOverrideTargets(
   const ref = instance.templateId;
   if (ref && !resolution && bundle.files['root.json']) {
     const screenId = instancePath.split('/').filter(Boolean)[0];
-    const owner = listScreensInBundle(bundle).find(({ screen }) => screen.id === screenId);
-    for (const scope of listAssetLoadScopes(bundle, owner?.screen)) {
+    // A projected inline screen is a copy. Match its resolved ID instead
+    // of relying on object identity between the draft and the manifest.
+    const scopes = listAssetLoadScopes(bundle);
+    const matching = scopes.filter(({ assets, constants }) => assets.some((asset) =>
+      isPropertyMap(asset) && asset.type === 'viewScreen' && typeof asset.id === 'string' &&
+      resolveStudioString(asset.id, constants) === screenId,
+    ));
+    for (const scope of matching.length ? matching : scopes) {
       const resolve: TemplateResolver = (id) => {
         const entries = listScopedTemplateDefinitions(scope, id);
         return entries.length === 1 ? entries[0].asset : undefined;
@@ -6172,32 +6207,24 @@ export function pushInstanceOverridesToTemplateInBundle(
   resolution?: CanvasResolution,
 ): { bundle: JsonUiPackageBundle; templateId: string | null; instanceCount: number } {
   const screenId = instancePath.split('/').filter(Boolean)[0];
-  const draft = resolution ? createResolvedScreenDraft(bundle, screenId, resolution) : undefined;
-  if (resolution && !draft) {
-    throw new Error(`Screen '${screenId}' has no active definition at this canvas resolution.`);
+  const draft = createResolvedScreenDraft(bundle, screenId, resolution, !resolution);
+  if (!draft) {
+    if (resolution) throw new Error(`Screen '${screenId}' has no active definition at this canvas resolution.`);
+    return { bundle, templateId: null, instanceCount: 0 };
   }
-  const screenBundle = draft?.bundle ?? bundle;
+  const screenBundle = draft.bundle;
   const instance = findNodeInBundle(screenBundle, instancePath);
   if (!instance || instance.type !== 'templateRef' || !instance.templateId || !instance.overrides) {
     return { bundle, templateId: null, instanceCount: 0 };
   }
 
-  const screen =
-    draft?.authoredAsset ??
-    listScreensInBundle(bundle).find((entry) => entry.screen.id === screenId)?.screen;
-  const scopes = listAssetLoadScopes(bundle, screen);
+  const scopes = listAssetLoadScopes(bundle, draft.authoredAsset);
   const constants = resolution ? getStudioConstants(bundle, resolution) : scopes[0].constants;
   const templateId = resolveStudioString(instance.templateId, constants);
   if (!templateId) return { bundle, templateId: null, instanceCount: 0 };
-  const legacyTemplate = resolution
-    ? undefined
-    : listTemplatesInBundle(bundle).find((template) => template.id === templateId);
   const tplEntry = resolution
     ? resolveStudioAsset(bundle, 'viewTemplate', templateId, resolution)
-    : legacyTemplate && {
-        asset: legacyTemplate.asset,
-        location: { filePath: legacyTemplate.filePath },
-      };
+    : templateForScreenScopes(bundle, scopes, instance.templateId);
   if (!tplEntry) {
     return { bundle, templateId: null, instanceCount: 0 };
   }
@@ -6302,7 +6329,7 @@ export function pushInstanceOverridesToTemplateInBundle(
       }
       return copy;
     });
-    updated = draft ? draft.commit(edited) : edited;
+    updated = draft.commit(edited);
   }
   updated = replaceResolvedStudioAsset(updated, tplEntry, nextTplAsset);
 
@@ -6663,17 +6690,44 @@ function findTemplateTarget(root: TemplateBranch, parts: string[], scope?: Templ
   return walk(0) ?? (prefix ? walk(prefix) : undefined);
 }
 
+/** Operations that need a concrete master (detach or push) cannot pick one
+ * of several definitions, even if their override paths happen to agree. */
+function templateForScreenScopes(
+  bundle: JsonUiPackageBundle,
+  scopes: ReturnType<typeof listAssetLoadScopes>,
+  ref: string,
+): ResolvedStudioAsset<JsonUiTemplateAsset> | undefined {
+  let match: ResolvedStudioAsset<JsonUiTemplateAsset> | undefined;
+  for (const scope of scopes) {
+    for (const entry of listScopedTemplateDefinitions(scope, ref)) {
+      if (match && !sameAssetDefinition(match.location, entry.location)) {
+        throw new Error(`Template "${ref}" has multiple definitions. Specify the canvas resolution.`);
+      }
+      match = entry;
+    }
+  }
+  if (match) return match;
+  // Keep legacy standalone files usable, but never reach into a different
+  // variant just because it owns the only template with this ID.
+  const id = resolveTemplateString(ref, scopes[0]);
+  const registered = new Set(listManifestAssets(bundle).map(({ asset }) => asset));
+  const files = listTemplatesInBundle(bundle).filter((item) =>
+    item.id === id && !registered.has(item.asset),
+  );
+  if (files.length === 1) return { asset: files[0].asset, location: { filePath: files[0].filePath } };
+  return undefined;
+}
+
 function templateResolver(
   bundle: JsonUiPackageBundle,
   scope: TemplateLookupScope,
+  screenScopes: ReturnType<typeof listAssetLoadScopes> = [],
 ): TemplateResolver {
-  const templates = scope.resolution ? [] : listAuthoredTemplatesInBundle(bundle);
   return (ref) => {
     if (typeof ref !== 'string') return undefined;
     const id = resolveTemplateString(ref, scope);
     if (scope.resolution) return resolveStudioAsset(bundle, 'viewTemplate', id, scope.resolution)?.asset;
-    const matches = templates.filter((entry) => resolveTemplateString(entry.id, scope) === id);
-    return matches.length === 1 ? matches[0] : undefined;
+    return templateForScreenScopes(bundle, screenScopes, ref)?.asset;
   };
 }
 
@@ -6780,8 +6834,11 @@ export function detachTemplateWithPaths(
   resolution?: CanvasResolution,
   unbind?: { path: string; field: string },
 ) {
-  const scope = templateLookupScope(bundle, resolution);
-  const resolve = templateResolver(bundle, scope);
+  const screenId = instancePath.split('/').filter(Boolean)[0];
+  const draft = screenDraftForEdit(bundle, screenId, resolution);
+  const scopes = resolution ? undefined : listAssetLoadScopes(bundle, draft.authoredAsset);
+  const scope = scopes?.[0] ?? templateLookupScope(bundle, resolution);
+  const resolve = templateResolver(bundle, scope, scopes);
   const visiting = new Set<string>();
   const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
   const warnings: string[] = [];
@@ -6835,8 +6892,6 @@ export function detachTemplateWithPaths(
   }
 
   // Work on a private tree, then publish exactly one screen edit, including nested unbinds.
-  const screenId = instancePath.split('/').filter(Boolean)[0];
-  const draft = screenDraftForEdit(bundle, screenId, resolution);
   let found = false;
   let edited = updateNodeInBundle(draft.bundle, instancePath, (instance) => {
     found = true;
