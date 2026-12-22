@@ -1,0 +1,10 @@
+<project name="lvglpro_launcher" lvgl_version="9.5.0" theme="default">
+	<targets>
+		<target name="p4">
+			<display width="1024" height="600" color_format="rgb565" />
+		</target>
+		<target name="s31">
+			<display width="800" height="480" color_format="rgb565" />
+		</target>
+	</targets>
+</project>
