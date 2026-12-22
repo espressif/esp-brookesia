@@ -42,6 +42,20 @@ check_upload_components_tests:
         - .gitlab/tools/tests/test_check_upload_components.py
         - .github/workflows/upload_component.yml
 
+check_gui_import:
+  extends:
+    - .pre_check_template
+  before_script:
+    - python -m pip install "flake8==5.0.4" PyYAML Pillow
+  script:
+    - python -m unittest discover -s tools/gui_import/tests -v
+    - python -m flake8 --config=.flake8 tools/gui_import/src tools/gui_import/tests
+  rules:
+    - changes:
+        - tools/gui_import/**/*
+        - examples/gui/**/*
+        - .gitlab/ci/pre/check.yml
+
 check_host_regressions:
   extends:
     - .pre_check_template
