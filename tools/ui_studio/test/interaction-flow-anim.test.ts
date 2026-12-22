@@ -906,6 +906,77 @@ describe('Interaction, ScreenFlow & Animation Authoring', () => {
   });
 });
 
+describe('Edits on screens with multiple variant definitions', () => {
+  const wide = { width: 800, height: 480, density: 1 };
+  const narrow = { ...wide, width: 320 };
+  const path = '/home/card';
+  const screen = (id: string) => ({
+    type: 'viewScreen', id: 'home', children: [
+      { type: 'templateRef', id: 'card', templateId: id, overrides: { '.': { style: { radius: 3 } } } },
+      {
+        type: 'button', id: 'play',
+        animations: [{ id: 'pulse', property: 'opacity', from: 10, to: 255, duration: 300 }],
+        events: [{ type: 'clicked', effects: [{ type: 'startAnimation', target: 'self', animationId: 'pulse' }] }],
+      },
+      { type: 'button', id: 'stop', events: [{ type: 'clicked', effects: [
+        { type: 'stopAnimation', target: '/home/play', animationId: 'pulse' },
+      ] }] },
+    ],
+  });
+  function fixture(inline = false): JsonUiPackageBundle {
+    const master = (id: string, type: string) => ({
+      type: 'viewTemplate', id, node: { type: 'container', children: [{ id: 'val', type }] },
+    });
+    return { files: {
+      'narrow.json': screen('small'),
+      ...(inline ? {} : { 'wide.json': screen('large') }),
+      'root.json': { version: '0.1.1', assets: [], variants: [
+        { when: '${expr(${env.widthPx} < 400)}', assets: [master('small', 'label'), 'narrow.json'] },
+        { when: '${expr(${env.widthPx} >= 400)}', assets: [master('large', 'button'), inline ? screen('large') : 'wide.json'] },
+      ] },
+    } };
+  }
+
+  it.each([false, true])('requires a canvas when a screen ID is ambiguous (inline=%s)', (inline) => {
+    const bundle = fixture(inline);
+    const original = structuredClone(bundle);
+    const patch = { labelProps: { text: 'New' } };
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'val', patch)).toThrow(/resolution/i);
+    expect(() => resetTemplateOverrideInBundle(bundle, path, '.')).toThrow(/resolution/i);
+    expect(() => batchApplyStyleColorInBundle(bundle, [path], 'bgColor', '#123456')).toThrow(/resolution/i);
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'val', patch, wide)).toThrow(/button.*labelProps/i);
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'val', patch, narrow);
+    expect(findNodeInBundle(edited, path, narrow)?.overrides?.val).toEqual(patch);
+    expect(resetTemplateOverrideInBundle(edited, path, 'val', narrow)).toEqual(bundle);
+    expect(bundle).toEqual(original);
+  });
+
+  it.each([false, true])('projects raw bundles for batch color edits (inline=%s)', (inline) => {
+    const original = fixture(inline);
+    const result = batchApplyStyleColorInBundle(original, [path, '/home/play'], 'bgColor', '#123456', wide);
+    expect(result.updatedCount).toBe(2);
+    expect(result.bundle.files['narrow.json']).toEqual(original.files['narrow.json']);
+    expect(findNodeInBundle(result.bundle, path, wide)?.overrides?.['.'].style)
+      .toEqual({ radius: 3, bgColor: '#123456' });
+    expect(findNodeInBundle(result.bundle, '/home/play', wide)?.style?.bgColor).toBe('#123456');
+    expect(Object.keys(result.bundle.files).sort()).toEqual(Object.keys(original.files).sort());
+  });
+
+  it.each([false, true])('renames only the active animation and its effects (inline=%s)', (inline) => {
+    const original = fixture(inline);
+    const result = renameAnimationIdInBundle(original, '/home/play', 'pulse', 'steady', 0, wide);
+    expect(result).toMatchObject({ renamed: true, updatedEffects: 2 });
+    expect(result.bundle.files['narrow.json']).toEqual(original.files['narrow.json']);
+    for (const [canvas, id] of [[narrow, 'pulse'], [wide, 'steady']] as const) {
+      expect(findNodeInBundle(result.bundle, '/home/play', canvas)?.animations?.[0].id).toBe(id);
+      for (const button of ['play', 'stop']) {
+        expect(findNodeInBundle(result.bundle, '/home/' + button, canvas)?.events?.[0].effects?.[0].animationId)
+          .toBe(id);
+      }
+    }
+  });
+});
+
 describe('Template slot targets', () => {
   const path = '/home/item';
   const resolution = { width: 480, height: 480, density: 1 };
@@ -1048,6 +1119,40 @@ describe('Template slot targets', () => {
     const entries = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
     expect(entries.map((d) => d.relativePath)).toEqual(['.']);
     expect(entries[0].defaultNode.children).toEqual([{ type: 'container', children: [label] }]);
+  });
+
+  it('expands nested refs under unnamed parents and looks up constant-defined template IDs', () => {
+    const child = { type: 'templateRef' as const, templateId: 'inner', id: 'child', slots: { main: [label] } };
+    const bundle = fixture({
+      type: 'container', children: [{ type: 'container', children: [child] }],
+    }, {}, { type: 'container', children: [slot] });
+    const manifest = bundle.files['root.json'] as { assets: unknown[] };
+    manifest.assets.unshift({ type: 'constant', data: { tpl: 'master' } });
+    Object.assign(bundle.files['master.json'] as object, { id: '${constant.tpl}' });
+    const original = structuredClone(bundle);
+    const targets = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
+    expect(targets.map((t) => t.relativePath)).toEqual(['.']);
+    expect(targets[0].defaultNode.children?.[0].children).toEqual([
+      { type: 'container', id: 'child', children: [label] },
+    ]);
+    expect(bundle).toEqual(original);
+  });
+
+  it('diagnoses snake-case interaction references behind an undefined canonical field', () => {
+    const bundle = fixture({ type: 'button', interactionRefs: undefined, interaction_refs: ['missing'] });
+    expect(diagnoseBundleCompatibility(bundle).some((d) => d.path.endsWith('.interactionRefs'))).toBe(true);
+  });
+
+  it('reports only uncovered scopes when interaction templates come from variants', () => {
+    const bundle = fixture({ type: 'button', interactionRefs: ['tap'] });
+    const tap = { type: 'interactionTemplate', id: 'tap', commonProps: { clickable: true } };
+    const variants = [{ when: '${expr(${env.widthPx} >= 400)}', assets: [tap] }];
+    Object.assign(bundle.files['root.json'] as object, { variants });
+    const warnings = () => diagnoseBundleCompatibility(bundle, resolution)
+      .filter((d) => d.path.endsWith('.interactionRefs'));
+    expect(warnings()).toHaveLength(1);
+    variants.push({ when: '${expr(${env.widthPx} < 400)}', assets: [tap] });
+    expect(warnings()).toEqual([]);
   });
 
   it('checks legacy and current overrides against constant slot content and scoped interaction IDs', () => {

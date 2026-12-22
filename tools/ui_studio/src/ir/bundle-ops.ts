@@ -1297,6 +1297,31 @@ export function createResolvedScreenDraft(
   };
 }
 
+/** File-based edits need a single owner. A shared screen can use different
+ * templates per variant, but distinct screens must not be chosen by file order. */
+function screenDraftForEdit(
+  bundle: JsonUiPackageBundle,
+  screenId: string,
+  resolution?: CanvasResolution,
+) {
+  if (!resolution) {
+    const definitions = listAuthoredScreensInBundle(bundle).filter((screen) => screen.id === screenId);
+    if (definitions.length > 1) {
+      throw new Error(`Screen "${screenId}" has multiple definitions. Specify the canvas resolution.`);
+    }
+    const entry = listScreensInBundle(bundle).find(({ screen }) => screen.id === screenId);
+    if (entry) {
+      return {
+        asset: entry.screen, filePath: entry.filePath, bundle,
+        commit: (edited: JsonUiPackageBundle) => edited,
+      };
+    }
+  }
+  const draft = createResolvedScreenDraft(bundle, screenId, resolution);
+  if (!draft) throw new Error(`Screen "${screenId}" is not active at this canvas resolution.`);
+  return draft;
+}
+
 export function createActiveScreensDraft(
   bundle: JsonUiPackageBundle,
   resolution: CanvasResolution,
@@ -5034,7 +5059,9 @@ export function deleteTemplateFromBundle(
 // --- Component & Template (viewTemplate / templateRef / overrides) ---
 
 export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTemplateCatalogItem[] {
-  const byId = new Map<string, { filePath: string; asset: JsonUiTemplateAsset }>();
+  const scope = templateLookupScope(bundle);
+  const byId = new Map<string, JsonUiTemplateAsset>();
+  const definitions: Array<{ filePath: string; asset: JsonUiTemplateAsset }> = [];
   for (const [filePath, raw] of Object.entries(bundle.files)) {
     if (
       !raw ||
@@ -5046,26 +5073,14 @@ export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTempla
       continue;
     }
     const asset = raw as JsonUiTemplateAsset;
-    if (!byId.has(asset.id)) {
-      byId.set(asset.id, { filePath, asset });
-    }
+    const id = resolveTemplateString(asset.id, scope);
+    if (!byId.has(id)) byId.set(id, asset);
+    definitions.push({ filePath, asset });
   }
-  const scope = templateLookupScope(bundle);
-  const resolveNested = (id: string) => byId.get(resolveTemplateString(id, scope))?.asset;
-  const items: StudioTemplateCatalogItem[] = [];
-  for (const [filePath, raw] of Object.entries(bundle.files)) {
-    if (
-      !raw ||
-      typeof raw !== 'object' ||
-      (raw as { type?: string }).type !== 'viewTemplate' ||
-      typeof (raw as { id?: string }).id !== 'string' ||
-      !(raw as { node?: unknown }).node
-    ) {
-      continue;
-    }
-    items.push(describeTemplateAsset(raw as JsonUiTemplateAsset, filePath, resolveNested, scope));
-  }
-  return items;
+  const resolveNested = (id: string) => byId.get(resolveTemplateString(id, scope));
+  return definitions.map(({ asset, filePath }) =>
+    describeTemplateAsset(asset, filePath, resolveNested, scope),
+  );
 }
 
 type TemplateResolver = (id: string) => JsonUiTemplateAsset | undefined;
@@ -5105,7 +5120,7 @@ function describeTemplateAsset(
 ): StudioTemplateCatalogItem {
   return {
     filePath,
-    id: asset.id,
+    id: resolveTemplateString(asset.id, scope),
     asset,
     descendants: describeTemplateTargets(asset, resolveNestedTemplate, scope),
     ...(scope && { scope }),
@@ -5136,7 +5151,7 @@ function describeTemplateTargets(
   function visitTemplate(
     master: JsonUiTemplateAsset,
     ref: JsonUiNode | undefined,
-    prefix: string,
+    prefix: string | undefined,
     enclosingSlot?: string,
   ): JsonUiNode | undefined {
     if (!isPropertyMap(master.node)) return undefined;
@@ -5152,11 +5167,13 @@ function describeTemplateTargets(
     function visit(branch: TemplateBranch, path: string | undefined, inheritedSlot?: string): JsonUiNode {
       const { node } = branch;
       const defaultSlotId = branch.defaultSlotId ?? inheritedSlot;
-      if (path !== undefined && node.type === 'templateRef' && node.templateId) {
+      if (node.type === 'templateRef' && node.templateId) {
         const inner = resolve(node.templateId);
         if (inner && !visiting.has(inner.id)) {
           const resolved = visitTemplate(inner, node, path, defaultSlotId);
-          return inner.node?.type === 'slot' && resolved ? resolved : node;
+          // An unnamed ancestor prevents addressing this ref. Show the
+          // expanded content in the parent's defaults without a writable path.
+          return resolved && (path === undefined || inner.node?.type === 'slot') ? resolved : node;
         }
       }
       const index = targets.length;
@@ -5964,12 +5981,11 @@ export function updateTemplateOverrideInBundle(
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
   const screenId = instancePath.split('/').filter(Boolean)[0];
-  const draft = resolution && createResolvedScreenDraft(bundle, screenId, resolution);
-  if (resolution && !draft) throw new Error(`Screen "${screenId}" is not active on this canvas.`);
+  const draft = screenDraftForEdit(bundle, screenId, resolution);
   const edited = updateTemplateOverrideOnScreen(
-    draft?.bundle ?? bundle, instancePath, relativeTargetPath, patch, resolution,
+    draft.bundle, instancePath, relativeTargetPath, patch, resolution,
   );
-  return draft ? draft.commit(edited) : edited;
+  return draft.commit(edited);
 }
 
 /** Edit a screen already projected by createResolvedScreenDraft without opening
@@ -6126,9 +6142,8 @@ export function resetTemplateOverrideInBundle(
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
   const screenId = instancePath.split('/').filter(Boolean)[0];
-  const draft = resolution && createResolvedScreenDraft(bundle, screenId, resolution);
-  if (resolution && !draft) throw new Error(`Screen "${screenId}" is not active on this canvas.`);
-  const edited = updateNodeInBundle(draft?.bundle ?? bundle, instancePath, (node) => {
+  const draft = screenDraftForEdit(bundle, screenId, resolution);
+  const edited = updateNodeInBundle(draft.bundle, instancePath, (node) => {
     if (node.type !== 'templateRef') return node;
     const copy = { ...node };
     if (relativeTargetPath) {
@@ -6143,7 +6158,7 @@ export function resetTemplateOverrideInBundle(
     delete copy.overrides;
     return copy;
   });
-  return draft ? draft.commit(edited) : edited;
+  return draft.commit(edited);
 }
 
 /**
@@ -6421,7 +6436,7 @@ export function canonicalizeNodePatchAliases<T extends Record<string, unknown>>(
     if ((editedFields && !editedFields.has(field) && !editedFields.has(alias)) || !Object.hasOwn(result, alias))
       continue;
     // The parser looks up interactionRefs by camelCase. Its other aliased node fields use snake_case first.
-    if (field !== 'interactionRefs' || !Object.hasOwn(result, field)) result[field] = result[alias];
+    if (field !== 'interactionRefs' || result[field] === undefined) result[field] = result[alias];
     delete result[alias];
   }
   for (const [field, aliases] of Object.entries(NODE_PATCH_INNER_ALIASES)) {
@@ -6821,13 +6836,9 @@ export function detachTemplateWithPaths(
 
   // Work on a private tree, then publish exactly one screen edit, including nested unbinds.
   const screenId = instancePath.split('/').filter(Boolean)[0];
-  const draft = resolution ? createResolvedScreenDraft(bundle, screenId, resolution) : undefined;
-  if (resolution && !draft) {
-    throw new Error(`Screen '${screenId}' has no active definition at this canvas resolution.`);
-  }
-  const screenBundle = draft?.bundle ?? bundle;
+  const draft = screenDraftForEdit(bundle, screenId, resolution);
   let found = false;
-  let edited = updateNodeInBundle(screenBundle, instancePath, (instance) => {
+  let edited = updateNodeInBundle(draft.bundle, instancePath, (instance) => {
     found = true;
     return detach(instance, instancePath, unbind && templatePathParts(unbind.path));
   });
@@ -6835,7 +6846,7 @@ export function detachTemplateWithPaths(
   for (const { oldPath, newPath } of remappedPaths) {
     edited = remapScreenNodeReferences(edited, oldPath, newPath);
   }
-  return { bundle: draft ? draft.commit(edited) : edited, remappedPaths, warnings };
+  return { bundle: draft.commit(edited), remappedPaths, warnings };
 }
 
 export function detachTemplateInstanceInBundle(
@@ -8283,6 +8294,7 @@ export function renameAnimationIdInBundle(
   oldId: string,
   newId: string,
   animIndex?: number,
+  resolution?: CanvasResolution,
 ): { bundle: JsonUiPackageBundle; renamed: boolean; updatedEffects: number; error?: string } {
   const trimmedOld = oldId.trim();
   const trimmedNew = newId.trim();
@@ -8509,26 +8521,10 @@ export function renameAnimationIdInBundle(
     return nextNode;
   };
 
-  const nextFiles = { ...bundle.files };
-  for (const [filePath, raw] of Object.entries(bundle.files)) {
-    const asset = raw as Partial<JsonUiScreenAsset> | null;
-    if (asset?.type === 'viewScreen' && asset.id === screenId) {
-      const screenRootPath = `/${screenId}`;
-      const cloned = structuredClone(asset) as JsonUiScreenAsset;
-      if (cloned.node) {
-        cloned.node = walk(cloned.node, screenRootPath);
-      } else {
-        const updated = walk(cloned as unknown as JsonUiNode, screenRootPath);
-        Object.assign(cloned, updated);
-      }
-      if (renameError) {
-        return { bundle, renamed: false, updatedEffects: 0, error: renameError };
-      }
-      if (renamed) {
-        nextFiles[filePath] = cloned;
-      }
-      break;
-    }
+  const draft = screenDraftForEdit(bundle, screenId, resolution);
+  const edited = updateNodeInBundle(draft.bundle, `/${screenId}`, (root) => walk(root, `/${screenId}`));
+  if (renameError) {
+    return { bundle, renamed: false, updatedEffects: 0, error: renameError };
   }
 
   if (!renamed) {
@@ -8540,7 +8536,7 @@ export function renameAnimationIdInBundle(
     };
   }
 
-  return { bundle: { ...bundle, files: nextFiles }, renamed: true, updatedEffects };
+  return { bundle: draft.commit(edited), renamed: true, updatedEffects };
 }
 
 /**
@@ -8923,7 +8919,7 @@ function collectFlowActionSources(
       (node, path) => {
         collectEvents(node.events, path);
         // Use the effective node after template overrides. The exact camelCase key takes precedence.
-        const refField = Object.hasOwn(node, 'interactionRefs')
+        const refField = node.interactionRefs !== undefined
           ? 'interactionRefs'
           : 'interaction_refs';
         if (!Object.hasOwn(node, refField)) return;
@@ -9691,7 +9687,7 @@ export function diagnoseBundleCompatibility(
     for (const scope of ownerScopes) {
       const { constants } = scope;
       const checkInteractionRefs = (node: Record<string, unknown>, path: string) => {
-        const raw = Object.hasOwn(node, 'interactionRefs') ? node.interactionRefs : node.interaction_refs;
+        const raw = node.interactionRefs !== undefined ? node.interactionRefs : node.interaction_refs;
         if (raw === undefined) return;
         const refs = resolveStudioConstant(raw, constants);
         if (!Array.isArray(refs)) return;
@@ -10776,6 +10772,33 @@ export function batchApplyStyleColorInBundle(
   colorValue: string,
   resolution?: CanvasResolution,
 ): { bundle: JsonUiPackageBundle; updatedCount: number } {
+  const byScreen = new Map<string, string[]>();
+  for (const path of targetPaths) {
+    const segments = path.split('/').filter(Boolean);
+    if (!segments.length) continue;
+    const paths = byScreen.get(segments[0]) ?? [];
+    paths.push('/' + segments.join('/'));
+    byScreen.set(segments[0], paths);
+  }
+  let working = bundle;
+  let updatedCount = 0;
+  for (const [screenId, paths] of byScreen) {
+    const draft = screenDraftForEdit(working, screenId, resolution);
+    const result = batchApplyStyleColorOnScreen(draft.bundle, paths, prop, colorValue, resolution);
+    if (!result.updatedCount) continue;
+    working = draft.commit(result.bundle);
+    updatedCount += result.updatedCount;
+  }
+  return { bundle: working, updatedCount };
+}
+
+function batchApplyStyleColorOnScreen(
+  bundle: JsonUiPackageBundle,
+  targetPaths: string[],
+  prop: 'bgColor' | 'textColor' | 'borderColor',
+  colorValue: string,
+  resolution?: CanvasResolution,
+) {
   let working = bundle;
   let updatedCount = 0;
   for (const p of targetPaths) {

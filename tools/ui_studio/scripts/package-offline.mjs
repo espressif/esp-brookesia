@@ -73,6 +73,7 @@ function validateReleasePlatform(platform, bundleNode) {
 
 const REQUIRED_DIST_ASSETS = [
   'index.html',
+  'studio-save-worker.js',
   'wasm/brookesia_gui_wasm.mjs',
   'wasm/brookesia_gui_wasm.wasm',
   'wasm/brookesia_gui_wasm.data',

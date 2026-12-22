@@ -14577,6 +14577,61 @@ describe('Studio Agent browser regressions', () => {
   });
 
   browserTest(
+    'renames the wide-screen animation and its effects without touching the narrow file', async (ctx) => {
+      const studio = await openStudio();
+      if (!studio) return ctx.skip();
+      const { page, rpc } = studio;
+      const { bundle, meta } = createFixture([blankHome]);
+      const makeHome = () => ({
+        type: 'viewScreen', id: 'home', children: [
+          {
+            type: 'button', id: 'card', animations: [{
+              id: 'pulse', trigger: 'manual', property: 'opacity', fromMode: 'absolute',
+              from: 100, toMode: 'absolute', to: 255, duration: 240,
+            }],
+            events: [{ type: 'clicked', effects: [
+              { type: 'startAnimation', target: 'self', animationId: 'pulse' },
+            ] }],
+          },
+          { type: 'button', id: 'stop', events: [{ type: 'clicked', effects: [
+            { type: 'stopAnimation', target: '/home/card', animationId: 'pulse' },
+          ] }] },
+        ],
+      });
+      delete bundle.files['screens/home.json'];
+      bundle.files['narrow.json'] = makeHome();
+      bundle.files['wide.json'] = makeHome();
+      bundle.files['root.json'] = {
+        version: '0.1.1', assets: [], variants: [
+          { when: '${expr(${env.widthPx} < 400)}', assets: ['narrow.json'] },
+          { when: '${expr(${env.widthPx} >= 400)}', assets: ['wide.json'] },
+        ],
+      };
+      await importFixture(page, bundle, meta);
+      await page.getByTestId('left-tab-layers').click();
+      await page.getByTestId('layer-row-/home/card').click();
+      await page.getByTestId('right-tab-interaction').click();
+      await page.getByTestId('anim-card-0').locator('details summary').click({ timeout: 5000 });
+      const input = page.getByTestId('anim-id-0');
+      await input.fill('steady');
+      await input.press('Enter');
+      const saved = async () => {
+        const { archive } = await rpc('export_project', { includeScreenshots: false });
+        const entries = await parseZipArchive(Buffer.from(archive.zipBase64, 'base64'));
+        return archiveEntriesToBundle(entries).bundle.files;
+      };
+      const files = await saved();
+      expect(files['narrow.json']).toEqual(makeHome());
+      const expected = makeHome();
+      expected.children[0].animations![0].id = 'steady';
+      for (const node of expected.children) node.events[0].effects[0].animationId = 'steady';
+      expect(files['wide.json']).toEqual(expected);
+      await rpc('undo_redo', { action: 'undo', includeScreenshot: false });
+      expect((await saved())['wide.json']).toEqual(makeHome());
+    },
+  );
+
+  browserTest(
     'applies one batch color to inline instances with variant and constant template IDs', async (ctx) => {
       const studio = await openStudio();
       if (!studio) return ctx.skip();

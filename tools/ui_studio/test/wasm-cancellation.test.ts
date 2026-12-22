@@ -24,6 +24,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('validates all package paths before clearing or writing any MEMFS files', () => {
+  const FS = { readdir: vi.fn(() => []), mkdirTree: vi.fn(), writeFile: vi.fn() };
+  const bridge = new StudioWasmBridge({ FS } as unknown as BrookesiaGuiWasmModule);
+  const files = { 'root.json': {} };
+  for (const invalid of [
+    { files: { ...files, 'a/../root.json': {} } },
+    { files, binaryAssets: { 'images\\..\\file.bin': new Uint8Array() } },
+    { files, binaryAssets: { 'ROOT.json': new Uint8Array() } },
+  ]) {
+    expect(() => bridge.writeBundleToMemfs(invalid)).toThrow(/path|路径/i);
+  }
+  expect(FS.readdir).not.toHaveBeenCalled();
+  expect(FS.mkdirTree).not.toHaveBeenCalled();
+  expect(FS.writeFile).not.toHaveBeenCalled();
+  const bytes = Uint8Array.of(1);
+  bridge.writeBundleToMemfs({ files, binaryAssets: { 'images\\a.png': bytes } }, '/project');
+  expect(FS.writeFile).toHaveBeenCalledWith('/project/images/a.png', bytes);
+});
+
 async function loadedBridge() {
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -398,6 +417,18 @@ it.runIf(existsSync(wasmEntry))(
         overrides: { val: { mountMode: 'dynamic' } },
       });
       await expect(bridge.loadBundle(invalid)).rejects.toThrow(/mount_mode.*screen/i);
+
+      // The parser loads base template definitions even with no mounted instance.
+      const scopedInteraction = (when: string) => ({
+        files: { 'root.json': {
+          version: '0.1.1',
+          assets: [home, { type: 'viewTemplate', id: 'card', node: { type: 'button', interactionRefs: ['tap'] } }],
+          variants: [{ when, assets: [{ type: 'interactionTemplate', id: 'tap', commonProps: { clickable: true } }] }],
+        } },
+      });
+      await bridge.loadBundle(scopedInteraction('${expr(${env.widthPx} < 400)}'));
+      await expect(bridge.loadBundle(scopedInteraction('${expr(${env.widthPx} >= 400)}')))
+        .rejects.toThrow(/missing interactionTemplate: tap/);
     } finally {
       await bridge.shutdown();
     }

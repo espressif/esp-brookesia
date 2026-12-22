@@ -92,6 +92,38 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
     expect(diagnoseBundleCompatibility(fullBundle)).toEqual([]);
   });
 
+  const unsafePaths = [
+    'foo/../../evil.json', 'foo/../root.json', 'images\\..\\root.json',
+    '../', 'a//b.png', 'a/./b.png', 'dir/.. /file.json',
+    '/root.json', 'C:\\root.json', 'file\0.png', '',
+  ];
+
+  it.each(unsafePaths)('rejects unsafe package entry %j at import and export boundaries', (name) => {
+    const data = new TextEncoder().encode('{}');
+    const entries = [{ path: 'root.json', data }, { path: name, data }];
+    expect(() => archiveEntriesToBundle(entries)).toThrow(/path|路径/i);
+    expect(() => buildZipArchive(entries)).toThrow(/path|路径/i);
+    for (const layout of ['runtime-only', 'full-studio'] as const) {
+      const files = { 'root.json': {} };
+      expect(() => bundleToArchiveEntries({ files: { ...files, [name]: {} } }, undefined, layout))
+        .toThrow(/path|路径/i);
+      expect(() => bundleToArchiveEntries({ files, binaryAssets: { [name]: data } }, undefined, layout))
+        .toThrow(/path|路径/i);
+    }
+  });
+
+  it('keeps safe wrapped directories and converts Windows separators once', async () => {
+    const data = new TextEncoder().encode('{}');
+    const zip = buildZipArchive([
+      { path: '工程/runtime/', data: new Uint8Array() },
+      { path: '工程\\runtime\\root.json', data },
+      { path: '工程/runtime/images/1.png', data },
+    ]);
+    const { bundle } = archiveEntriesToBundle(await parseZipArchive(zip));
+    expect(bundle.files).toEqual({ 'root.json': {} });
+    expect(bundle.binaryAssets).toEqual({ 'images/1.png': data });
+  });
+
   it('rejects corrupted CRC32 and size mismatches for both STORE and DEFLATE ZIP archives', async () => {
     const encoder = new TextEncoder();
     const buildTestZip = (
@@ -163,6 +195,17 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
       if (mutateCd) mutateCd(new DataView(out.buffer), cdOffset);
       return out;
     };
+
+    for (const name of unsafePaths) {
+      const unsafe = buildTestZip([
+        { path: 'root.json', data: encoder.encode('{}'), method: 0 },
+        { path: name, data: encoder.encode('{}'), method: 0 },
+      ]);
+      await expect(parseZipArchive(unsafe)).rejects.toThrow(/path|路径/i);
+    }
+    const mismatched = buildTestZip([{ path: 'app/root.json', data: encoder.encode('{}'), method: 0 }]);
+    mismatched[30] = 'b'.charCodeAt(0);
+    await expect(parseZipArchive(mismatched)).rejects.toThrow(/path|路径/i);
 
     const jsonBytes = encoder.encode(JSON.stringify({ bindings: { 'labelProps.text': 'roomTitle' } }));
     const tamperedJsonBytes = encoder.encode(

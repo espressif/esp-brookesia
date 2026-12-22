@@ -14,6 +14,7 @@ function fixture(ctx: TestContext) {
   fs.mkdirSync(path.join(distDir, 'wasm'), { recursive: true });
   fs.mkdirSync(outDir);
   fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html>');
+  fs.writeFileSync(path.join(distDir, 'studio-save-worker.js'), '// worker\n');
   for (const ext of ['mjs', 'wasm', 'data']) {
     fs.writeFileSync(path.join(distDir, 'wasm', `brookesia_gui_wasm.${ext}`), 'test');
   }

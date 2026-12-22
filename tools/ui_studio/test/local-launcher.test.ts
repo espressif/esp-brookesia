@@ -90,6 +90,7 @@ function makeFakeStudioDist(): string {
     </head><body>Studio</body></html>`,
   );
   fs.writeFileSync(path.join(dir, 'assets', 'entry.js'), 'export default {};');
+  fs.writeFileSync(path.join(dir, 'studio-save-worker.js'), '// background save worker');
   fs.writeFileSync(path.join(dir, 'assets', 'entry.css'), ':root { color: black; }');
   fs.writeFileSync(
     path.join(dir, 'wasm', 'brookesia_gui_wasm.wasm'),
@@ -3992,6 +3993,7 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     const archived = await parseZipArchive(fs.readFileSync(res.offlineZip));
     for (const asset of [
       'index.html',
+      'studio-save-worker.js',
       'assets/entry.js',
       'assets/entry.css',
       'wasm/brookesia_gui_wasm.mjs',
@@ -4015,6 +4017,21 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
     );
     expect(fs.existsSync(path.join(packaged.offlineDir, 'runtime', nodeName))).toBe(true);
   }, 20_000);
+
+  it('requires the dynamically registered save worker even when index.html does not link it', async () => {
+    const distDir = makeFakeStudioDist();
+    const outDir = makeTempDir('studio-release-worker-');
+    const options = { version: '1.2.3', platform: 'portable', distDir, outDir };
+    const worker = path.join(distDir, 'studio-save-worker.js');
+    fs.unlinkSync(worker);
+    expect(() => buildOfflineReleaseBundle(options)).toThrow(/Missing required dist assets: studio-save-worker\.js/);
+    expect(fs.readdirSync(outDir)).toEqual([]);
+    fs.writeFileSync(worker, '// restored');
+    const result = buildOfflineReleaseBundle(options);
+    const entries = await parseZipArchive(fs.readFileSync(result.offlineZip));
+    const saved = entries.find((e) => e.path.endsWith('/dist/studio-save-worker.js'));
+    expect(saved && Buffer.from(saved.data)).toEqual(fs.readFileSync(worker));
+  });
 
   it('rejects missing or non-file HTML entry assets before creating an offline ZIP', () => {
     const distDir = makeFakeStudioDist();

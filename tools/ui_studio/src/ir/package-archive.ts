@@ -52,6 +52,37 @@ export const MAX_CANVAS_DENSITY = 8;
 const MAX_ZIP32_UINT16 = 0xffff;
 const MAX_ZIP32_UINT32 = 0xffffffff;
 
+// These are file names, not relative references inside JSON. Resolving a
+// parent segment could silently alias another entry, including root.json.
+function normalizeEntryPath(raw: string, allowDirectory = false): string {
+  const path = raw.replace(/\\/g, '/');
+  const name = allowDirectory && path.endsWith('/') ? path.slice(0, -1) : path;
+  if (name.split('/').some((part) =>
+    !part || /[\x00-\x1f<>:"|?*]|[. ]$/.test(part) ||
+    /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part)
+  )) {
+    throw new Error(tr(`无效的工程文件路径：${raw}`, `Invalid package file path: ${raw}`));
+  }
+  return path;
+}
+
+/** Validate the full file set before exporting or replacing the current MEMFS project. */
+export function checkedBundleEntries(bundle: JsonUiPackageBundle) {
+  const seen = new Set<string>();
+  function entries<T>(files: Record<string, T>): [string, T][] {
+    return Object.entries(files).map(([key, value]) => {
+      const path = normalizeEntryPath(key);
+      const folded = path.toLowerCase();
+      if (seen.has(folded)) {
+        throw new Error(tr(`工程文件路径重复：${path}`, `Duplicate package file path: ${path}`));
+      }
+      seen.add(folded);
+      return [path, value];
+    });
+  }
+  return { files: entries(bundle.files), binaryAssets: entries(bundle.binaryAssets ?? {}) };
+}
+
 function assertArchiveEntriesWithinLimits(entries: ArchiveEntry[]): void {
   if (entries.length > MAX_ZIP_ENTRY_COUNT) {
     throw new Error(
@@ -144,10 +175,9 @@ export function buildZipArchive(
 ): Uint8Array {
   const normalized = entries
     .map((e) => ({
-      path: e.path.replace(/\\/g, '/').replace(/^\/+/, ''),
+      path: normalizeEntryPath(e.path, true),
       data: e.data,
     }))
-    .filter((e) => e.path.length > 0)
     .sort((a, b) => a.path.localeCompare(b.path));
 
   if (normalized.length > MAX_ZIP32_UINT16) {
@@ -469,7 +499,8 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     }
     cursor = recordEnd;
 
-    if (fileName.endsWith('/')) {
+    const normalizedPath = normalizeEntryPath(fileName, true);
+    if (normalizedPath.endsWith('/')) {
       continue;
     }
 
@@ -482,7 +513,6 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
       );
     }
 
-    const normalizedPath = fileName.replace(/\\/g, '/').replace(/^\/+/, '');
     const foldedPath = normalizedPath.toLowerCase();
     if (seenPaths.has(foldedPath)) {
       throw new Error(
@@ -529,6 +559,9 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
           `ZIP entry data exceeds archive bounds (archive may be truncated): ${fileName}`,
         ),
       );
+    }
+    if (lNameLen !== nameLen || nameBytes.some((byte, j) => byte !== zipBytes[localHeaderOffset + 30 + j])) {
+      throw new Error(tr('ZIP 本地文件路径与中央目录不一致', 'ZIP local file path differs from central directory.'));
     }
     if (method === 0 && compressedSize !== uncompressedSize) {
       throw new Error(
@@ -606,10 +639,10 @@ export function bundleToArchiveEntries(
   const entries: ArchiveEntry[] = [];
   const prefix = layout === 'full-studio' ? 'runtime/' : '';
 
+  const { files, binaryAssets } = checkedBundleEntries(bundle);
   const autoFontSet = buildAutoFontSetForBundle(bundle);
   let hasSiblingFontSet = false;
-  for (const [relPath, jsonContent] of Object.entries(bundle.files)) {
-    const cleanPath = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  for (const [cleanPath, jsonContent] of files) {
     const isSiblingFontSet = cleanPath === 'fontSet.json';
     if (isSiblingFontSet) hasSiblingFontSet = true;
     const content =
@@ -624,15 +657,9 @@ export function bundleToArchiveEntries(
     });
   }
 
-  if (bundle.binaryAssets) {
-    for (const [relPath, rawBinary] of Object.entries(bundle.binaryAssets)) {
-      const cleanPath = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-      const bytes = typeof rawBinary === 'string' ? base64ToUint8Array(rawBinary) : rawBinary;
-      entries.push({
-        path: `${prefix}${cleanPath}`,
-        data: bytes,
-      });
-    }
+  for (const [cleanPath, rawBinary] of binaryAssets) {
+    const bytes = typeof rawBinary === 'string' ? base64ToUint8Array(rawBinary) : rawBinary;
+    entries.push({ path: `${prefix}${cleanPath}`, data: bytes });
   }
 
   // Emit sibling `fontSet.json` next to `root.json` when built-in `${font.default}`/`${font.zh_CN}`
@@ -712,15 +739,13 @@ export function archiveEntriesToBundle(rawEntries: ArchiveEntry[]): {
   bundle: JsonUiPackageBundle;
   studioMeta?: StudioSidecarMeta;
 } {
-  const normalized = rawEntries.map((e) => ({
-    path: e.path.replace(/\\/g, '/').replace(/^\/+/, ''),
-    data: e.data,
-  }));
-  assertArchiveEntriesWithinLimits(normalized.filter((e) => e.path.length > 0));
+  const normalized = rawEntries
+    .map((e) => ({ path: normalizeEntryPath(e.path, true), data: e.data }))
+    .filter((e) => !e.path.endsWith('/'));
+  assertArchiveEntriesWithinLimits(normalized);
 
   const seenArchivePaths = new Set<string>();
   for (const entry of normalized) {
-    if (!entry.path) continue;
     const key = entry.path.toLowerCase();
     if (seenArchivePaths.has(key)) {
       throw new Error(

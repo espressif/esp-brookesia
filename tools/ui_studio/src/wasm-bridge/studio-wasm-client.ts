@@ -1,4 +1,5 @@
 import { base64ToUint8Array, listAllBindingsInBundle } from '../ir/bundle-ops.ts';
+import { checkedBundleEntries } from '../ir/package-archive.ts';
 import type {
   JsonUiAnimation,
   JsonUiPackageBundle,
@@ -283,32 +284,23 @@ export class StudioWasmBridge {
   }
 
   public writeBundleToMemfs(bundle: JsonUiPackageBundle, baseDir = PROJECT_FS_ROOT): string {
+    const { files, binaryAssets } = checkedBundleEntries(bundle);
     this.clearDirRecursive(baseDir);
     this.mod.FS.mkdirTree(baseDir);
 
-    if (bundle.binaryAssets) {
-      for (const [relPath, content] of Object.entries(bundle.binaryAssets)) {
-        const normalized = relPath.replace(/^\/+/, '');
-        const fullPath = `${baseDir}/${normalized}`;
-        const lastSlash = fullPath.lastIndexOf('/');
-        if (lastSlash > 0) {
-          this.mod.FS.mkdirTree(fullPath.slice(0, lastSlash));
-        }
-        const bytes = typeof content === 'string' ? base64ToUint8Array(content) : content;
-        this.mod.FS.writeFile(fullPath, bytes);
-      }
-    }
-
-    for (const [relPath, jsonContent] of Object.entries(bundle.files)) {
-      const normalized = relPath.replace(/^\/+/, '');
-      const fullPath = `${baseDir}/${normalized}`;
+    const write = (path: string, content: string | Uint8Array) => {
+      const fullPath = `${baseDir}/${path}`;
       const lastSlash = fullPath.lastIndexOf('/');
       if (lastSlash > 0) {
         this.mod.FS.mkdirTree(fullPath.slice(0, lastSlash));
       }
-      const serialized =
-        typeof jsonContent === 'string' ? jsonContent : JSON.stringify(jsonContent, null, 2);
-      this.mod.FS.writeFile(fullPath, serialized);
+      this.mod.FS.writeFile(fullPath, content);
+    };
+    for (const [path, content] of binaryAssets) {
+      write(path, typeof content === 'string' ? base64ToUint8Array(content) : content);
+    }
+    for (const [path, content] of files) {
+      write(path, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
     }
     return `${baseDir}/root.json`;
   }

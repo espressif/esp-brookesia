@@ -4045,12 +4045,16 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const targets = selectedPaths.length > 0 ? selectedPaths : [primarySelectedPath];
       const validTargets = targets.filter(Boolean);
       if (validTargets.length === 0) return;
-      const res = editScreen(bundle, validTargets[0], (screenBundle) =>
-        batchApplyStyleColorInBundle(
-          screenBundle, validTargets, prop, colorValue.trim(), sidecarMetaRef.current.canvasResolution,
-        ),
-      );
-      if (!res?.updatedCount) return;
+      let res: ReturnType<typeof batchApplyStyleColorInBundle>;
+      try {
+        res = batchApplyStyleColorInBundle(
+          bundle, validTargets, prop, colorValue.trim(), sidecarMetaRef.current.canvasResolution,
+        );
+      } catch (error) {
+        setKernelError(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      if (!res.updatedCount) return;
       const propLabel =
         prop === 'bgColor'
           ? tr('背景色', 'background color')
@@ -4070,7 +4074,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         ),
       );
     },
-    [bundle, commitBundleChange, editScreen, primarySelectedPath, selectedPaths, showUndoFeedback],
+    [bundle, commitBundleChange, primarySelectedPath, selectedPaths, showUndoFeedback],
   );
 
   const handleRepairNodeFontToZh = useCallback(
@@ -6819,47 +6823,31 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const trimmedNew = newId.trim();
       const trimmedOld = oldId.trim();
       if (!trimmedNew || trimmedNew === trimmedOld) return false;
-      const probe = renameAnimationIdInBundle(
-        bundleRef.current,
-        primarySelectedPath,
-        trimmedOld,
-        trimmedNew,
-        animIdx,
-      );
-      if (probe.error || !probe.renamed) {
-        setKernelError(
-          probe.error ||
-            tr(
-              `未能重命名动画 "${trimmedOld}"`,
-              `Could not rename animation "${trimmedOld}"`,
-            ),
-        );
-        return false;
-      }
       const nodeId = primarySelectedPath.split('/').filter(Boolean).pop() ?? tr('控件', 'Widget');
+      const resolution = sidecarMetaRef.current.canvasResolution;
+      let renamed = false;
       commitBundleTransform(
         (latest) => {
-          const res = renameAnimationIdInBundle(
-            latest,
-            primarySelectedPath,
-            trimmedOld,
-            trimmedNew,
-            animIdx,
-          );
-          if (res.error || !res.renamed) {
+          try {
+            const res = renameAnimationIdInBundle(
+              latest, primarySelectedPath, trimmedOld, trimmedNew, animIdx, resolution,
+            );
             if (res.error) setKernelError(res.error);
+            renamed = res.renamed;
+            return res.bundle;
+          } catch (error) {
+            setKernelError(error instanceof Error ? error.message : String(error));
             return latest;
           }
-          return res.bundle;
         },
         undefined,
         undefined,
         {
           label: bi(`重命名 ${nodeId} 动画 ID`, `Rename animation ID on ${nodeId}`),
-          coalesceKey: `rename-anim:${primarySelectedPath}:${animIdx}`,
+          coalesceKey: `rename-anim:${resolution.width}x${resolution.height}@${resolution.density}:${primarySelectedPath}:${animIdx}`,
         },
       );
-      return true;
+      return renamed;
     },
     [commitBundleTransform, primarySelectedPath],
   );
@@ -8297,10 +8285,17 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   };
 
   const handleExportZip = (layout: ArchiveExportLayout) => {
-    const metaForExport: StudioSidecarMeta = { ...sidecarMeta, projectName };
-    const entries = bundleToArchiveEntries(bundle, metaForExport, layout);
-    const fileName = buildExportArchiveFileName(layout, projectName, activeScreenId);
-    downloadProjectZip(layout, fileName, buildZipArchive(entries), entries.length);
+    try {
+      const metaForExport: StudioSidecarMeta = { ...sidecarMeta, projectName };
+      const entries = bundleToArchiveEntries(bundle, metaForExport, layout);
+      const fileName = buildExportArchiveFileName(layout, projectName, activeScreenId);
+      downloadProjectZip(layout, fileName, buildZipArchive(entries), entries.length);
+    } catch (error) {
+      setExportNotice({
+        kind: 'error',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   };
 
   const handleAgentInteract = async (

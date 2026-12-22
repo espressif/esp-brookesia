@@ -1694,7 +1694,7 @@ export function normalizeShorthandNode(
   }
   ctx.usedIdsInParent.add(id);
 
-  const interactionRefs = Object.hasOwn(input, 'interactionRefs')
+  const interactionRefs = input.interactionRefs !== undefined
     ? input.interactionRefs
     : input.interaction_refs;
 
