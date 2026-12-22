@@ -5,6 +5,7 @@ import {
   createScreenInBundle,
   detachTemplateAndUnbindInBundle,
   detachTemplateInstanceInBundle,
+  detachTemplateWithPaths,
   diagnoseBundleCompatibility,
   ensureMainScreenFlow,
   findActionSourcesInBundle,
@@ -953,6 +954,7 @@ describe('Template slot targets', () => {
     });
     for (const alias of ['.', 'main', 'value', 'main/value']) {
       const edited = updateTemplateOverrideInBundle(bundle, path, alias, { labelProps: { text: alias } });
+      expect(findNodeInBundle(edited, path)?.overrides).toEqual({ '.': { labelProps: { text: alias } } });
       const result = detachTemplateAndUnbindInBundle(edited, path, alias, 'labelProps.text', resolution);
       expect(findNodeInBundle(result, path)).toEqual({
         type: 'label', id: 'item', labelProps: { text: alias, longMode: 'clip' },
@@ -981,6 +983,12 @@ describe('Template slot targets', () => {
       const supplied = { ...label, id: 'provided' };
       const bundle = fixture(master, { slots: { [key]: [supplied] } });
       const detached = detachTemplateInstanceInBundle(bundle, path);
+      const [root, child] = listTemplateInstanceTargets(
+        listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!,
+      );
+      expect(root.defaultNode).toEqual(findNodeInBundle(detached, path));
+      expect(root.defaultNode.children).toEqual([child.defaultNode]);
+      expect(master.children?.[0].type).toBe('slot');
       expect(findNodeInBundle(detached, path)?.children).toEqual([supplied]);
       const unbound = detachTemplateAndUnbindInBundle(bundle, path, 'provided', 'labelProps.text');
       expect(findNodeInBundle(unbound, path)?.children).toEqual([
@@ -1000,10 +1008,16 @@ describe('Template slot targets', () => {
     for (const catalog of [listTemplatesInBundle(bundle), listActiveTemplatesInBundle(bundle, resolution)]) {
       const entries = catalog.find((item) => item.id === 'master')!.descendants;
       expect(entries.find((d) => d.relativePath === 'nested')?.defaultSlotId).toBe('outer');
+      expect(entries.find((d) => d.relativePath === 'nested')?.type).toBe('label');
       expect(entries.find((d) => d.relativePath === 'nested/value')).toMatchObject({
         defaultSlotId: 'main', nestedTemplateId: 'inner',
       });
     }
+    const { bundle: detached, remappedPaths } = detachTemplateWithPaths(bundle, path);
+    expect(findNodeInBundle(detached, path + '/nested')).toMatchObject({
+      type: 'label', id: 'nested', bindings: { ...label.bindings, ...slot.bindings },
+    });
+    expect(remappedPaths).toEqual([{ oldPath: path + '/nested/value', newPath: path + '/nested' }]);
     for (const alias of ['nested', 'nested/value', 'outer/nested/main/value']) {
       const next = detachTemplateAndUnbindInBundle(bundle, path, alias, 'labelProps.text', resolution);
       const target = findNodeInBundle(next, `${path}/nested`);
@@ -1082,6 +1096,107 @@ describe('Template slot targets', () => {
     );
     const cleared = resetTemplateOverrideInBundle(children, path, 'value', resolution);
     expect(findNodeInBundle(cleared, path)?.overrides).toEqual({ other: sibling });
+    const editedChild = updateTemplateOverrideInBundle(children, path, 'main//value', {
+      labelProps: { text: 'Changed' },
+    });
+    expect(findNodeInBundle(editedChild, path)?.overrides).toEqual({
+      value: { ...target.override, labelProps: { text: 'Changed' } }, other: sibling,
+    });
+    expect(findNodeInBundle(resetTemplateOverrideInBundle(editedChild, path, ''), path)?.overrides)
+      .toBeUndefined();
+  });
+
+  it('rejects outer overrides at nested template boundaries before writing an unusable path', () => {
+    const nested: JsonUiNode = { type: 'templateRef', id: 'nested', templateId: 'inner' };
+    const host: JsonUiNode = { type: 'container', id: 'host', children: [nested] };
+    const bundle = fixture({ type: 'container', children: [host] }, {}, {
+      type: 'container', children: [label],
+    });
+    const targets = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
+    expect(targets.filter((d) => d.fromNestedTemplate).map((d) => d.relativePath))
+      .toEqual(['host/nested', 'host/nested/value']);
+    for (const key of ['host/nested', 'host/nested/value']) {
+      expect(() => updateTemplateOverrideInBundle(bundle, path, key, { style: { radius: 3 } }))
+        .toThrow(/nested template/i);
+    }
+    for (const key of ['host/missing', '/host']) {
+      expect(() => updateTemplateOverrideInBundle(bundle, path, key, { style: { radius: 3 } }))
+        .toThrow(/target|relative/i);
+    }
+    const detached = detachTemplateInstanceInBundle(bundle, path);
+    expect(findNodeInBundle(detached, path + '/host/nested')).toEqual(nested);
+    expect(findNodeInBundle(bundle, path)?.overrides).toBeUndefined();
+  });
+
+  it('checks widget properties against the actual override target including promoted roots', () => {
+    const button: JsonUiNode = { type: 'button', id: 'btn', children: [label] };
+    for (const bundle of [fixture(button), fixture(slot, { slots: { main: [button] } })]) {
+      for (const patch of [{ labelProps: { text: 'Wrong' } }, { bindings: label.bindings }]) {
+        expect(() => updateTemplateOverrideInBundle(bundle, path, '.', patch)).toThrow(/button.*labelProps/i);
+      }
+      const edited = updateTemplateOverrideInBundle(bundle, path, 'value', { labelProps: { text: 'OK' } });
+      expect(findNodeInBundle(detachTemplateInstanceInBundle(edited, path), path + '/value')?.labelProps)
+        .toEqual({ text: 'OK' });
+    }
+  });
+
+  it('skips obsolete legacy overrides with a warning and preserves valid layers and current errors', () => {
+    const bundle = fixture({ type: 'container', children: [slot] }, {
+      templateRef: {
+        slots: { main: [{ ...label, id: 'old' }] },
+        overrides: { old: { labelProps: { text: 'Stale' } }, '.': { style: { radius: 5 } } },
+      },
+      slots: { main: [label] },
+      overrides: { value: { labelProps: { text: 'Current' } } },
+    });
+    const [root, child] = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
+    expect(root.defaultNode.style).toEqual({ radius: 5 });
+    expect(child.override).toEqual({ labelProps: { text: 'Current' } });
+    const result = detachTemplateWithPaths(bundle, path);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('old');
+    expect(findNodeInBundle(result.bundle, path)?.children).toEqual([
+      { ...label, labelProps: { text: 'Current' } },
+    ]);
+    const broken = updateNodeInBundle(bundle, path, (ref) => ({
+      ...ref, overrides: { old: { style: { radius: 3 } } },
+    }));
+    expect(() => detachTemplateInstanceInBundle(broken, path)).toThrow(/old.*not found/);
+  });
+
+  it('normalizes legacy node properties per layer using the SDK lookup order', () => {
+    const bundle = fixture({ type: 'container', style_refs: ['master'], children: [label] }, {
+      templateRef: { mount_mode: 'dynamic', style_refs: ['legacy'] },
+      style_refs: ['direct'], styleRefs: ['shadowed'],
+      overrides: { '.': { interaction_refs: ['shadowed'], interactionRefs: ['actions'] } },
+    });
+    const detached = findNodeInBundle(detachTemplateInstanceInBundle(bundle, path), path);
+    expect(detached).toEqual({
+      id: 'item', type: 'container', children: [label], mountMode: 'dynamic',
+      styleRefs: ['direct'], interactionRefs: ['actions'],
+    });
+    const edited = updateTemplateOverrideInBundle(bundle, path, '.', { style_refs: ['edited'] });
+    expect(findNodeInBundle(edited, path)?.overrides).toEqual({
+      '.': { styleRefs: ['edited'], interactionRefs: ['actions'] },
+    });
+    expect(() => updateTemplateOverrideInBundle(bundle, path, '.', { mount_mode: 'dynamic' }))
+      .toThrow(/mountMode/);
+    expect(diagnoseBundleCompatibility(detachTemplateInstanceInBundle(bundle, path))).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: path + '.mountMode', severity: 'error' }),
+        expect.objectContaining({ path: path + '.styleRefs', severity: 'warning' }),
+      ]),
+    );
+  });
+
+  it('diagnoses incompatible imported overrides on the effective widget before detach', () => {
+    const bundle = fixture({ type: 'container', children: [slot] }, {
+      slots: { main: [{ type: 'button', id: 'btn' }] },
+      overrides: { btn: { label_props: { text: 'Wrong' } } },
+    });
+    expect(diagnoseBundleCompatibility(bundle)).toContainEqual(
+      expect.objectContaining({ path: path + '.overrides.btn.labelProps', severity: 'error' }),
+    );
   });
 
   it('preserves references to a promoted input and does not rewrite sibling instances', () => {
@@ -1103,6 +1218,40 @@ describe('Template slot targets', () => {
     expect(diagnoseBundleCompatibility(detached)).toEqual([]);
   });
 
+  it('remaps promoted paths in wrapped screens, both slot and override maps, and view references', () => {
+    const input: JsonUiNode = { type: 'textInput', id: 'field' };
+    const bundle = fixture({ type: 'slot' }, { slots: { main: [input] } });
+    const kb = { type: 'keyboard', id: 'kb', keyboardProps: { targetTextInput: '${view.item.field}' } };
+    const events = [{ type: 'clicked', effects: [{ type: 'setProperties', updates: [{ target: path + '/field' }] }] }];
+    const other = {
+      type: 'templateRef', templateId: 'master', id: 'other',
+      slots: { main: [kb] },
+      overrides: { '.': { keyboardProps: kb.keyboardProps }, local: { keyboardProps: { targetTextInput: 'item.field' } } },
+      templateRef: {
+        slots: { main: [{ ...kb, id: 'old', events }] },
+        overrides: { '.': { placement: { relativeTo: path + '/field' }, keyboardProps: kb.keyboardProps } },
+      },
+    };
+    bundle.files['home.json'] = {
+      type: 'viewScreen', id: 'home', events, children: [kb],
+      node: { type: 'container', children: [findNodeInBundle(bundle, path), other] },
+    };
+    const original = structuredClone(bundle);
+    const detached = detachTemplateInstanceInBundle(bundle, path);
+    const keyboardProps = { targetTextInput: '${view.item}' };
+    const rewritten = [{ effects: [{ updates: [{ target: path }] }] }];
+    expect(detached.files['home.json']).toMatchObject({ events: rewritten, children: [{ keyboardProps }] });
+    expect(findNodeInBundle(detached, '/home/other')).toMatchObject({
+      slots: { main: [{ keyboardProps }] },
+      overrides: { '.': { keyboardProps }, local: other.overrides.local },
+      templateRef: {
+        slots: { main: [{ keyboardProps, events: rewritten }] },
+        overrides: { '.': { placement: { relativeTo: path }, keyboardProps } },
+      },
+    });
+    expect(bundle).toEqual(original);
+  });
+
   it('edits only the inline screen and template variant selected on the canvas', () => {
     const bundle = fixture({ type: 'button' });
     const active = fixture({ type: 'slot', children: [label] });
@@ -1117,6 +1266,12 @@ describe('Template slot targets', () => {
         },
       ],
     };
+    const override = { labelProps: { text: 'Only on the wide canvas' } };
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'value', override, resolution);
+    expect(findNodeInBundle(edited, path, resolution)?.overrides).toEqual({ '.': override });
+    expect(edited.files['home.json']).toEqual(bundle.files['home.json']);
+    const reset = resetTemplateOverrideInBundle(edited, path, '.', resolution);
+    expect(reset).toEqual(bundle);
     const next = detachTemplateAndUnbindInBundle(bundle, path, '.', 'labelProps.text', resolution);
     expect(findNodeInBundle(next, path, resolution)).toEqual({
       type: 'label', id: 'item', labelProps: label.labelProps,
@@ -1125,6 +1280,38 @@ describe('Template slot targets', () => {
     expect(next.files['home.json']).toEqual(bundle.files['home.json']);
     expect(next.files['master.json']).toEqual(bundle.files['master.json']);
     expect(Object.keys(next.files).sort()).toEqual(Object.keys(bundle.files).sort());
+  });
+
+  it('resolves constant-backed target IDs and slot supplies for edits without inlining the references', () => {
+    const master: JsonUiNode = {
+      type: 'container', children: [{ ...label, id: '${constant.id}' }, slot],
+    };
+    const bundle = fixture(master, { slots: '${constant.supplies}' } as unknown as JsonUiNode);
+    const manifest = bundle.files['root.json'] as { assets: unknown[] };
+    manifest.assets.unshift({
+      type: 'constant', data: { id: 'title', supplies: { main: [label] } },
+    });
+    let edited = bundle;
+    const patch = { labelProps: { text: 'Updated' } };
+    for (const key of ['title', 'main/value']) {
+      edited = updateTemplateOverrideInBundle(edited, path, key, patch, resolution);
+    }
+    expect(findNodeInBundle(edited, path)?.overrides).toEqual({ title: patch, value: patch });
+    const targets = listTemplateInstanceTargets(
+      listActiveTemplatesInBundle(edited, resolution), findNodeInBundle(edited, path)!,
+    );
+    expect(targets.map((target) => target.relativePath)).toEqual(['.', 'title', 'value']);
+    expect(targets.slice(1).map((target) => target.override)).toEqual([patch, patch]);
+    expect(() => detachTemplateInstanceInBundle(edited, path, resolution)).toThrow(/slots/);
+    const literal = updateNodeInBundle(edited, path, (ref) => ({ ...ref, slots: { main: [label] } }));
+    const detached = detachTemplateAndUnbindInBundle(literal, path, 'title', 'labelProps.text', resolution);
+    const [title, other] = findNodeInBundle(detached, path)!.children!;
+    expect(title.id).toBe('${constant.id}');
+    expect(title.labelProps).toEqual(patch.labelProps);
+    expect(title.bindings).toBeUndefined();
+    expect(other.bindings).toEqual(label.bindings);
+    expect(findNodeInBundle(edited, path)?.slots).toBe('${constant.supplies}');
+    expect(edited.files['master.json']).toEqual(bundle.files['master.json']);
   });
 
   it('refuses structural overrides and ambiguous supplies without committing a partial detach', () => {

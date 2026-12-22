@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { captureStudioWasmScreenshot } from '../src/agent/useStudioAgentBridge.ts';
-import { detachTemplateAndUnbindInBundle } from '../src/ir/bundle-ops.ts';
+import { detachTemplateAndUnbindInBundle, updateTemplateOverrideInBundle } from '../src/ir/bundle-ops.ts';
 import {
   type BrookesiaGuiWasmModule,
   StudioWasmBridge,
@@ -381,6 +381,23 @@ it.runIf(existsSync(wasmEntry))(
         '/home/c2',
         '/home/c2/val',
       ]);
+
+      // Native overrides are looked up after replacing slots, but before
+      // resolving nested templateRefs. Only the canonical path survives.
+      const slotted = makeOverrideBundle(undefined);
+      const card = slotted.files['tpl.json'].node;
+      const [value] = card.children;
+      Object.assign(card, { children: [{ type: 'slot', id: 'body', children: [value] }] });
+      const edited = updateTemplateOverrideInBundle(slotted, '/home/c1', 'body/val', {
+        labelProps: { text: 'Edited' },
+      }, resolution);
+      const frames = await bridge.loadBundle(edited);
+      expect(frames.map((frame) => frame.path)).toEqual(detachedFrames.map((frame) => frame.path));
+      const invalid = makeOverrideBundle(undefined);
+      Object.assign(invalid.files['screen.json'].children[0], {
+        overrides: { val: { mountMode: 'dynamic' } },
+      });
+      await expect(bridge.loadBundle(invalid)).rejects.toThrow(/mount_mode.*screen/i);
     } finally {
       await bridge.shutdown();
     }

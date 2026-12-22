@@ -14577,6 +14577,41 @@ describe('Studio Agent browser regressions', () => {
   });
 
   browserTest(
+    'warns about a retired legacy slot override on detach and restores it on undo',
+    async (ctx) => {
+      const studio = await openStudio();
+      if (!studio) return ctx.skip();
+      const { page } = studio;
+      const { bundle, meta } = createFixture([blankHome]);
+      (bundle.files['root.json'] as TestManifest).assets.unshift({
+        type: 'viewTemplate', id: 'card',
+        node: { type: 'container', children: [{ type: 'slot', id: 'body', children: [] }] },
+      });
+      const value = { type: 'label' as const, id: 'reading', labelProps: { text: 'Current' } };
+      const item = {
+        type: 'templateRef' as const, id: 'item', templateId: 'card',
+        templateRef: {
+          slots: { body: [{ ...value, id: 'old_value' }] },
+          overrides: { old_value: { labelProps: { text: 'Old' } } },
+        },
+        slots: { body: [value] },
+      };
+      (bundle.files['screens/home.json'] as JsonUiScreenAsset).children = [item];
+      await importFixture(page, bundle, meta);
+      await page.getByTestId('left-tab-layers').click();
+      await page.getByTestId('layer-row-/home/item').click();
+      await page.getByTestId('btn-detach-template').click();
+      await page.getByTestId('undo-feedback-toast').filter({ hasText: 'old_value' }).waitFor();
+      await page.getByTestId('template-overrides-panel').waitFor({ state: 'detached' });
+      await page.getByTestId('btn-toast-undo').click();
+      await page.getByTestId('template-overrides-panel').waitFor();
+      const { archive } = await studio.rpc('export_project', { includeScreenshots: false });
+      const saved = archiveEntriesToBundle(await parseZipArchive(Buffer.from(archive.zipBase64, 'base64')));
+      expect(findNodeInBundle(saved.bundle, '/home/item')).toEqual(item);
+    },
+  );
+
+  browserTest(
     'detaches and unbinds the supplied slot target from the inspector in one undo step',
     async (ctx) => {
       const studio = await openStudio();

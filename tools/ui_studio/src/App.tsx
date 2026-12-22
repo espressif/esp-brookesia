@@ -195,7 +195,7 @@ import {
   ungroupContainerNode,
   updateNodeInBundle,
   updateScreenFlowInitial,
-  updateTemplateOverrideInBundle,
+  updateTemplateOverrideOnScreen,
   upsertScreenFlowTransition,
   wireWidgetNavigateToScreen,
   wrapLabelWithUnitSiblingInBundle,
@@ -4579,7 +4579,7 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       commitScreenTransform(
         instancePath,
         (latest) =>
-          updateTemplateOverrideInBundle(
+          updateTemplateOverrideOnScreen(
             latest,
             instancePath,
             relPath,
@@ -4596,20 +4596,20 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
   const handleResetTemplateOverride = useCallback(
     (instancePath: string, relPath?: string) => {
       const id = instancePath.split('/').filter(Boolean).pop() ?? tr('组件实例', 'Instance');
-      commitScreenTransform(
-        instancePath,
-        (latest) =>
-          resetTemplateOverrideInBundle(
-            latest,
-            instancePath,
-            relPath,
-            sidecarMetaRef.current.canvasResolution,
+      try {
+        commitBundleTransform(
+          (latest) => resetTemplateOverrideInBundle(
+            latest, instancePath, relPath, sidecarMetaRef.current.canvasResolution,
           ),
-        undefined,
-        { label: bi(`重置组件实例 ${id}`, `Reset component instance ${id}`) },
-      );
+          undefined,
+          undefined,
+          { label: bi(`重置组件实例 ${id}`, `Reset component instance ${id}`) },
+        );
+      } catch (error) {
+        setKernelError(error instanceof Error ? error.message : String(error));
+      }
     },
-    [commitScreenTransform],
+    [commitBundleTransform],
   );
 
   const handleDetachTemplate = useCallback(
@@ -4621,9 +4621,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         : bi(`脱离组件模板 ${id}`, `Detach component template ${id}`);
       try {
         let result: ReturnType<typeof detachTemplateWithPaths>;
+        const warnings: string[] = [];
         commitBundleTransform(
           (latest) => {
             result = detachTemplateWithPaths(latest, instancePath, resolution, unbind);
+            warnings.push(...result.warnings);
             return result.bundle;
           },
           undefined,
@@ -4635,11 +4637,12 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             ),
           { label },
         );
+        if (warnings.length) showUndoFeedback(warnings.join(' '));
       } catch (error) {
         setKernelError(error instanceof Error ? error.message : String(error));
       }
     },
-    [commitBundleTransform],
+    [commitBundleTransform, showUndoFeedback],
   );
 
   const handleDetachTemplateAndUnbind = useCallback(

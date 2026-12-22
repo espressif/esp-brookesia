@@ -638,9 +638,9 @@ export function repairAotBindingTypeConflictInBundle(
       const existingOvBindings = ((
         ancestor.overrides?.[relPath] as Record<string, unknown> | undefined
       )?.bindings ?? {}) as Record<string, string>;
-      return updateTemplateOverrideInBundle(bundle, ancestorPath, relPath, {
+      return updateTemplateOverrideOnScreen(bundle, ancestorPath, relPath, {
         bindings: { ...existingOvBindings, [fieldPath]: nextKey },
-      });
+      }, resolution);
     }
   }
 
@@ -1017,6 +1017,7 @@ export interface StudioTemplateCatalogItem {
   id: string;
   asset: JsonUiTemplateAsset;
   descendants: TemplateDescendantSlotInfo[];
+  scope?: TemplateLookupScope;
 }
 
 export interface StudioConstantToken {
@@ -2410,10 +2411,12 @@ export function remapScreenNodeReferences(
   };
   const patchKeyboardProps = (
     props: JsonUiNode['keyboardProps'],
-    absoluteOnly = false,
+    inOverride = false,
   ): JsonUiNode['keyboardProps'] => {
     const ref = props?.targetTextInput;
-    if (typeof ref !== 'string' || !ref || (absoluteOnly && !ref.startsWith('/'))) return props;
+    if (typeof ref !== 'string' || !ref) return props;
+    // Plain targets in overrides can refer to a different input local to that instance.
+    if (inOverride && !ref.startsWith('/') && !ref.startsWith('${view.')) return props;
     const keyboardPath = clearKeyboardTarget ? undefined : newPath;
     const keyboardSegments = clearKeyboardTarget ? undefined : newSegments;
     const targetTextInput = ref.startsWith('/')
@@ -2426,7 +2429,7 @@ export function remapScreenNodeReferences(
     if (targetTextInput === ref) return props;
     const next = { ...props, targetTextInput };
     if (targetTextInput === undefined) {
-      if (absoluteOnly) next.targetTextInput = '';
+      if (inOverride) next.targetTextInput = '';
       else delete next.targetTextInput;
     }
     return next;
@@ -2465,62 +2468,31 @@ export function remapScreenNodeReferences(
         : remapPrefix(ref, oldDotPath, newDotPath, '.');
     return relativeTo === ref ? placement : { ...placement, relativeTo };
   };
-  const patchReferences = (node: JsonUiNode): JsonUiNode => {
-    const nextPlacement = patchPlacement(node.placement);
-    const nextKeyboardProps = patchKeyboardProps(node.keyboardProps);
-    const nextEvents = patchEvents(node.events);
-    let nextOverrides = node.overrides;
-    // A plain keyboard target in a template override can be scoped to the instance.
-    for (const [path, override] of Object.entries(node.overrides ?? {})) {
-      if (!isPropertyMap(override)) continue;
-      const prevProps = override.keyboardProps as JsonUiNode['keyboardProps'];
-      const keyboardProps = patchKeyboardProps(prevProps, true);
-      const prevEvents = override.events as JsonUiNode['events'];
-      const events = patchEvents(prevEvents);
-      const prevPlacement = override.placement as JsonUiNode['placement'];
-      const placement = patchPlacement(prevPlacement);
-      if (keyboardProps !== prevProps || events !== prevEvents || placement !== prevPlacement) {
-        nextOverrides = {
-          ...nextOverrides,
-          [path]: { ...override, keyboardProps, events, placement },
-        };
+  const owner = listScreensInBundle(bundle).find(({ screen }) => screen.id === screenId);
+  if (!owner) return bundle;
+  // The screen wrapper and its node can both carry references. Work on a private
+  // copy so edits to legacy maps do not affect the master or undo history.
+  const screen = structuredClone(owner.screen);
+  function patchProperties(props: Partial<JsonUiNode>, inOverride = false) {
+    if (props.placement) props.placement = patchPlacement(props.placement);
+    if (props.keyboardProps) props.keyboardProps = patchKeyboardProps(props.keyboardProps, inOverride);
+    if (props.events) props.events = patchEvents(props.events);
+  }
+  function patchReferences(node: JsonUiNode) {
+    if (!isPropertyMap(node)) return;
+    for (const layer of [node, node.templateRef]) {
+      if (!isPropertyMap(layer)) continue;
+      patchProperties(layer);
+      if (!isPropertyMap(layer.overrides)) continue;
+      for (const override of Object.values(layer.overrides)) {
+        if (isPropertyMap(override)) patchProperties(override, true);
       }
     }
-
-    let nextChildren = node.children;
-    if (Array.isArray(node.children)) {
-      const mapped = node.children.map(patchReferences);
-      if (mapped.some((ch, i) => ch !== node.children![i])) {
-        nextChildren = mapped;
-      }
-    }
-    let nextSlots = node.slots;
-    for (const [slot, children] of Object.entries(node.slots ?? {})) {
-      if (!Array.isArray(children)) continue;
-      const mapped = children.map(patchReferences);
-      if (mapped.some((child, index) => child !== children[index])) {
-        nextSlots = { ...nextSlots, [slot]: mapped };
-      }
-    }
-    return nextPlacement !== node.placement ||
-      nextKeyboardProps !== node.keyboardProps ||
-      nextEvents !== node.events ||
-      nextOverrides !== node.overrides ||
-      nextChildren !== node.children ||
-      nextSlots !== node.slots
-      ? {
-          ...node,
-          placement: nextPlacement,
-          keyboardProps: nextKeyboardProps,
-          events: nextEvents,
-          overrides: nextOverrides,
-          children: nextChildren,
-          slots: nextSlots,
-        }
-      : node;
-  };
-
-  return updateNodeInBundle(bundle, `/${screenId}`, patchReferences);
+    collectDirectChildAndSlotNodes(node).forEach(patchReferences);
+  }
+  patchReferences(screen as JsonUiNode);
+  if (screen.node) patchReferences(screen.node);
+  return withBinaryAssets({ ...bundle.files, [owner.filePath]: screen }, bundle);
 }
 
 export function reorderLayerZIndex(
@@ -5097,16 +5069,30 @@ export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTempla
 
 type TemplateResolver = (id: string) => JsonUiTemplateAsset | undefined;
 
+type TemplateLookupScope = {
+  constants?: Record<string, unknown>;
+  resolution?: CanvasResolution;
+};
+
+function templateLookupScope(bundle: JsonUiPackageBundle, resolution?: CanvasResolution) {
+  return {
+    resolution,
+    constants: resolution ? getStudioConstants(bundle, resolution) : listManifestScopes(bundle)[0].constants,
+  };
+}
+
 function describeTemplateAsset(
   asset: JsonUiTemplateAsset,
   filePath: string,
   resolveNestedTemplate: TemplateResolver,
+  scope?: TemplateLookupScope,
 ): StudioTemplateCatalogItem {
   return {
     filePath,
     id: asset.id,
     asset,
-    descendants: describeTemplateTargets(asset, resolveNestedTemplate),
+    descendants: describeTemplateTargets(asset, resolveNestedTemplate, scope),
+    ...(scope && { scope }),
   };
 }
 
@@ -5117,13 +5103,14 @@ export function listTemplateInstanceTargets(
   instance: JsonUiNode,
 ): TemplateDescendantSlotInfo[] {
   const resolve = (id: string) => templates.find((item) => item.id === id)?.asset;
-  const master = instance.templateId && resolve(instance.templateId);
-  return master ? describeTemplateTargets(master, resolve, instance) : [];
+  const master = templates.find((item) => item.id === instance.templateId);
+  return master ? describeTemplateTargets(master.asset, resolve, master.scope, instance) : [];
 }
 
 function describeTemplateTargets(
   asset: JsonUiTemplateAsset,
   resolve: TemplateResolver,
+  scope?: TemplateLookupScope,
   instance?: JsonUiNode,
 ): TemplateDescendantSlotInfo[] {
   const targets: TemplateDescendantSlotInfo[] = [];
@@ -5135,50 +5122,63 @@ function describeTemplateTargets(
     ref: JsonUiNode | undefined,
     prefix: string,
     enclosingSlot?: string,
-  ) {
-    if (!isPropertyMap(master.node)) return;
+  ): JsonUiNode | undefined {
+    if (!isPropertyMap(master.node)) return undefined;
     const nested = visiting.size > 0;
     visiting.add(master.id);
     const root = instance && ref
-      ? materializeTemplate(master, ref, resolve, nested ? undefined : overrides)
+      ? materializeTemplate(master, ref, resolve, {
+          editableOverrides: nested ? undefined : overrides, scope, lookupOnly: true,
+        })
       : expandTemplateSlots(master, ref);
     const nestedTemplateId = root.nestedTemplateId ?? (nested ? master.id : undefined);
 
-    function visit(branch: TemplateBranch, path: string, inheritedSlot?: string) {
+    function visit(branch: TemplateBranch, path: string, inheritedSlot?: string): JsonUiNode {
       const { node } = branch;
       const defaultSlotId = branch.defaultSlotId ?? inheritedSlot;
       if (node.type === 'templateRef' && node.templateId && !visiting.has(node.templateId)) {
         const inner = resolve(node.templateId);
         if (inner) {
-          visitTemplate(inner, node, path, defaultSlotId);
-          return;
+          const resolved = visitTemplate(inner, node, path, defaultSlotId);
+          return inner.node?.type === 'slot' && resolved ? resolved : node;
         }
       }
+      const index = targets.length;
+      const children = branch.children.map((child) => {
+        const id = templateChildId(child, scope);
+        return id ? visit(child, path ? `${path}/${id}` : id, defaultSlotId) : child.node;
+      });
+      let defaultNode = nodeWithTemplateChildren(node, children);
       if (path || instance) {
-        const id = branch === root ? ref?.id ?? master.id : node.id!;
-        const defaultNode = branch === root && ref && !instance
-          ? { ...node, id, bindings: { ...node.bindings, ...ref.bindings } }
-          : node;
+        const id = branch === root ? ref?.id ?? master.id : templateChildId(branch, scope)!;
+        if (branch === root && ref && !instance) {
+          // The master catalog also retains the authored child paths as aliases.
+          if (node.type === 'slot') {
+            defaultNode = children.length === 1 ? children[0] : { ...defaultNode, type: 'container' };
+          }
+          defaultNode = {
+            ...defaultNode, id,
+            bindings: { ...node.bindings, ...defaultNode.bindings, ...ref.bindings },
+          };
+        }
         const relativePath = path || '.';
         const override = overrides.get(relativePath);
-        targets.push({
+        targets.splice(index, 0, {
           relativePath,
           id,
-          type: node.type,
+          type: defaultNode.type,
           defaultNode,
           ...(override ? { override } : {}),
           ...(nestedTemplateId ? { fromNestedTemplate: true, nestedTemplateId } : {}),
           ...(defaultSlotId ? { defaultSlotId } : {}),
         });
       }
-      for (const child of branch.children) {
-        const id = child.node?.id;
-        if (id) visit(child, path ? `${path}/${id}` : id, defaultSlotId);
-      }
+      return defaultNode;
     }
 
-    visit(root, prefix, enclosingSlot);
+    const result = visit(root, prefix, enclosingSlot);
     visiting.delete(master.id);
+    return result;
   }
 
   visitTemplate(asset, instance, '');
@@ -5204,11 +5204,13 @@ export function listActiveTemplatesInBundle(
     if (!byId.has(asset.id)) byId.set(asset.id, asset);
   }
   const resolveNested = (id: string) => byId.get(id);
+  const scope = templateLookupScope(bundle, resolution);
   return resolved.map(({ asset, location }) =>
     describeTemplateAsset(
       asset,
       'filePath' in location ? location.filePath : 'root.json',
       resolveNested,
+      scope,
     ),
   );
 }
@@ -5879,32 +5881,31 @@ export function wrapLabelWithUnitSiblingInBundle(
 
 // Editing a canonical path must also replace any older slot-prefixed spelling.
 // Keep unrelated overrides (including unresolved constant references) untouched.
-function matchingOverrideKeys(
+function resolveOverrideTarget(
   bundle: JsonUiPackageBundle,
   instance: JsonUiNode,
   path: string,
   resolution?: CanvasResolution,
-): string[] {
+) {
   const keys = Object.keys(instance.overrides ?? {}).filter((key) => !key.startsWith('/'));
   const normalized = normalizeTemplateOverridePath(path);
-  const literal = keys.filter((key) => normalizeTemplateOverridePath(key) === normalized);
-  if (!instance.templateId || literal.length === keys.length) return literal;
   const resolve = templateResolver(bundle, resolution);
-  const master = resolve(instance.templateId);
-  if (!master || !isPropertyMap(master.node)) return literal;
-  if (
-    master.node.type !== 'slot' &&
-    master.node.type !== 'templateRef' &&
-    !path.includes('/') &&
-    !keys.some((key) => key.includes('/'))
-  ) return literal;
-  const root = materializeTemplate(master, { ...instance, overrides: undefined }, resolve);
-  const locate = (key: string) => {
-    const target = findTemplateTarget(root, templatePathParts(key));
-    return target && !target.remaining.length ? target.branch : undefined;
-  };
+  const master = instance.templateId && resolve(instance.templateId);
+  const scope = templateLookupScope(bundle, resolution);
+  const root = master && materializeTemplate(
+    master, { ...instance, overrides: undefined }, resolve, { scope, lookupOnly: true },
+  );
+  const locate = (key: string) => root ? findTemplateTarget(root, templatePathParts(key), scope) : undefined;
   const target = locate(path);
-  return target ? keys.filter((key) => locate(key) === target) : literal;
+  // A reset can still remove a stale literal key. Never conflate two paths
+  // that happen to stop at the same nested templateRef.
+  const matches = keys.filter((key) => {
+    if (normalizeTemplateOverridePath(key) === normalized) return true;
+    if (!target || target.remaining.length) return false;
+    const other = locate(key);
+    return other?.branch === target.branch && !other.remaining.length;
+  });
+  return { target, matches, nested: !!root && !!root.nestedTemplateId };
 }
 
 export function updateTemplateOverrideInBundle(
@@ -5914,17 +5915,55 @@ export function updateTemplateOverrideInBundle(
   patch: Record<string, unknown>,
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
-  return updateNodeInBundle(bundle, instancePath, (node) => {
-    if (node.type !== 'templateRef') return node;
+  const screenId = instancePath.split('/')[1];
+  const draft = resolution && createResolvedScreenDraft(bundle, screenId, resolution);
+  if (resolution && !draft) throw new Error(`Screen "${screenId}" is not active on this canvas.`);
+  const edited = updateTemplateOverrideOnScreen(
+    draft?.bundle ?? bundle, instancePath, relativeTargetPath, patch, resolution,
+  );
+  return draft ? draft.commit(edited) : edited;
+}
+
+/** Edit a screen already projected by createResolvedScreenDraft without opening
+ * a second draft from the original inline asset and losing earlier batch edits. */
+export function updateTemplateOverrideOnScreen(
+  bundle: JsonUiPackageBundle,
+  instancePath: string,
+  relativeTargetPath: string,
+  rawPatch: Record<string, unknown>,
+  resolution?: CanvasResolution,
+): JsonUiPackageBundle {
+  let found = false;
+  const edited = updateNodeInBundle(bundle, instancePath, (node) => {
+    if (node.type !== 'templateRef') throw new Error(`"${instancePath}" is not a templateRef instance.`);
+    found = true;
     assertObjectPatchable(node.overrides, 'overrides');
-    assertTemplateOverride(relativeTargetPath, patch);
+    assertTemplateOverride(relativeTargetPath, rawPatch);
+    if (relativeTargetPath.startsWith('/')) throw new Error('Template override paths must be relative.');
+    const { target, matches, nested } = resolveOverrideTarget(bundle, node, relativeTargetPath, resolution);
+    if (!target) {
+      throw new Error(`Template override target "${relativeTargetPath}" was not found in "${node.templateId}".`);
+    }
+    if (nested || target.branch.node.type === 'templateRef') {
+      throw new Error(
+        `Cannot override "${relativeTargetPath}" through a nested template. Edit its master or detach the instance first.`,
+      );
+    }
+    const relativePath = target.path;
+    const patch = canonicalizeNodePatchAliases(rawPatch);
+    if (FORBIDDEN_PROTO_KEYS.has(relativePath)) throw new Error(`Forbidden override path "${relativePath}".`);
+    const widget = target.branch.node;
+    const incompatible = getIncompatibleOverrideField(patch, widget.type);
+    if (incompatible) {
+      throw new Error(`Template target "${relativePath}" (${widget.type}) does not support '${incompatible}'.`);
+    }
+    assertObjectPatchPreservesReferences(widget, patch);
     const prevOverrides = structuredClone(node.overrides ?? {});
-    const relativePath = normalizeTemplateOverridePath(relativeTargetPath);
     const existingTarget: Record<string, unknown> = {};
-    for (const path of matchingOverrideKeys(bundle, node, relativeTargetPath, resolution)) {
-      const override = prevOverrides[path];
-      assertObjectPatchable(override, `overrides.${path}`);
-      assertTemplateOverride(path, override);
+    for (const path of matches) {
+      assertObjectPatchable(prevOverrides[path], `overrides.${path}`);
+      assertTemplateOverride(path, prevOverrides[path]);
+      const override = canonicalizeNodePatchAliases(prevOverrides[path]);
       assertObjectPatchPreservesReferences(override, patch);
       assertObjectPatchPreservesReferences(existingTarget, override);
       safeApplyMerge(existingTarget, override, `overrides.${path}`);
@@ -5938,8 +5977,8 @@ export function updateTemplateOverrideInBundle(
       const authored = screen && getStudioAssetAtLocation(bundle, screen.location);
       for (const scope of listAssetLoadScopes(bundle, authored)) {
         for (const { asset } of listScopedTemplateDefinitions(scope, node.templateId)) {
-          const target = findTemplateWiringNode(asset.node, node, relativePath, scope.constants);
-          if (target) assertObjectPatchPreservesReferences(target, patch);
+          const scoped = findTemplateWiringNode(asset.node, node, relativePath, scope.constants);
+          if (scoped) assertObjectPatchPreservesReferences(scoped, patch);
         }
       }
     }
@@ -6004,10 +6043,9 @@ export function updateTemplateOverrideInBundle(
     };
 
     const mergedTarget = deepMergeObject(existingTarget, patch);
-    if (patch.styleRefs !== undefined) delete mergedTarget.style_refs;
 
     if (Object.keys(mergedTarget).length > 0) {
-      prevOverrides[relativeTargetPath] = mergedTarget;
+      prevOverrides[relativePath] = mergedTarget;
     }
 
     const nextNode = { ...node };
@@ -6018,6 +6056,8 @@ export function updateTemplateOverrideInBundle(
     }
     return nextNode;
   });
+  if (!found) throw new Error(`Template instance "${instancePath}" was not found on this screen.`);
+  return edited;
 }
 
 export function resetTemplateOverrideInBundle(
@@ -6026,13 +6066,16 @@ export function resetTemplateOverrideInBundle(
   relativeTargetPath?: string,
   resolution?: CanvasResolution,
 ): JsonUiPackageBundle {
-  return updateNodeInBundle(bundle, instancePath, (node) => {
+  const screenId = instancePath.split('/')[1];
+  const draft = resolution && createResolvedScreenDraft(bundle, screenId, resolution);
+  if (resolution && !draft) throw new Error(`Screen "${screenId}" is not active on this canvas.`);
+  const edited = updateNodeInBundle(draft?.bundle ?? bundle, instancePath, (node) => {
     if (node.type !== 'templateRef') return node;
     const copy = { ...node };
-    if (relativeTargetPath !== undefined) {
+    if (relativeTargetPath) {
       assertObjectPatchable(node.overrides, 'overrides');
       const overrides = { ...node.overrides };
-      for (const key of matchingOverrideKeys(bundle, node, relativeTargetPath, resolution)) {
+      for (const key of resolveOverrideTarget(bundle, node, relativeTargetPath, resolution).matches) {
         delete overrides[key];
       }
       if (Object.keys(overrides).length) return { ...copy, overrides };
@@ -6040,6 +6083,7 @@ export function resetTemplateOverrideInBundle(
     delete copy.overrides;
     return copy;
   });
+  return draft ? draft.commit(edited) : edited;
 }
 
 /**
@@ -6266,6 +6310,76 @@ function safeApplyMerge(
   }
 }
 
+const NODE_PATCH_ALIASES = {
+  commonProps: 'common_props',
+  labelProps: 'label_props',
+  buttonProps: 'button_props',
+  imageProps: 'image_props',
+  rangeProps: 'range_props',
+  toggleProps: 'toggle_props',
+  dropdownProps: 'dropdown_props',
+  textInputProps: 'text_input_props',
+  keyboardProps: 'keyboard_props',
+  frameViewProps: 'frame_view_props',
+  canvasProps: 'canvas_props',
+  tableProps: 'table_props',
+  lineProps: 'line_props',
+  spinnerProps: 'spinner_props',
+  mountMode: 'mount_mode',
+  styleRefs: 'style_refs',
+  interactionRefs: 'interaction_refs',
+} as const;
+
+const NODE_PATCH_INNER_ALIASES: Record<string, Record<string, string>> = {
+  dropdownProps: { selectedIndex: 'selected_index' },
+  textInputProps: { maxLength: 'max_length' },
+  layout: {
+    flexFlow: 'flex_flow',
+    mainAlign: 'main_align',
+    crossAlign: 'cross_align',
+    gridTemplateColumns: 'grid_template_columns',
+    gridTemplateRows: 'grid_template_rows',
+  },
+  placement: {
+    aspectRatio: 'aspect_ratio',
+    relativeTo: 'relative_to',
+    gridColumn: 'grid_column',
+    gridRow: 'grid_row',
+    gridColumnSpan: 'grid_column_span',
+    gridRowSpan: 'grid_row_span',
+    alignSelf: 'align_self',
+    flexGrow: 'flex_grow',
+  },
+};
+
+export function canonicalizeNodePatchAliases<T extends Record<string, unknown>>(
+  record: T,
+  editedFields?: ReadonlySet<string>,
+): T {
+  const result: Record<string, unknown> = { ...record };
+  for (const [field, alias] of Object.entries(NODE_PATCH_ALIASES)) {
+    if ((editedFields && !editedFields.has(field) && !editedFields.has(alias)) || !Object.hasOwn(result, alias))
+      continue;
+    // The parser looks up interactionRefs by camelCase. Its other aliased node fields use snake_case first.
+    if (field !== 'interactionRefs' || !Object.hasOwn(result, field)) result[field] = result[alias];
+    delete result[alias];
+  }
+  for (const [field, aliases] of Object.entries(NODE_PATCH_INNER_ALIASES)) {
+    const outerAlias = NODE_PATCH_ALIASES[field as keyof typeof NODE_PATCH_ALIASES];
+    const current = result[field];
+    if ((editedFields && !editedFields.has(field) && !editedFields.has(outerAlias)) || !isPropertyMap(current))
+      continue;
+    const canonical = { ...current };
+    for (const [key, alias] of Object.entries(aliases)) {
+      if (!Object.hasOwn(canonical, alias)) continue;
+      canonical[key] = canonical[alias];
+      delete canonical[alias];
+    }
+    result[field] = canonical;
+  }
+  return result as T;
+}
+
 // Universal node-level properties valid on any widget type.
 const TEMPLATE_INSTANCE_UNIVERSAL_KEYS = new Set([
   'placement',
@@ -6273,7 +6387,6 @@ const TEMPLATE_INSTANCE_UNIVERSAL_KEYS = new Set([
   'stateStyles',
   'partStyles',
   'styleRefs',
-  'style_refs',
   'layout',
   'commonProps',
   'bindings',
@@ -6281,9 +6394,7 @@ const TEMPLATE_INSTANCE_UNIVERSAL_KEYS = new Set([
   'animations',
   'transform',
   'mountMode',
-  'mount_mode',
   'interactionRefs',
-  'interaction_refs',
 ]);
 
 // Reuse the SDK's widget owners (e.g. labelProps belongs to label and checkbox,
@@ -6293,6 +6404,24 @@ const UNBOUND_WIDGET_PROPS = new Map([
   ['spinnerProps', ['spinner']],
 ]);
 
+function widgetPropertyOwners(key: string) {
+  return SDK_WIDGET_BINDING_PROPERTIES.get(key)?.widgets ?? UNBOUND_WIDGET_PROPS.get(key);
+}
+
+export function getIncompatibleOverrideField(patch: Record<string, unknown>, nodeType: string) {
+  if (Object.hasOwn(patch, 'mountMode') && nodeType !== 'viewScreen') return 'mountMode';
+  const fields = Object.keys(patch);
+  if (isPropertyMap(patch.bindings)) {
+    fields.push(...Object.keys(patch.bindings).map((field) => field.split('.')[0]));
+  }
+  return fields.find((field) => {
+    const owners = widgetPropertyOwners(field);
+    return owners
+      ? !owners.includes(nodeType)
+      : field.endsWith('Props') && field !== 'commonProps' && field !== `${nodeType}Props`;
+  });
+}
+
 function pickCompatibleInstanceProps(
   source: Record<string, unknown> | undefined,
   targetType: string,
@@ -6300,8 +6429,9 @@ function pickCompatibleInstanceProps(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!source || typeof source !== 'object') return out;
+  source = canonicalizeNodePatchAliases(source);
   for (const key of Object.keys(source)) {
-    const owners = SDK_WIDGET_BINDING_PROPERTIES.get(key)?.widgets ?? UNBOUND_WIDGET_PROPS.get(key);
+    const owners = widgetPropertyOwners(key);
     const compatible = owners
       ? targetType === 'templateRef' || owners.includes(targetType)
       : override || TEMPLATE_INSTANCE_UNIVERSAL_KEYS.has(key);
@@ -6319,6 +6449,10 @@ interface TemplateBranch {
   defaultSlotId?: string;
   promotedIds?: string[];
   nestedTemplateId?: string;
+}
+
+function nodeWithTemplateChildren(node: JsonUiNode, children: JsonUiNode[]): JsonUiNode {
+  return children.length || Array.isArray(node.children) ? { ...node, children } : node;
 }
 
 function expandTemplateSlots(
@@ -6355,14 +6489,16 @@ function expandTemplateSlots(
   };
 
   function expand(node: JsonUiNode, via: string[] = [], defaultSlotId?: string): TemplateBranch[] {
+    if (!isPropertyMap(node)) {
+      if (strict) throw new Error(`Cannot expand a non-object child in template "${master.id}".`);
+      return [];
+    }
     if (node?.type !== 'slot') {
-      if (strict && !isPropertyMap(node)) {
-        throw new Error(`Cannot expand a non-object child in template "${master.id}".`);
-      }
       const children = Array.isArray(node?.children)
         ? node.children.flatMap((child) => expand(child))
         : [];
-      return [{ node, children, via, defaultSlotId }];
+      const value = strict ? canonicalizeNodePatchAliases(node) : node;
+      return [{ node: value, children, via, defaultSlotId }];
     }
     const id = slotId(node);
     const provided = id !== undefined && Object.hasOwn(slots, id);
@@ -6397,13 +6533,30 @@ function expandTemplateSlots(
   return { node: master.node, via: id ? [id] : [], children: expanded };
 }
 
+function templateRootBranch(tree: TemplateBranch, scope?: TemplateLookupScope): TemplateBranch {
+  if (tree.node.type !== 'slot') return tree;
+  if (tree.children.length !== 1) return { ...tree, node: { type: 'container' } };
+  const [child] = tree.children;
+  const id = templateChildId(child, scope);
+  const promotedIds = id ? [id] : [];
+  return { ...child, promotedIds, via: [...tree.via, ...child.via, ...promotedIds] };
+}
+
 function templatePathParts(path: string): string[] {
   const normalized = normalizeTemplateOverridePath(path);
   return normalized === '.' ? [] : normalized.split('/');
 }
 
+function templateChildId(child: TemplateBranch, scope?: TemplateLookupScope) {
+  const id = child.node.id;
+  if (typeof id !== 'string') return undefined;
+  return id.includes('${') && scope
+    ? resolveStudioString(id, scope.constants, scope.resolution) ?? id
+    : id;
+}
+
 /** Stop at the next templateRef: its slot names and overrides belong to a new scope. */
-function findTemplateTarget(root: TemplateBranch, parts: string[]) {
+function findTemplateTarget(root: TemplateBranch, parts: string[], scope?: TemplateLookupScope) {
   const afterAliases = (branch: TemplateBranch, start: number) => {
     let next = start;
     for (const alias of branch.via) {
@@ -6416,7 +6569,7 @@ function findTemplateTarget(root: TemplateBranch, parts: string[]) {
     let index = start;
     const ids: string[] = [];
     while (index < parts.length && branch.node.type !== 'templateRef') {
-      const direct = branch.children.find((child) => child.node.id === parts[index]);
+      const direct = branch.children.find((child) => templateChildId(child, scope) === parts[index]);
       if (direct) {
         branch = direct;
         ids.push(parts[index++]);
@@ -6424,7 +6577,7 @@ function findTemplateTarget(root: TemplateBranch, parts: string[]) {
       }
       const throughSlot = branch.children.find((child) => {
         const next = afterAliases(child, index);
-        return next > index && next < parts.length && child.node.id === parts[next];
+        return next > index && next < parts.length && templateChildId(child, scope) === parts[next];
       });
       if (!throughSlot) return undefined;
       index = afterAliases(throughSlot, index);
@@ -6441,7 +6594,13 @@ function templateResolver(
   bundle: JsonUiPackageBundle,
   resolution?: CanvasResolution,
 ): TemplateResolver {
-  if (resolution) return (id) => resolveStudioAsset(bundle, 'viewTemplate', id, resolution)?.asset;
+  if (resolution) return (ref) => {
+    if (typeof ref !== 'string') return undefined;
+    const id = ref.includes('${')
+      ? resolveStudioString(ref, getStudioConstants(bundle, resolution), resolution)
+      : ref;
+    return id ? resolveStudioAsset(bundle, 'viewTemplate', id, resolution)?.asset : undefined;
+  };
   const templates = listAuthoredTemplatesInBundle(bundle);
   return (id) => {
     const matches = templates.filter((entry) => entry.id === id);
@@ -6453,11 +6612,22 @@ function materializeTemplate(
   master: JsonUiTemplateAsset,
   instance: JsonUiNode,
   resolve: TemplateResolver,
-  editableOverrides?: Map<string, Partial<JsonUiNode>>,
-  ancestors: string[] = [],
+  { editableOverrides, ancestors = [], warnings, scope, lookupOnly }: {
+    editableOverrides?: Map<string, Partial<JsonUiNode>>;
+    ancestors?: string[];
+    warnings?: string[];
+    scope?: TemplateLookupScope;
+    lookupOnly?: boolean;
+  } = {},
 ): TemplateBranch {
   if (!isPropertyMap(master.node)) throw new Error(`Cannot expand template "${master.id}".`);
   if (ancestors.includes(master.id)) throw new Error(`Template cycle detected at "${master.id}".`);
+  // Lookup can read the current supply without replacing its constant reference.
+  // Detach still rejects it because an independent node cannot retain that link.
+  if (lookupOnly && typeof instance.slots === 'string') {
+    const slots = resolveStudioConstant(instance.slots, scope?.constants);
+    if (isPropertyMap(slots)) instance = { ...instance, slots: slots as JsonUiNode['slots'] };
+  }
   const legacy = instance.templateRef as Partial<JsonUiNode> | undefined;
   for (const source of [legacy, instance]) {
     for (const key of ['slots', 'overrides'] as const) {
@@ -6467,20 +6637,16 @@ function materializeTemplate(
     }
   }
   const tree = structuredClone(expandTemplateSlots(master, instance, true));
-  const slot = tree.node.type === 'slot';
-  const only = slot && tree.children.length === 1 ? tree.children[0] : undefined;
-  let root = only ?? tree;
-  if (only) {
-    root.promotedIds = only.node.id ? [only.node.id] : [];
-    root.via = [...tree.via, ...only.via, ...root.promotedIds];
-  }
+  let root = templateRootBranch(tree, scope);
   // A promoted templateRef occupies the same path. Resolve it before matching
   // aliases so a real child named like the old slot always wins.
   if (root.node.type === 'templateRef') {
     const id = root.node.templateId;
     const inner = id && resolve(id);
     if (!inner) throw new Error(`Template master "${id}" could not be found.`);
-    const nested = materializeTemplate(inner, root.node, resolve, undefined, [...ancestors, master.id]);
+    const nested = materializeTemplate(inner, root.node, resolve, {
+      ancestors: [...ancestors, master.id], warnings, scope, lookupOnly,
+    });
     root = {
       ...nested,
       via: [...root.via, ...nested.via],
@@ -6489,14 +6655,12 @@ function materializeTemplate(
       nestedTemplateId: nested.nestedTemplateId ?? inner.id,
     };
   }
-  if (slot) {
+  if (tree.node.type === 'slot') {
     // Slot defaults < replacement < direct instance props < override layers.
-    const node: JsonUiNode = { type: only ? root.node.type : 'container' };
+    const node: JsonUiNode = { type: root.node.type };
     safeApplyMerge(node, pickCompatibleInstanceProps(tree.node, node.type), master.id);
-    if (only) {
-      assertObjectPatchPreservesReferences(node, root.node);
-      safeApplyMerge(node, root.node, master.id);
-    }
+    assertObjectPatchPreservesReferences(node, root.node);
+    safeApplyMerge(node, root.node, master.id);
     root.node = node;
   }
   root.node.id = instance.id;
@@ -6511,8 +6675,15 @@ function materializeTemplate(
     if (!layer) continue;
     for (const [path, patch] of Object.entries(layer)) {
       assertTemplateOverride(path, patch);
-      const target = findTemplateTarget(root, templatePathParts(path));
+      const target = findTemplateTarget(root, templatePathParts(path), scope);
       if (!target || target.remaining.length) {
+        if (layer === legacy?.overrides) {
+          warnings?.push(localize(
+            `已跳过模板「${master.id}」中找不到目标「${path}」的旧版覆盖。`,
+            `Skipped legacy override "${path}" in "${master.id}" because its target no longer exists.`,
+          ));
+          continue;
+        }
         throw new Error(`Template override target "${path}" was not found in "${master.id}".`);
       }
       const { node } = target.branch;
@@ -6540,9 +6711,11 @@ export function detachTemplateWithPaths(
   unbind?: { path: string; field: string },
 ) {
   const resolve = templateResolver(bundle, resolution);
+  const scope = templateLookupScope(bundle, resolution);
   const visiting = new Set<string>();
   const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
-  function detach(instance: JsonUiNode, parts: string[], path: string): TemplateBranch {
+  const warnings: string[] = [];
+  function detach(instance: JsonUiNode, path: string, parts?: string[]): JsonUiNode {
     const id = instance.templateId;
     if (instance.type !== 'templateRef' || !id) {
       throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
@@ -6552,21 +6725,18 @@ export function detachTemplateWithPaths(
     const master = resolve(id);
     if (!master) throw new Error(`Template master "${id}" could not be found.`);
 
-    const root = materializeTemplate(master, instance, resolve);
+    const root = materializeTemplate(master, instance, resolve, { warnings, scope });
     for (const promoted of root.promotedIds ?? []) {
-      if (!root.children.some((child) => child.node.id === promoted)) {
+      if (!root.children.some((child) => templateChildId(child, scope) === promoted)) {
         remappedPaths.push({ oldPath: `${path}/${promoted}`, newPath: path });
       }
     }
-    const target = findTemplateTarget(root, parts);
-    if (!target) {
+    const target = parts && findTemplateTarget(root, parts, scope);
+    if (parts && !target) {
       throw new Error(`Target node "${unbind?.path}" was not found in "${instancePath}".`);
     }
-    const { branch, remaining } = target;
-    const { node } = branch;
-    if (node.type === 'templateRef') {
-      Object.assign(branch, detach(node, remaining, `${path}/${target.path}`));
-    } else if (unbind) {
+    if (unbind && target && target.branch.node.type !== 'templateRef') {
+      const { node } = target.branch;
       if (!isPropertyMap(node.bindings) || !Object.hasOwn(node.bindings, unbind.field)) {
         throw new Error(`Binding field "${unbind.field}" was not found on "${unbind.path}".`);
       }
@@ -6575,12 +6745,23 @@ export function detachTemplateWithPaths(
       if (Object.keys(bindings).length) node.bindings = bindings;
       else delete node.bindings;
     }
-    return root;
-  }
-
-  function toNode({ node, children }: TemplateBranch): JsonUiNode {
-    if (children.length || Array.isArray(node.children)) node.children = children.map(toNode);
-    return node;
+    function toNode(branch: TemplateBranch, currentPath: string): JsonUiNode {
+      const { node, children } = branch;
+      if (node.type === 'templateRef') {
+        // A legacy slot root cannot stay as a standalone SDK widget. Keep
+        // ordinary nested instances linked unless the unbind targets them.
+        if (target?.branch === branch) return detach(node, currentPath, target.remaining);
+        if (node.templateId && resolve(node.templateId)?.node?.type === 'slot') {
+          return detach(node, currentPath);
+        }
+      }
+      return nodeWithTemplateChildren(
+        node, children.map((child) => toNode(child, `${currentPath}/${templateChildId(child, scope)}`)),
+      );
+    }
+    const result = toNode(root, path);
+    visiting.delete(id);
+    return result;
   }
 
   // Work on a private tree, then publish exactly one screen edit, including nested unbinds.
@@ -6593,13 +6774,13 @@ export function detachTemplateWithPaths(
   let found = false;
   let edited = updateNodeInBundle(screenBundle, instancePath, (instance) => {
     found = true;
-    return toNode(detach(instance, unbind ? templatePathParts(unbind.path) : [], instancePath));
+    return detach(instance, instancePath, unbind && templatePathParts(unbind.path));
   });
   if (!found) throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
   for (const { oldPath, newPath } of remappedPaths) {
     edited = remapScreenNodeReferences(edited, oldPath, newPath);
   }
-  return { bundle: draft ? draft.commit(edited) : edited, remappedPaths };
+  return { bundle: draft ? draft.commit(edited) : edited, remappedPaths, warnings };
 }
 
 export function detachTemplateInstanceInBundle(
@@ -7680,9 +7861,9 @@ export function wireWidgetNavigateToScreen(
   }
   const edited =
     overrideKey !== undefined
-      ? updateTemplateOverrideInBundle(draft.bundle, nodePath, overrideKey, {
+      ? updateTemplateOverrideOnScreen(draft.bundle, nodePath, overrideKey, {
           events: existingEventsForNode,
-        })
+        }, resolution)
       : updateNodeInBundle(draft.bundle, widgetPath, (node) => ({
           ...node,
           events: existingEventsForNode,
@@ -9459,10 +9640,11 @@ export function diagnoseBundleCompatibility(
         if (!isPropertyMap(node)) return;
         if (resolveStudioConstant(node.type, constants) === 'templateRef') {
           const reference = node.templateId ?? node.template_id;
-          const available =
-            typeof reference === 'string' &&
-            (listScopedTemplateDefinitions(scope, reference).length > 0 ||
-              (!registered && templateMap.has(reference)));
+          const definitions = typeof reference === 'string'
+            ? listScopedTemplateDefinitions(scope, reference)
+            : [];
+          const available = definitions.length > 0 ||
+            (!registered && typeof reference === 'string' && templateMap.has(reference));
           const key = JSON.stringify([path, reference]);
           if (!available && !reported.has(key)) {
             reported.add(key);
@@ -9477,6 +9659,33 @@ export function diagnoseBundleCompatibility(
                 `templateRef references a missing or unresolvable template "${String(reference ?? '')}" in ${scope.label}`,
               ),
             });
+          }
+          const overrides = resolveStudioConstant(node.overrides, constants);
+          if (isPropertyMap(overrides)) {
+            for (const { asset: master } of definitions) {
+              if (!isPropertyMap(master.node)) continue;
+              const tree = templateRootBranch(expandTemplateSlots(master, node as JsonUiNode), { constants });
+              for (const [key, raw] of Object.entries(overrides)) {
+                const patch = resolveStudioConstant(raw, constants);
+                const target = findTemplateTarget(tree, templatePathParts(key), { constants });
+                if (!target || !isPropertyMap(patch)) continue;
+                const type = resolveStudioConstant(target.branch.node.type, constants);
+                if (typeof type !== 'string' || type === 'templateRef' || type.includes('${')) continue;
+                const field = getIncompatibleOverrideField(canonicalizeNodePatchAliases(patch), type);
+                if (!field) continue;
+                const fieldPath = `${path}.overrides.${key}.${field}`;
+                if (reported.has(fieldPath)) continue;
+                reported.add(fieldPath);
+                diagnostics.push({
+                  severity: 'error', category: 'compatibility', file: filePath, path: fieldPath,
+                  ...(asset.type === 'viewScreen' ? { screenId: asset.id, nodePath: path } : {}),
+                  message: localize(
+                    `模板覆盖目标「${key}」(${type}) 不支持 ${field}（${scope.label}）`,
+                    `Template override target "${key}" (${type}) does not support ${field} in ${scope.label}`,
+                  ),
+                });
+              }
+            }
           }
         }
         const slots = resolveStudioConstant(node.slots, constants);
@@ -9642,8 +9851,17 @@ export function diagnoseBundleCompatibility(
           }
         }
       }
-      if (Array.isArray(node.styleRefs)) {
-        for (const sr of node.styleRefs) {
+      if (!isScreenRoot && node.type !== 'templateRef' &&
+          (node.mount_mode !== undefined || node.mountMode !== undefined)) {
+        diagnostics.push({
+          severity: 'error', category: 'compatibility', file: filePath,
+          path: `${nodePath}.mountMode`, screenId: screen.id, nodePath,
+          message: localize('只有屏幕根节点可以设置 mountMode', 'Only screen roots support mountMode'),
+        });
+      }
+      const styleRefs = resolve(node.style_refs ?? node.styleRefs);
+      if (Array.isArray(styleRefs)) {
+        for (const sr of styleRefs) {
           if (sr && !styleRefSet.has(sr)) {
             diagnostics.push({
               severity: 'warning',

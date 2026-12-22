@@ -25,6 +25,7 @@ import {
   buildConstantCandidatesMap,
   buildLayerPathMap,
   buildScreenLayerTree,
+  canonicalizeNodePatchAliases,
   cleanupOrphanedFlowTransitions,
   collectOutOfBoundsFrames,
   collectUsedActionsInBundle,
@@ -41,6 +42,7 @@ import {
   extractTemplateFromNode,
   findEditableTextTargetPath,
   findNodeInBundle,
+  getIncompatibleOverrideField,
   hasCjkGlyphs,
   insertNodeIntoBundle,
   instantiateTemplateInBundle,
@@ -64,7 +66,7 @@ import {
   syncActionRenamesInFlows,
   updateNodeInBundle,
   updateScreenFlowInitial,
-  updateTemplateOverrideInBundle,
+  updateTemplateOverrideOnScreen,
   visitExpandedScreenNodes,
   wireWidgetNavigateToScreen,
 } from '../ir/bundle-ops.ts';
@@ -606,26 +608,6 @@ function findTemplateSubNode(
   return null;
 }
 
-const sharedWidgetPropTypes: Record<string, readonly string[]> = {
-  labelProps: ['label', 'checkbox'],
-  rangeProps: ['slider', 'arc', 'progressBar'],
-  toggleProps: ['switch', 'checkbox'],
-};
-
-function getIncompatibleOverrideField(patch: Record<string, unknown>, nodeType: string) {
-  const widgetFields = Object.keys(patch);
-  if (isJsonObject(patch.bindings)) {
-    widgetFields.push(...Object.keys(patch.bindings).map((field) => field.split('.')[0]));
-  }
-  return widgetFields.find(
-    (field) =>
-      field.endsWith('Props') &&
-      field !== 'commonProps' &&
-      field !== `${nodeType}Props` &&
-      !sharedWidgetPropTypes[field]?.includes(nodeType),
-  );
-}
-
 function resolveExplicitAssetId(
   rawId: string,
   existingIds: Set<string>,
@@ -929,70 +911,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-const NODE_PATCH_ALIASES = {
-  commonProps: 'common_props',
-  labelProps: 'label_props',
-  buttonProps: 'button_props',
-  imageProps: 'image_props',
-  rangeProps: 'range_props',
-  toggleProps: 'toggle_props',
-  dropdownProps: 'dropdown_props',
-  textInputProps: 'text_input_props',
-  keyboardProps: 'keyboard_props',
-  styleRefs: 'style_refs',
-  interactionRefs: 'interaction_refs',
-} as const;
 const INTERACTION_REF_FIELDS = new Set(['interactionRefs']);
-
-const NODE_PATCH_INNER_ALIASES: Record<string, Record<string, string>> = {
-  dropdownProps: { selectedIndex: 'selected_index' },
-  textInputProps: { maxLength: 'max_length' },
-  layout: {
-    flexFlow: 'flex_flow',
-    mainAlign: 'main_align',
-    crossAlign: 'cross_align',
-    gridTemplateColumns: 'grid_template_columns',
-    gridTemplateRows: 'grid_template_rows',
-  },
-  placement: {
-    aspectRatio: 'aspect_ratio',
-    relativeTo: 'relative_to',
-    gridColumn: 'grid_column',
-    gridRow: 'grid_row',
-    gridColumnSpan: 'grid_column_span',
-    gridRowSpan: 'grid_row_span',
-    alignSelf: 'align_self',
-    flexGrow: 'flex_grow',
-  },
-};
-
-function canonicalizeNodePatchAliases<T extends Record<string, unknown>>(
-  record: T,
-  editedFields: ReadonlySet<string>,
-): T {
-  const result: Record<string, unknown> = { ...record };
-  for (const [field, alias] of Object.entries(NODE_PATCH_ALIASES)) {
-    if ((!editedFields.has(field) && !editedFields.has(alias)) || !Object.hasOwn(result, alias))
-      continue;
-    // The parser looks up interactionRefs by camelCase. Its other aliased node fields use snake_case first.
-    if (field !== 'interactionRefs' || !Object.hasOwn(result, field)) result[field] = result[alias];
-    delete result[alias];
-  }
-  for (const [field, aliases] of Object.entries(NODE_PATCH_INNER_ALIASES)) {
-    const outerAlias = NODE_PATCH_ALIASES[field as keyof typeof NODE_PATCH_ALIASES];
-    const current = result[field];
-    if ((!editedFields.has(field) && !editedFields.has(outerAlias)) || !isJsonObject(current))
-      continue;
-    const canonical = { ...current };
-    for (const [key, alias] of Object.entries(aliases)) {
-      if (!Object.hasOwn(canonical, alias)) continue;
-      canonical[key] = canonical[alias];
-      delete canonical[alias];
-    }
-    result[field] = canonical;
-  }
-  return result as T;
-}
 
 function canonicalizeStyleSetKeys(entry: Record<string, unknown>): Record<string, unknown> {
   // The SDK prefers snake_case when imported JSON contains both spellings.
@@ -4349,11 +4268,12 @@ export function applyStudioOpsBatch(
             if (subPatch.style && typeof subPatch.style === 'object') {
               subPatch.style = normalizeStyleObject(subPatch.style as Record<string, unknown>);
             }
-            screenBundle = updateTemplateOverrideInBundle(
+            screenBundle = updateTemplateOverrideOnScreen(
               screenBundle,
               created.newPath,
               subKey,
               subPatch,
+              workingMeta.canvasResolution,
             );
           }
         }
@@ -4366,7 +4286,7 @@ export function applyStudioOpsBatch(
           const effW = instPlacement?.width ?? masterTpl.node.placement?.width;
           const effGrow = instPlacement?.flexGrow ?? masterTpl.node.placement?.flexGrow;
           if (effW === 'match' && !(typeof effGrow === 'number' && effGrow > 0)) {
-            screenBundle = updateTemplateOverrideInBundle(screenBundle, created.newPath, '.', {
+            screenBundle = updateTemplateOverrideOnScreen(screenBundle, created.newPath, '.', {
               placement: {
                 ...(masterTpl.node.placement?.height
                   ? { height: masterTpl.node.placement.height }
@@ -4376,7 +4296,7 @@ export function applyStudioOpsBatch(
                 width: '120dp',
                 flexGrow: 1,
               },
-            });
+            }, workingMeta.canvasResolution);
             autoAdjustments.push({
               kind: 'horizontal_flex_template_width_rewrite',
               path: created.newPath,
@@ -4908,15 +4828,15 @@ export function applyStudioOpsBatch(
         for (const targetPath of targets) {
           const screenId = targetPath.split('/').filter(Boolean)[0];
           const resolution = workingMeta.canvasResolution;
-          const screen = resolveStudioAsset(workingBundle, 'viewScreen', screenId, resolution);
+          const screen = createScreenDraft(screenId);
           if (!screen) throw new Error(`Node '${targetPath}' not found in the active document`);
-          let screenBundle: JsonUiPackageBundle = { files: { screen: screen.asset } };
+          let screenBundle = screen.bundle;
           const node = findNodeInBundle(screenBundle, targetPath);
           if (!node) {
             throw new Error(`Node '${targetPath}' not found`);
           }
           const saveScreenPatch = () => {
-            const updated = screenBundle.files.screen;
+            const updated = screenBundle.files[screen.filePath];
             if (updated !== screen.asset) {
               workingBundle = replaceResolvedStudioAsset(workingBundle, screen, updated);
             }
@@ -4990,7 +4910,7 @@ export function applyStudioOpsBatch(
           }
 
           if (node.type === 'templateRef') {
-            const screenAsset = getStudioAssetAtLocation(workingBundle, screen.location);
+            const screenAsset = screen.authoredAsset;
             const templateId = node.templateId;
             const scopedMasters = templateId
               ? listAssetLoadScopes(workingBundle, screenAsset).flatMap((scope) =>
@@ -5049,7 +4969,7 @@ export function applyStudioOpsBatch(
                   }
                 }
               }
-              screenBundle = updateTemplateOverrideInBundle(screenBundle, targetPath, key, patch);
+              screenBundle = updateTemplateOverrideOnScreen(screenBundle, targetPath, key, patch, resolution);
             };
             const recordOverrideEvents = (
               key: string,
