@@ -1,14 +1,42 @@
 # SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 set(common_dir "${CMAKE_CURRENT_LIST_DIR}/../../../system/common")
-idf_component_register(
-    SRCS
-        "main.cpp"
-        "perf_trace.cpp"
+
+set(LAUNCHER_SRCS
+    "main.cpp"
+    "perf_trace.cpp"
+    "${common_dir}/lvgl/display.cpp"
+    "${common_dir}/lvgl/general_services.cpp"
+)
+set(LAUNCHER_INCLUDES
+    "."
+    "${common_dir}"
+)
+
+if(CONFIG_SMART_HOME_LAUNCHER_7SCREEN_AOT)
+    list(APPEND LAUNCHER_SRCS
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_pages_common.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_smart_home_dashboard.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_rooms_hub.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_climate_air_hub.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_security_doorbell.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_appliances_media.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_minimalist_cards.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_page_system_settings.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_init.c"
+        "../ui/layout/generated_7screen/jsonui_smart_home_launcher_flows.c"
+        "../ui/layout/generated_7screen/jsonui_app_facade.c"
+        "../ui/layout/generated_7screen/ui_handlers.c"
+        "../user/app_hooks.cpp"
+    )
+    list(APPEND LAUNCHER_INCLUDES
+        "../user"
+        "../ui/layout/generated_7screen"
+    )
+else()
+    list(APPEND LAUNCHER_SRCS
         "service_bridge.cpp"
         "storage_hal_stub.cpp"
-        "${common_dir}/lvgl/display.cpp"
-        "${common_dir}/lvgl/general_services.cpp"
         "../ui/launcher/panel_entity_source.cpp"
         "../ui/launcher/card_registry.cpp"
         "../ui/launcher/state_binder.cpp"
@@ -38,19 +66,21 @@ idf_component_register(
         "../ui/layout/generated/jsonui_dashboard_init.c"
         "../ui/layout/generated/jsonui_app_facade.c"
         "../ui/layout/generated/ui_handlers.c"
-        "../user/app_hooks.cpp"
-    INCLUDE_DIRS
-        "."
-        "../user"
+    )
+    list(APPEND LAUNCHER_INCLUDES
         "../ui/launcher"
         "../ui/launcher/cards"
         "../ui/theme"
         "../ui/launcher/generated"
         "../ui/layout/generated"
-        "${common_dir}"
+    )
+endif()
+
+idf_component_register(
+    SRCS ${LAUNCHER_SRCS}
+    INCLUDE_DIRS ${LAUNCHER_INCLUDES}
     REQUIRES
         brookesia_jsonui_aot
-        brookesia_system_core
         brookesia_gui_interface
         brookesia_gui_lvgl
         brookesia_service_display
@@ -75,4 +105,6 @@ endif()
 if(PANEL_PERF_TRACE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_PERF_TRACE=1)
 endif()
-target_link_options(${COMPONENT_LIB} PRIVATE "-u" "launcher_kv_device_plugin")
+if(NOT CONFIG_SMART_HOME_LAUNCHER_7SCREEN_AOT)
+    target_link_options(${COMPONENT_LIB} PRIVATE "-u" "launcher_kv_device_plugin")
+endif()

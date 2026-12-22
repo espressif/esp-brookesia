@@ -2,6 +2,111 @@
  * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "sdkconfig.h"
+
+#if CONFIG_SMART_HOME_LAUNCHER_7SCREEN_AOT
+
+#include "brookesia/hal_adaptor/board_manager.h"
+#include "brookesia/jsonui_aot/jsonui_aot.h"
+#include "brookesia/jsonui_aot/screen_manager.hpp"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_lv_adapter.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+#include "lvgl/display.hpp"
+#include "lvgl/general_services.hpp"
+#include "nvs_flash.h"
+#include "app_hooks.h"
+#include "jsonui_app_facade.h"
+#include "perf_trace.h"
+#include "ui_handlers.h"
+
+using namespace esp_brookesia;
+
+namespace {
+constexpr const char *kTag = "smart_panel";
+
+void setup_7screen_in_lvgl_context(lv_timer_t *timer)
+{
+    lv_timer_del(timer);
+
+    app_hooks_init();
+    auto &manager = jsonui_aot::screen_manager();
+    manager.set_owner("smart_home_launcher");
+    if (!jsonui_app_facade_init("")) {
+        ESP_LOGE(kTag, "jsonui_app_facade_init failed");
+        return;
+    }
+
+    const char *initial_screen = jsonui_app_facade_screen();
+    if (!initial_screen || !manager.show(initial_screen)) {
+        ESP_LOGE(kTag, "failed to show initial screen: %s", initial_screen ? initial_screen : "(null)");
+        return;
+    }
+
+    manager.prewarm_all(nullptr);
+    app_hooks_started();
+
+    const uint8_t wired_mask = app_hooks_wired_screen_mask();
+    if (wired_mask != 0x7FU) {
+        ESP_LOGE(kTag, "7-screen hook binding incomplete: wired_mask=0x%02x (expected 0x7f)",
+                 static_cast<unsigned>(wired_mask));
+    } else {
+        ESP_LOGI(kTag, "7-screen launcher ready: wired_mask=0x%02x (all 7 screens bound)",
+                 static_cast<unsigned>(wired_mask));
+    }
+
+    perf_trace_start();
+    ESP_LOGI(kTag, "heap at ready: internal=%u psram=%u largest_internal=%u",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+}
+
+void launcher_7screen_task(void *)
+{
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nvs_err);
+
+    ESP_ERROR_CHECK(brookesia_hal_board_manager_init());
+    if (!GeneralServices::get_instance().init() || !Display::get_instance().start({})) {
+        ESP_LOGE(kTag, "display stack start failed");
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    jsonui_set_action_handler([](const char *action, lv_obj_t *target, void *) {
+        if (action != nullptr) {
+            (void)jsonui_screen_navigate(action);
+            jsonui_app_on_action(action, target);
+        }
+    }, nullptr);
+
+    if (esp_lv_adapter_lock(1000) != ESP_OK) {
+        ESP_LOGE(kTag, "lvgl lock failed");
+        vTaskDelete(nullptr);
+        return;
+    }
+    lv_timer_create(setup_7screen_in_lvgl_context, 100, nullptr);
+    esp_lv_adapter_unlock();
+    vTaskDelete(nullptr);
+}
+
+} // namespace
+
+extern "C" void app_main(void)
+{
+    xTaskCreate(launcher_7screen_task, "launcher", 32768, nullptr, 5, nullptr);
+}
+
+#else /* !CONFIG_SMART_HOME_LAUNCHER_7SCREEN_AOT (legacy single-screen PanelLauncherHost) */
+
 #include "brookesia/hal_adaptor/board_manager.h"
 #include "esp_lv_adapter.h"
 #include "esp_heap_caps.h"
@@ -25,8 +130,6 @@
 #include "panel_theme_lvgl.h"
 #include "room_sheet.h"
 #include "perf_trace.h"
-#include "app_hooks.h"
-#include "ui_handlers.h"
 #include "nvs_flash.h"
 
 #include <cstring>
@@ -1294,8 +1397,6 @@ void setup_in_lvgl_context(lv_timer_t *timer)
         on_entity_state(panel_sim_seed_state(g_source.entity_id(i), 4), nullptr);
         g_host.flush_batch(); /* batch holds 8 distinct entities; flush per seed */
     }
-    app_hooks_init();
-    app_hooks_started();
     perf_trace_start();
     ESP_LOGI(kTag, "heap at ready: internal=%u psram=%u largest_internal=%u",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
@@ -1323,13 +1424,6 @@ static void launcher_task(void *)
         vTaskDelete(nullptr);
         return;
     }
-
-    jsonui_set_action_handler([](const char *action, lv_obj_t *target, void *) {
-        if (action != nullptr) {
-            (void)jsonui_screen_navigate(action);
-            jsonui_app_on_action(action, target);
-        }
-    }, nullptr);
 
     register_generated_builtin_cards();
 
@@ -1359,3 +1453,4 @@ extern "C" void app_main(void)
 {
     xTaskCreate(launcher_task, "launcher", 32768, nullptr, 5, nullptr);
 }
+#endif /* CONFIG_SMART_HOME_LAUNCHER_7SCREEN_AOT */
