@@ -1,0 +1,24 @@
+set(common_dir "${CMAKE_CURRENT_LIST_DIR}/../host_common/common")
+
+file(GLOB_RECURSE UI_SRCS "${CMAKE_CURRENT_LIST_DIR}/../__UI_DIR__/*.c")
+
+file(GLOB SRCS "${CMAKE_CURRENT_LIST_DIR}/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/*.c")
+list(APPEND SRCS "${common_dir}/lvgl/display.cpp" "${common_dir}/lvgl/general_services.cpp")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../gui_bindings_user.c")
+    list(APPEND SRCS "${CMAKE_CURRENT_LIST_DIR}/../gui_bindings_user.c")
+endif()
+
+idf_component_register(
+    SRCS ${SRCS} ${UI_SRCS}
+    INCLUDE_DIRS "." "${common_dir}" "${CMAKE_CURRENT_LIST_DIR}/../__UI_DIR__"
+__EXTRA_INCLUDE_DIRS__
+)
+
+# The Display service binds the Storage service, which needs a mountable
+# littlefs. This example ships no filesystem content, so flash an empty
+# image built to the partition geometry (never reuse a stale image).
+if(COMMAND littlefs_create_partition_image)
+    set(GUI_IMPORT_EMPTY_FS_DIR "${CMAKE_CURRENT_BINARY_DIR}/empty_fs")
+    file(MAKE_DIRECTORY "${GUI_IMPORT_EMPTY_FS_DIR}")
+    littlefs_create_partition_image(littlefs_data "${GUI_IMPORT_EMPTY_FS_DIR}" FLASH_IN_PROJECT)
+endif()

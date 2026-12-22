@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""
+Build: python .gitlab/tools/build_apps.py <generated-example-dir> -t __TARGET__ --config "sdkconfig.ci.board.__BOARD_NAME__=__BOARD_NAME__"
+Test: pytest <generated-example-dir> --target __TARGET__ --env __PYTEST_ENV__
+"""
+
+import pytest
+from pytest_embedded import Dut
+
+SUCCESS_RESPONSE = b'__STARTED_LOG__'
+TIMEOUT_S = 10 * 60
+
+
+def run_test(dut: Dut) -> None:
+    dut.expect(SUCCESS_RESPONSE, timeout=TIMEOUT_S)
+
+
+@pytest.mark.target('__TARGET__')
+@pytest.mark.env('__PYTEST_ENV__')
+@pytest.mark.parametrize(
+    'target, config',
+    [
+        ('__TARGET__', '__BOARD_NAME__'),
+    ],
+)
+@pytest.mark.timeout(TIMEOUT_S)
+def test_gui_launcher___TARGET__(dut: Dut) -> None:
+    run_test(dut)
