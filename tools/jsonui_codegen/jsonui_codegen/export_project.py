@@ -145,7 +145,11 @@ USER_TEMPLATES = {
 
 
 def _normalize_signature(text: str) -> str:
-    return re.sub(r"\s+", " ", text.strip())
+    normalized = re.sub(r"\s+", " ", text.strip())
+    normalized = re.sub(r"\(\s+", "(", normalized)
+    normalized = re.sub(r"\s+\)", ")", normalized)
+    normalized = re.sub(r"\s+;", ";", normalized)
+    return normalized
 
 
 def _split_hook_region(text: str) -> tuple[str, str, str] | None:
@@ -185,13 +189,52 @@ def _function_blocks(region: str) -> list[tuple[str, str]]:
     return blocks
 
 
+def _strip_c_comments(line: str, in_block_comment: bool) -> tuple[str, bool]:
+    """Return code outside C/C++ comments on *line* and updated block state."""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if in_block_comment:
+            end = line.find("*/", i)
+            if end == -1:
+                return "".join(out), True
+            in_block_comment = False
+            i = end + 2
+            continue
+        if line.startswith("/*", i):
+            in_block_comment = True
+            i += 2
+            continue
+        if line.startswith("//", i):
+            break
+        out.append(line[i])
+        i += 1
+    return "".join(out), in_block_comment
+
+
 def _declaration_lines(region: str) -> list[tuple[str, str]]:
-    return [
-        (_normalize_signature(line), line)
-        for line in region.splitlines(keepends=True)
-        if line.strip().endswith(";")
-        and not line.strip().startswith(("/*", "//", "#"))
-    ]
+    """Extract complete C/C++ declarations (including multi-line prototypes)."""
+    declarations: list[tuple[str, str]] = []
+    collected: list[str] = []
+    paren_depth = 0
+    in_block_comment = False
+
+    for line in region.splitlines(keepends=True):
+        code, in_block_comment = _strip_c_comments(line, in_block_comment)
+        stripped = code.strip()
+        if not collected:
+            if not stripped or stripped.startswith("#"):
+                continue
+        collected.append(line)
+        paren_depth += code.count("(") - code.count(")")
+        if paren_depth <= 0 and stripped.endswith(";"):
+            block = "".join(collected)
+            declarations.append((_normalize_signature(block), block))
+            collected = []
+            paren_depth = 0
+
+    return declarations
 
 
 def merge_user_hooks(template: str, current: str, *, kind: str) -> dict:
@@ -222,6 +265,28 @@ def merge_user_hooks(template: str, current: str, *, kind: str) -> dict:
         return {"status": "preserved", "text": current, "added": [],
                 "preserved": [key for key, _ in user_entries],
                 "reason": "custom content kept; template adds no new hooks"}
+    if kind == "functions":
+        default_parts = _split_hook_region(HOOK_SOURCE)
+        same_outer = (
+            template_parts[0] == user_parts[0]
+            and template_parts[2] == user_parts[2]
+        )
+        default_outer = (
+            default_parts is not None
+            and template_parts[0] == default_parts[0]
+            and template_parts[2] == default_parts[2]
+        )
+        if not same_outer and not default_outer:
+            return {
+                "status": "conflict",
+                "text": current,
+                "added": [key for key, _ in additions],
+                "preserved": [key for key, _ in user_entries],
+                "reason": (
+                    "template defines file-scope state or helpers outside "
+                    "hook markers that are absent from the existing file"
+                ),
+            }
     region = user_parts[1]
     if region and not region.endswith("\n"):
         region += "\n"
@@ -237,27 +302,98 @@ def merge_user_hooks(template: str, current: str, *, kind: str) -> dict:
             "preserved": [key for key, _ in user_entries], "reason": ""}
 
 
-def _write_user_files(user: Path) -> list[dict]:
+def _write_user_files(user: Path, *, hooks_template: Path | None = None) -> list[dict]:
     """Create or upgrade user-owned files and return a deterministic report.
 
     ``upgrade-report.json`` records per-file status (added / unchanged /
-    preserved / merged / extra), the hooks added by an upgrade and the hooks
-    preserved from the user's copy. User code is never silently discarded.
+    upgraded / preserved / merged / extra), the hooks added by an upgrade and
+    the hooks preserved from the user's copy. User code is never silently
+    discarded; incompatible ``--hooks-template`` upgrades over customized
+    ``user/app_hooks.cpp`` fail atomically with ``E205`` before writing any
+    user files.
     """
-    report: list[dict] = []
-    for name, template in sorted(USER_TEMPLATES.items()):
+    templates = dict(USER_TEMPLATES)
+    if hooks_template is not None:
+        if not hooks_template.is_file():
+            raise CodegenError("E201", f"hooks template not found: {hooks_template}")
+        templates["app_hooks.cpp"] = hooks_template.read_text(encoding="utf-8")
+        sibling_header = hooks_template.with_suffix(".h")
+        if sibling_header.is_file():
+            templates["app_hooks.h"] = sibling_header.read_text(encoding="utf-8")
+
+    cpp_path = user / "app_hooks.cpp"
+    replace_unmodified_starter = (
+        hooks_template is not None
+        and cpp_path.exists()
+        and cpp_path.read_text(encoding="utf-8") == HOOK_SOURCE
+        and templates["app_hooks.cpp"] != HOOK_SOURCE
+    )
+
+    cpp_legacy_preserved = False
+    planned: list[tuple[Path, str | None, dict]] = []
+    for name, template in sorted(templates.items()):
         path = user / name
         if not path.exists():
-            _write(path, template)
-            report.append({"file": name, "status": "added"})
+            planned.append((path, template, {"file": name, "status": "added"}))
             continue
         current = path.read_text(encoding="utf-8")
+        if replace_unmodified_starter and (
+            (name == "app_hooks.cpp" and current == HOOK_SOURCE)
+            or (name == "app_hooks.h" and current == HOOK_HEADER and template != HOOK_HEADER)
+        ):
+            planned.append((
+                path,
+                template,
+                {
+                    "file": name,
+                    "status": "upgraded",
+                    "reason": "unmodified default starter replaced with --hooks-template",
+                },
+            ))
+            continue
         outcome = merge_user_hooks(
             template, current,
             kind="declarations" if name.endswith(".h") else "functions",
         )
-        if outcome["status"] == "merged":
-            _write(path, outcome["text"])
+        if outcome["status"] == "conflict":
+            source_desc = (
+                f"--hooks-template ({hooks_template})"
+                if hooks_template is not None
+                else "template"
+            )
+            rerun_hint = (
+                f"--force --hooks-template {hooks_template}"
+                if hooks_template is not None
+                else "--force"
+            )
+            raise CodegenError(
+                "E205",
+                f"cannot automatically merge {source_desc} "
+                f"into existing customized user/{name}: {outcome['reason']}. "
+                "Existing project files were left untouched and remain buildable. "
+                "Manual migration: back up your custom hooks in user/app_hooks.cpp "
+                "(and user/app_hooks.h), remove them, re-run export with "
+                f"{rerun_hint}, then port your custom logic.",
+            )
+        if (
+            name == "app_hooks.cpp"
+            and outcome["status"] == "preserved"
+            and outcome["reason"].startswith("legacy layout:")
+        ):
+            cpp_legacy_preserved = True
+        if (
+            name == "app_hooks.h"
+            and cpp_legacy_preserved
+            and outcome["status"] == "merged"
+        ):
+            outcome = {
+                "status": "preserved",
+                "text": current,
+                "added": [],
+                "preserved": outcome["preserved"],
+                "reason": "kept unchanged because app_hooks.cpp uses legacy layout",
+            }
+        write_text = outcome["text"] if outcome["status"] == "merged" else None
         entry: dict = {"file": name, "status": outcome["status"]}
         if outcome["added"]:
             entry["added_hooks"] = outcome["added"]
@@ -265,6 +401,12 @@ def _write_user_files(user: Path) -> list[dict]:
             entry["preserved_hooks"] = outcome["preserved"]
         if outcome["reason"]:
             entry["reason"] = outcome["reason"]
+        planned.append((path, write_text, entry))
+
+    report: list[dict] = []
+    for path, write_text, entry in planned:
+        if write_text is not None:
+            _write(path, write_text)
         report.append(entry)
 
     for path in sorted(user.iterdir()):
@@ -298,6 +440,7 @@ IDF_MAIN_CPP = """\
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs_flash.h"
 
 #include "private/utils.hpp"
 #include "brookesia/gui_lvgl.hpp"
@@ -342,6 +485,7 @@ public:
         const bool shown = jsonui_aot::screen_manager().show(screen);
         lv_obj_t *page = jsonui_aot::screen_manager().object(screen);
         if (shown) {
+            jsonui_aot::screen_manager().prewarm_all(nullptr);
             app_hooks_started();
         }
         gui::lvgl::unlock_thread();
@@ -410,6 +554,13 @@ extern "C" void app_main(void)
 {
     BROOKESIA_LOGI("=== Generated JSON UI IApp ===");
 
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nvs_err);
+
     auto &service_manager = service::ServiceManager::get_instance();
     BROOKESIA_CHECK_FALSE_EXIT(service_manager.init(), "Failed to initialize service manager");
     BROOKESIA_CHECK_FALSE_EXIT(service_manager.start(), "Failed to start service manager");
@@ -419,9 +570,9 @@ extern "C" void app_main(void)
 
     jsonui_set_action_handler([](const char *action, lv_obj_t *target, void *) {
         if (action != nullptr) {
-            jsonui_app_on_action(action, target);
             BROOKESIA_LOGI("Generated action: %1%", action);
             (void)jsonui_screen_navigate(action);
+            jsonui_app_on_action(action, target);
         }
     }, nullptr);
 
@@ -582,6 +733,7 @@ IDF_INTERACTION_MAIN_CPP = """\
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "nvs_flash.h"
 
 #include "lvgl.h"
 #include "lvgl_private.h"
@@ -1235,6 +1387,13 @@ extern "C" void app_main(void)
         "=== JSON UI interaction test: %1% ===", jsonui_interaction::kSample
     );
 
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nvs_err);
+
     auto &service_manager = service::ServiceManager::get_instance();
     BROOKESIA_CHECK_FALSE_EXIT(service_manager.init(), "Failed to initialize service manager");
     BROOKESIA_CHECK_FALSE_EXIT(service_manager.start(), "Failed to start service manager");
@@ -1248,8 +1407,8 @@ extern "C" void app_main(void)
 
     jsonui_set_action_handler([](const char *action, lv_obj_t *target, void *) {
         if (action != nullptr) {
-            jsonui_app_on_action(action, target);
             (void)jsonui_screen_navigate(action);
+            jsonui_app_on_action(action, target);
         }
     }, nullptr);
 
@@ -1666,9 +1825,39 @@ def _sanitize(name: str) -> str:
     return value
 
 
+REQUIRED_LVGL_FONT_DEFAULTS = (
+    "CONFIG_LV_FONT_MONTSERRAT_10=y",
+    "CONFIG_LV_FONT_MONTSERRAT_12=y",
+    "CONFIG_LV_FONT_MONTSERRAT_14=y",
+    "CONFIG_LV_FONT_MONTSERRAT_16=y",
+    "CONFIG_LV_FONT_MONTSERRAT_18=y",
+    "CONFIG_LV_FONT_MONTSERRAT_20=y",
+    "CONFIG_LV_FONT_MONTSERRAT_22=y",
+    "CONFIG_LV_FONT_MONTSERRAT_24=y",
+    "CONFIG_LV_FONT_MONTSERRAT_28=y",
+    "CONFIG_LV_FONT_MONTSERRAT_32=y",
+    "CONFIG_LV_FONT_MONTSERRAT_36=y",
+    "CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14=y",
+)
+
+
+def _ensure_lvgl_montserrat_fonts(sdkconfig_defaults_path: Path) -> None:
+    """Ensure Montserrat 10..36 and default Montserrat 14 are enabled so LVGL never falls back to UNSCII_8."""
+    existing = sdkconfig_defaults_path.read_text(encoding="utf-8") if sdkconfig_defaults_path.is_file() else ""
+    existing_lines = {line.strip() for line in existing.splitlines()}
+    missing = [line for line in REQUIRED_LVGL_FONT_DEFAULTS if line not in existing_lines]
+    if not missing:
+        return
+    prefix = existing if (not existing or existing.endswith("\n")) else existing + "\n"
+    addition = "\n# Ensure LVGL Montserrat fonts are enabled (avoid UNSCII_8 tofu boxes)\n" + "\n".join(missing) + "\n"
+    sdkconfig_defaults_path.write_text(prefix + addition, encoding="utf-8")
+
+
 BOARD_PROFILES = {
     "esp32_p4x_function_ev": {
         "target": "esp32p4",
+        "width": 1024,
+        "height": 600,
         "sdkconfig": "tools/jsonui_codegen/templates/device_idf/sdkconfig",
         "defaults": "tools/jsonui_codegen/templates/device_idf/sdkconfig.defaults",
         "target_defaults": "tools/jsonui_codegen/templates/device_idf/sdkconfig.defaults.esp32p4",
@@ -1676,6 +1865,17 @@ BOARD_PROFILES = {
     },
     "esp32_s31_korvo1": {
         "target": "esp32s31",
+        "width": 800,
+        "height": 480,
+        "sdkconfig": None,
+        "defaults": "tools/jsonui_codegen/templates/device_idf/sdkconfig.defaults",
+        "target_defaults": "examples/system/super/sdkconfig.defaults.esp32s31",
+        "experimental": False,
+    },
+    "esp32_s31_korvo_1": {
+        "target": "esp32s31",
+        "width": 800,
+        "height": 480,
         "sdkconfig": None,
         "defaults": "tools/jsonui_codegen/templates/device_idf/sdkconfig.defaults",
         "target_defaults": "examples/system/super/sdkconfig.defaults.esp32s31",
@@ -3104,6 +3304,8 @@ def export_project(
     font_set: Path | None = None,
     theme: Path | None = None,
     image_set: Path | None = None,
+    hooks_template: Path | None = None,
+    skip_littlefs_json: bool = False,
     _previous_out: Path | None | object = _PREVIOUS_OUT_DEFAULT,
     _confinement_roots: list[Path] | None = None,
 ) -> Path:
@@ -3171,7 +3373,10 @@ def export_project(
         )
         user = out / "user"
         user.mkdir(exist_ok=True)
-        user_report = _write_user_files(user)
+        user_report = _write_user_files(
+            user,
+            hooks_template=hooks_template.resolve() if hooks_template else None,
+        )
         _write(
             user / "upgrade-report.json",
             json.dumps(
@@ -3295,6 +3500,7 @@ def export_project(
         _copy(template / "idf_ext.py", idf / "idf_ext.py")
         _copy(template / "partitions_16m.csv", idf / "partitions_16m.csv")
         _copy(repo / profile["defaults"], idf / "sdkconfig.defaults")
+        _ensure_lvgl_montserrat_fonts(idf / "sdkconfig.defaults")
         _copy(repo / profile["target_defaults"], idf / f"sdkconfig.defaults.{target}")
         if profile["sdkconfig"] and (repo / profile["sdkconfig"]).is_file():
             _copy(repo / profile["sdkconfig"], idf / "sdkconfig")
@@ -3314,8 +3520,14 @@ def export_project(
 
         def _littlefs_ignore(directory: str, names: list[str]) -> set[str]:
             ignored = {n for n in names if n.endswith(".conflict")}
+            if skip_littlefs_json:
+                ignored.update(n for n in names if n.endswith(".json") and n != "root.aot.json")
             if Path(directory).resolve() == design_root:
                 ignored.update(n for n in names if n in top_level_skip)
+                if skip_littlefs_json:
+                    ignored.update(
+                        n for n in names if n in {"screens", "templates", "styles", "flows", "constants"}
+                    )
             return ignored
 
         shutil.copytree(

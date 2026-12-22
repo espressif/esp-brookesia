@@ -221,9 +221,17 @@ boost::json::object typed_props(const Node &node)
         break;
     case NodeType::Slider:
     case NodeType::ProgressBar:
-    case NodeType::Arc:
-        merge_object(props, describe_to_json(node.range_props));
+    case NodeType::Arc: {
+        auto range_json = describe_to_json(node.range_props);
+        if (range_json.is_object()) {
+            auto &obj = range_json.as_object();
+            if (node.type != NodeType::ProgressBar || !node.range_props.draggable) {
+                obj.erase("draggable");
+            }
+        }
+        merge_object(props, range_json);
         break;
+    }
     case NodeType::Dropdown:
         merge_object(props, describe_to_json(node.dropdown_props));
         break;

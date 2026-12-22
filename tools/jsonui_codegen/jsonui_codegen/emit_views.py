@@ -720,7 +720,7 @@ def _emit_transform(emitter, var: str, node: dict[str, Any], record: bool = True
 
 def emit_node(
     emitter, node: dict[str, Any], parent_var: str, is_root: bool = False,
-    emit_children: bool = True,
+    emit_children: bool = True, inside_button: bool = False,
 ) -> str:
     path = node.get("path", "")
     kind = node.get("type", "")
@@ -745,14 +745,93 @@ def emit_node(
     _emit_typed_props(emitter, var, node)
     _emit_layout(emitter, var, node)
     _emit_placement(emitter, var, node)
+    if kind.lower() == "switch":
+        emitter.emit(f"    lv_obj_set_style_radius({var}, LV_RADIUS_CIRCLE, LV_PART_MAIN);")
+        emitter.emit(f"    lv_obj_set_style_radius({var}, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);")
+        emitter.emit(f"    lv_obj_set_style_bg_opa({var}, LV_OPA_TRANSP, LV_PART_INDICATOR);")
+        emitter.emit(f"    lv_obj_set_style_bg_color({var}, lv_color_hex(0x2563EB), (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);")
+        emitter.emit(f"    lv_obj_set_style_bg_opa({var}, LV_OPA_COVER, (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);")
+        emitter.emit(f"    lv_obj_set_style_radius({var}, LV_RADIUS_CIRCLE, LV_PART_KNOB);")
+        emitter.emit(f"    lv_obj_set_style_bg_color({var}, lv_color_hex(0xFFFFFF), LV_PART_KNOB);")
+        emitter.emit(f"    lv_obj_set_style_bg_opa({var}, LV_OPA_COVER, LV_PART_KNOB);")
+        emitter.emit(f"    lv_obj_set_style_pad_all({var}, -3, LV_PART_KNOB);")
     emit_base_style(emitter, var, node)
+    is_draggable_bar = kind.lower() in ("bar", "progressbar") and (
+        node.get("draggable") is True or (node.get("props") or {}).get("draggable") is True
+    )
+    if is_draggable_bar:
+        setattr(emitter, "_uses_bar_drag", True)
+        bar_drag_cb = (
+            f"jsonui_{emitter.doc_name}_bar_drag_event_cb"
+            if getattr(emitter, "split_pages", False)
+            else "jsonui_bar_drag_event_cb"
+        )
+        if not getattr(emitter, "split_pages", False) and not getattr(emitter, "_bar_drag_helper_emitted", False):
+            setattr(emitter, "_bar_drag_helper_emitted", True)
+            emitter.file_scope.extend([
+                "static void jsonui_bar_drag_event_cb(lv_event_t *e)",
+                "{",
+                "    lv_obj_t *bar = lv_event_get_target_obj(e);",
+                "    lv_indev_t *indev = lv_indev_active();",
+                "    if (!bar || !indev) {",
+                "        return;",
+                "    }",
+                "    lv_point_t pt;",
+                "    lv_indev_get_point(indev, &pt);",
+                "    lv_area_t coords;",
+                "    lv_obj_get_coords(bar, &coords);",
+                "    int32_t w = lv_area_get_width(&coords);",
+                "    if (w <= 0) {",
+                "        return;",
+                "    }",
+                "    int32_t rel = pt.x - coords.x1;",
+                "    if (rel < 0) {",
+                "        rel = 0;",
+                "    }",
+                "    if (rel > w) {",
+                "        rel = w;",
+                "    }",
+                "    int32_t mn = lv_bar_get_min_value(bar);",
+                "    int32_t mx = lv_bar_get_max_value(bar);",
+                "    int32_t val = mn + (int32_t)(((int64_t)rel * (mx - mn) + w / 2) / w);",
+                "    if (val != lv_bar_get_value(bar)) {",
+                "        lv_bar_set_value(bar, val, LV_ANIM_OFF);",
+                "        lv_obj_send_event(bar, LV_EVENT_VALUE_CHANGED, NULL);",
+                "    }",
+                "}",
+                "",
+            ])
+        emitter.emit(f"    lv_obj_add_flag({var}, LV_OBJ_FLAG_CLICKABLE);")
+        emitter.emit(f"    lv_obj_remove_flag({var}, LV_OBJ_FLAG_SCROLLABLE);")
+        emitter.emit(f"    lv_obj_add_event_cb({var}, {bar_drag_cb}, LV_EVENT_PRESSING, NULL);")
+        emitter.emit(f"    lv_obj_add_event_cb({var}, {bar_drag_cb}, LV_EVENT_CLICKED, NULL);")
     _emit_transform(emitter, var, node)
 
     anim_specs = emit_animations(emitter, var, node)
     emit_events(emitter, var, node, anim_specs)
     emit_binding_calls(emitter, var, node)
 
+    _BUILTIN_INTERACTIVE_KINDS = {
+        "button", "btn",
+        "slider", "switch", "checkbox",
+        "textinput", "textarea",
+        "dropdown", "arc", "table", "keyboard",
+        "roller", "spinbox", "buttonmatrix", "calendar", "list", "menu", "tabview",
+    }
+    kind_lower = kind.lower()
+    is_button = kind_lower in ("button", "btn")
+    if (
+        kind_lower not in _BUILTIN_INTERACTIVE_KINDS
+        and not is_draggable_bar
+        and inside_button
+        and not (node.get("events") or [])
+    ):
+        emitter.emit(
+            f"    lv_obj_remove_flag({var}, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));"
+        )
+
+    child_inside_button = inside_button or is_button
     for child in node.get("children") or []:
         if emit_children:
-            emit_node(emitter, child, var, False)
+            emit_node(emitter, child, var, False, inside_button=child_inside_button)
     return var

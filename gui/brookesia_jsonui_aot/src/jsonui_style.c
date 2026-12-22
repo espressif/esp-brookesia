@@ -470,26 +470,40 @@ void jsonui_remove_prop(lv_obj_t *obj, int32_t prop, uint32_t selector)
     lv_obj_remove_local_style_prop(obj, (lv_style_prop_t)prop, selector);
 }
 
+static lv_style_t s_defaults_style;
+static lv_display_t *s_defaults_style_disp = NULL;
+static bool s_defaults_style_inited = false;
+
 void jsonui_style_defaults(lv_obj_t *obj)
 {
     const uint64_t start = profile_now_us();
-    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_margin_left(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_margin_right(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_margin_top(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_margin_bottom(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_offset_x(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_offset_y(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_line_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_image_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(obj, false, LV_PART_MAIN);
+    lv_display_t *disp = lv_display_get_default();
+    if (s_defaults_style_disp != disp || s_defaults_style_disp == NULL) {
+        if (s_defaults_style_inited) {
+            lv_style_reset(&s_defaults_style);
+        }
+        lv_style_init(&s_defaults_style);
+        s_defaults_style_inited = true;
+        lv_style_set_bg_opa(&s_defaults_style, LV_OPA_TRANSP);
+        lv_style_set_border_width(&s_defaults_style, 0);
+        lv_style_set_radius(&s_defaults_style, 0);
+        lv_style_set_pad_left(&s_defaults_style, 0);
+        lv_style_set_pad_right(&s_defaults_style, 0);
+        lv_style_set_pad_top(&s_defaults_style, 0);
+        lv_style_set_pad_bottom(&s_defaults_style, 0);
+        lv_style_set_margin_left(&s_defaults_style, 0);
+        lv_style_set_margin_right(&s_defaults_style, 0);
+        lv_style_set_margin_top(&s_defaults_style, 0);
+        lv_style_set_margin_bottom(&s_defaults_style, 0);
+        lv_style_set_shadow_width(&s_defaults_style, 0);
+        lv_style_set_shadow_offset_x(&s_defaults_style, 0);
+        lv_style_set_shadow_offset_y(&s_defaults_style, 0);
+        lv_style_set_opa(&s_defaults_style, LV_OPA_COVER);
+        lv_style_set_line_width(&s_defaults_style, 0);
+        lv_style_set_image_opa(&s_defaults_style, LV_OPA_COVER);
+        lv_style_set_clip_corner(&s_defaults_style, false);
+        s_defaults_style_disp = disp;
+    }
+    lv_obj_add_style(obj, &s_defaults_style, LV_PART_MAIN);
     jsonui_profile_add_style(profile_now_us() - start);
 }

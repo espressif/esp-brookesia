@@ -382,6 +382,18 @@ class EmitterTests(unittest.TestCase):
             pages = (Path(directory) / "jsonui_demo_pages.c").read_text(encoding="utf-8")
             self.assertNotIn("lv_obj_set_ext_click_area(", pages)
 
+    def test_button_children_clear_clickable_and_scrollable(self) -> None:
+        ir = document()
+        cta = ir["screens"][0]["root"]["children"][1]
+        cta["children"] = [node("/demo/cta/ico", "Container")]
+        with tempfile.TemporaryDirectory() as directory:
+            self.emit(ir, Path(directory))
+            pages = (Path(directory) / "jsonui_demo_pages.c").read_text(encoding="utf-8")
+            self.assertIn(
+                "lv_obj_remove_flag(n__demo_cta_ico, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));",
+                pages,
+            )
+
     def test_negative_click_area_fails_fast(self) -> None:
         ir = document()
         ir["screens"][0]["root"]["children"][0]["common"]["click_area"] = -1
@@ -849,6 +861,265 @@ class ExportProjectTests(unittest.TestCase):
             merged_text = (user / "app_hooks.cpp").read_text(encoding="utf-8")
             self.assertIn("// owned by the application", merged_text)
             self.assertIn("app_hooks_new_hook", merged_text)
+
+    def test_write_user_files_seeds_from_hooks_template(self) -> None:
+        from jsonui_codegen import export_project as ep
+
+        with tempfile.TemporaryDirectory() as directory:
+            user = Path(directory) / "user"
+            user.mkdir()
+            tmpl = Path(directory) / "custom_hooks.cpp"
+            tmpl.write_text("// custom starter hooks\n" + ep.HOOK_SOURCE, encoding="utf-8")
+            hdr = Path(directory) / "custom_hooks.h"
+            hdr.write_text(
+                ep.HOOK_HEADER.replace(
+                    "void app_hooks_init(void);",
+                    "void smart_home_register_backend(void (*cb)(const char *, const char *, int32_t, void *), void *);\n"
+                    "void app_hooks_init(void);",
+                ),
+                encoding="utf-8",
+            )
+            report = ep._write_user_files(user, hooks_template=tmpl)
+            source_report = next(item for item in report if item["file"] == "app_hooks.cpp")
+            header_report = next(item for item in report if item["file"] == "app_hooks.h")
+            self.assertEqual(source_report["status"], "added")
+            self.assertEqual(header_report["status"], "added")
+            self.assertIn("// custom starter hooks", (user / "app_hooks.cpp").read_text(encoding="utf-8"))
+            self.assertIn("smart_home_register_backend", (user / "app_hooks.h").read_text(encoding="utf-8"))
+
+    def test_upgrade_existing_header_preserves_multiline_declaration(self) -> None:
+        import shutil
+        import subprocess
+        from jsonui_codegen import export_project as ep
+
+        multiline_decl = (
+            "void smart_home_register_backend(\n"
+            "    void (*cb)(const char *entity_id, const char *attr, int32_t value, void *user_ctx),\n"
+            "    void *user_ctx);\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            user = Path(directory) / "user"
+            user.mkdir()
+            (user / "app_hooks.h").write_text(ep.HOOK_HEADER, encoding="utf-8")
+            (user / "app_hooks.cpp").write_text(ep.HOOK_SOURCE, encoding="utf-8")
+
+            tmpl = Path(directory) / "custom_hooks.cpp"
+            tmpl.write_text(ep.HOOK_SOURCE, encoding="utf-8")
+            hdr = Path(directory) / "custom_hooks.h"
+            hdr.write_text(
+                ep.HOOK_HEADER.replace(
+                    "void app_hooks_init(void);",
+                    multiline_decl + "void app_hooks_init(void);",
+                ),
+                encoding="utf-8",
+            )
+
+            report = ep._write_user_files(user, hooks_template=tmpl)
+            header_report = next(item for item in report if item["file"] == "app_hooks.h")
+            self.assertEqual(header_report["status"], "merged")
+            merged_hdr = (user / "app_hooks.h").read_text(encoding="utf-8")
+            self.assertIn(multiline_decl, merged_hdr)
+            self.assertEqual(merged_hdr.count("smart_home_register_backend"), 1)
+            self.assertNotIn("\n    void *user_ctx);\n\n", merged_hdr)
+
+            second_report = ep._write_user_files(user, hooks_template=tmpl)
+            second_hdr_report = next(item for item in second_report if item["file"] == "app_hooks.h")
+            self.assertEqual(second_hdr_report["status"], "preserved")
+            self.assertEqual(
+                (user / "app_hooks.h").read_text(encoding="utf-8").count("smart_home_register_backend"),
+                1,
+            )
+
+            cc = shutil.which("cc") or shutil.which("gcc")
+            if cc:
+                stub_dir = Path(directory) / "stubs"
+                stub_dir.mkdir()
+                (stub_dir / "lvgl.h").write_text(
+                    "#pragma once\n#include <stdint.h>\ntypedef struct _lv_obj_t lv_obj_t;\n",
+                    encoding="utf-8",
+                )
+                probe_c = Path(directory) / "probe.c"
+                probe_c.write_text('#include "app_hooks.h"\n', encoding="utf-8")
+                res = subprocess.run(
+                    [cc, "-fsyntax-only", f"-I{stub_dir}", f"-I{user}", str(probe_c)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 0, f"merged app_hooks.h failed to compile:\n{res.stderr}")
+
+    def test_hooks_template_upgrade_replaces_unmodified_starter_and_guards_custom_code(self) -> None:
+        import shutil
+        import subprocess
+        from jsonui_codegen import export_project as ep
+        from jsonui_codegen.errors import CodegenError
+
+        stateful_hdr = (
+            "#pragma once\n"
+            "#include <stdint.h>\n"
+            '#include "lvgl.h"\n'
+            "#ifdef __cplusplus\n"
+            'extern "C" {\n'
+            "#endif\n"
+            "/* jsonui:user-hooks-begin */\n"
+            "void custom_register_backend(\n"
+            "    void (*cb)(const char *id, int32_t value, void *ctx),\n"
+            "    void *ctx);\n"
+            "uint8_t app_hooks_wired_screen_mask(void);\n"
+            "void app_hooks_init(void);\n"
+            "void app_hooks_started(void);\n"
+            "void app_hooks_action(const char *action, lv_obj_t *target);\n"
+            "void app_hooks_stop(void);\n"
+            "/* jsonui:user-hooks-end */\n"
+            "#ifdef __cplusplus\n"
+            "}\n"
+            "#endif\n"
+        )
+        stateful_cpp = (
+            '#include "app_hooks.h"\n'
+            "namespace {\n"
+            "static void (*s_cb)(const char *, int32_t, void *) = nullptr;\n"
+            "static void *s_ctx = nullptr;\n"
+            "static uint8_t current_mask(void) { return 0x7FU; }\n"
+            "}\n"
+            'extern "C" {\n'
+            "/* jsonui:user-hooks-begin */\n"
+            "void custom_register_backend(\n"
+            "    void (*cb)(const char *id, int32_t value, void *ctx),\n"
+            "    void *ctx) { s_cb = cb; s_ctx = ctx; }\n"
+            "uint8_t app_hooks_wired_screen_mask(void) { return current_mask(); }\n"
+            "void app_hooks_init(void) {}\n"
+            "void app_hooks_started(void) {}\n"
+            "void app_hooks_action(const char *action, lv_obj_t *target) { (void)action; (void)target; }\n"
+            "void app_hooks_stop(void) {}\n"
+            "/* jsonui:user-hooks-end */\n"
+            "}\n"
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            tmpl_cpp = Path(directory) / "official_hooks.cpp"
+            tmpl_hdr = Path(directory) / "official_hooks.h"
+            tmpl_cpp.write_text(stateful_cpp, encoding="utf-8")
+            tmpl_hdr.write_text(stateful_hdr, encoding="utf-8")
+
+            stub_dir = Path(directory) / "stubs"
+            stub_dir.mkdir()
+            (stub_dir / "lvgl.h").write_text(
+                "#pragma once\ntypedef struct _lv_obj_t lv_obj_t;\n",
+                encoding="utf-8",
+            )
+            gxx = shutil.which("g++")
+
+            # Case 1: Unmodified default starter -> atomically upgraded to full template unit
+            user_plain = Path(directory) / "user_plain"
+            user_plain.mkdir()
+            (user_plain / "app_hooks.cpp").write_text(ep.HOOK_SOURCE, encoding="utf-8")
+            (user_plain / "app_hooks.h").write_text(ep.HOOK_HEADER, encoding="utf-8")
+
+            report = ep._write_user_files(user_plain, hooks_template=tmpl_cpp)
+            by_file = {item["file"]: item for item in report}
+            self.assertEqual(by_file["app_hooks.cpp"]["status"], "upgraded")
+            self.assertEqual(by_file["app_hooks.h"]["status"], "upgraded")
+            self.assertEqual((user_plain / "app_hooks.cpp").read_text(encoding="utf-8"), stateful_cpp)
+            self.assertEqual((user_plain / "app_hooks.h").read_text(encoding="utf-8"), stateful_hdr)
+            if gxx:
+                res = subprocess.run(
+                    [gxx, "-std=c++17", "-fsyntax-only", f"-I{stub_dir}", f"-I{user_plain}", str(user_plain / "app_hooks.cpp")],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, f"upgraded app_hooks.cpp failed to compile:\n{res.stderr}")
+
+            # Case 2: Customized user/app_hooks.cpp -> fail with E205, leave both files untouched & buildable
+            user_custom = Path(directory) / "user_custom"
+            user_custom.mkdir()
+            custom_cpp = ep.HOOK_SOURCE.replace(
+                "void app_hooks_init(void)\n{\n}",
+                "void app_hooks_init(void)\n{\n    // user custom logic\n}",
+            )
+            (user_custom / "app_hooks.cpp").write_text(custom_cpp, encoding="utf-8")
+            (user_custom / "app_hooks.h").write_text(ep.HOOK_HEADER, encoding="utf-8")
+
+            with self.assertRaises(CodegenError) as ctx:
+                ep._write_user_files(user_custom, hooks_template=tmpl_cpp)
+            self.assertEqual(ctx.exception.code, "E205")
+            self.assertIn("user/app_hooks.cpp", str(ctx.exception))
+            self.assertIn("Manual migration", str(ctx.exception))
+            self.assertEqual((user_custom / "app_hooks.cpp").read_text(encoding="utf-8"), custom_cpp)
+            self.assertEqual((user_custom / "app_hooks.h").read_text(encoding="utf-8"), ep.HOOK_HEADER)
+            if gxx:
+                res = subprocess.run(
+                    [gxx, "-std=c++17", "-fsyntax-only", f"-I{stub_dir}", f"-I{user_custom}", str(user_custom / "app_hooks.cpp")],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, f"preserved app_hooks.cpp failed to compile:\n{res.stderr}")
+
+            # Case 3: User customized hooks inside the same template -> preserved cleanly
+            customized_same = stateful_cpp.replace(
+                "void app_hooks_init(void) {}",
+                "void app_hooks_init(void) { /* edited inside same template */ }",
+            )
+            (user_plain / "app_hooks.cpp").write_text(customized_same, encoding="utf-8")
+            report3 = ep._write_user_files(user_plain, hooks_template=tmpl_cpp)
+            by_file3 = {item["file"]: item for item in report3}
+            self.assertEqual(by_file3["app_hooks.cpp"]["status"], "preserved")
+            self.assertIn("edited inside same template", (user_plain / "app_hooks.cpp").read_text(encoding="utf-8"))
+
+    def test_export_force_with_same_markerless_hooks_template_preserves_user_and_updates_aot(self) -> None:
+        import shutil
+
+        root = Path(__file__).resolve().parents[3]
+        sample_dir = root / "tools" / "jsonui_codegen" / "samples" / "hello"
+        markerless_tmpl_src = (
+            '#include "app_hooks.h"\n\n'
+            'extern "C" {\n'
+            "void app_hooks_init(void) { /* initial */ }\n"
+            "void app_hooks_started(void) {}\n"
+            "void app_hooks_action(const char *action, lv_obj_t *target) { (void)action; (void)target; }\n"
+            "void app_hooks_stop(void) {}\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            design_dir = Path(directory) / "hello_design"
+            shutil.copytree(sample_dir, design_dir)
+            doc = design_dir / "root.json"
+            tmpl = Path(directory) / "markerless_hooks.cpp"
+            tmpl.write_text(markerless_tmpl_src, encoding="utf-8")
+            out = Path(directory) / "exported_hello"
+
+            # First export with markerless custom hooks template
+            export_project(doc, out, name="hello", repo=root, hooks_template=tmpl)
+            pages_c = out / "generated" / "jsonui_hello_pages.c"
+            self.assertIn("Hello S31!", pages_c.read_text(encoding="utf-8"))
+
+            # User edits both user/app_hooks.cpp and the design JSON
+            hook_path = out / "user" / "app_hooks.cpp"
+            edited_hooks = hook_path.read_text(encoding="utf-8").replace(
+                "/* initial */",
+                "/* user startup edit */",
+            )
+            hook_path.write_text(edited_hooks, encoding="utf-8")
+            doc.write_text(
+                doc.read_text(encoding="utf-8").replace("Hello S31!", "Updated Markerless!"),
+                encoding="utf-8",
+            )
+
+            # Second export with --force and the same markerless template must succeed,
+            # regenerate AOT C with the design change, and preserve user/app_hooks.cpp byte-for-byte.
+            export_project(doc, out, name="hello", repo=root, force=True, hooks_template=tmpl)
+            self.assertEqual(hook_path.read_text(encoding="utf-8"), edited_hooks)
+            self.assertIn("Updated Markerless!", pages_c.read_text(encoding="utf-8"))
+            report = json.loads((out / "user" / "upgrade-report.json").read_text(encoding="utf-8"))
+            by_file = {item["file"]: item for item in report["files"]}
+            self.assertEqual(by_file["app_hooks.cpp"]["status"], "preserved")
+
+    def test_exported_idf_shell_initializes_nvs(self) -> None:
+        from jsonui_codegen import export_project as ep
+
+        for name, src in (("IDF_MAIN_CPP", ep.IDF_MAIN_CPP), ("IDF_INTERACTION_MAIN_CPP", ep.IDF_INTERACTION_MAIN_CPP)):
+            self.assertIn('#include "nvs_flash.h"', src, name)
+            self.assertIn("nvs_flash_init()", src, name)
+            self.assertIn("ESP_ERR_NVS_NO_FREE_PAGES", src, name)
+            self.assertIn("ESP_ERR_NVS_NEW_VERSION_FOUND", src, name)
+            self.assertIn("nvs_flash_erase()", src, name)
 
     def test_export_copies_referenced_images_into_design(self) -> None:
         from jsonui_codegen.export_project import _copy_referenced_images
@@ -1332,6 +1603,189 @@ class ExportStagingTest(unittest.TestCase):
         self.assertEqual(saved["resolved_image"]["fallback_srcs"], [str(logical / "images" / "icon.png")])
         self.assertEqual(saved["screens"][0]["id"], str(scratch))
         self.assertNotIn("jsonui-export-input-", saved["images"][0]["src"])
+
+
+class InteractionAndBoardProfileTests(unittest.TestCase):
+    def test_switch_emits_transparent_indicator_default_and_draggable_bar(self) -> None:
+        ir = {
+            "schema": "jsonui-ir/1",
+            "screens": [
+                {
+                    "id": "home",
+                    "route": "/",
+                    "root": node(
+                        "/home",
+                        "Screen",
+                        children=[
+                            node("/home/sw", "Switch"),
+                            node("/home/progress", "ProgressBar", props={"draggable": True}),
+                        ],
+                    ),
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            Emitter("demo", ir, default_rules(), out).write()
+            c_src = (out / "jsonui_demo_pages.c").read_text(encoding="utf-8")
+        self.assertIn("lv_obj_set_style_bg_opa(", c_src)
+        self.assertIn("LV_OPA_TRANSP, LV_PART_INDICATOR", c_src)
+        self.assertIn("static void jsonui_bar_drag_event_cb(lv_event_t *e)", c_src)
+        self.assertIn("LV_EVENT_VALUE_CHANGED", c_src)
+        self.assertIn("lv_obj_add_event_cb(", c_src)
+
+    def test_ensure_lvgl_montserrat_fonts_idempotent(self) -> None:
+        from jsonui_codegen.export_project import (
+            BOARD_PROFILES,
+            REQUIRED_LVGL_FONT_DEFAULTS,
+            _ensure_lvgl_montserrat_fonts,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = Path(directory) / "sdkconfig.defaults"
+            cfg.write_text("CONFIG_LV_CONF_MINIMAL=y\n", encoding="utf-8")
+            _ensure_lvgl_montserrat_fonts(cfg)
+            first = cfg.read_text(encoding="utf-8")
+            for req in REQUIRED_LVGL_FONT_DEFAULTS:
+                self.assertIn(req, first)
+            _ensure_lvgl_montserrat_fonts(cfg)
+            self.assertEqual(cfg.read_text(encoding="utf-8"), first)
+
+        self.assertEqual(BOARD_PROFILES["esp32_p4x_function_ev"]["width"], 1024)
+        self.assertEqual(BOARD_PROFILES["esp32_p4x_function_ev"]["height"], 600)
+        self.assertEqual(BOARD_PROFILES["esp32_s31_korvo1"]["width"], 800)
+        self.assertEqual(BOARD_PROFILES["esp32_s31_korvo1"]["height"], 480)
+        self.assertEqual(BOARD_PROFILES["esp32_s31_korvo_1"]["target"], "esp32s31")
+
+    def test_cli_export_parses_skip_littlefs_json(self) -> None:
+        from jsonui_codegen.cli import build_parser
+
+        parser = build_parser()
+        args = parser.parse_args(["export", "--doc", "root.json", "--out", "out", "--skip-littlefs-json"])
+        self.assertTrue(args.skip_littlefs_json)
+        args_default = parser.parse_args(["export", "--doc", "root.json", "--out", "out"])
+        self.assertFalse(args_default.skip_littlefs_json)
+
+    def test_button_child_cleanup_preserves_builtin_interactive_widgets(self) -> None:
+        btn = node(
+            "/home/card_btn",
+            "Button",
+            children=[
+                node("/home/card_btn/title_lbl", "Label", props={"text": "Title"}),
+                node("/home/card_btn/deco_box", "Container"),
+                node("/home/card_btn/bright_slider", "Slider", props={"min": 0, "max": 100, "value": 50}),
+                node("/home/card_btn/power_sw", "Switch", props={"checked": True}),
+                node("/home/card_btn/remember_cb", "Checkbox", props={"text": "Remember", "checked": False}),
+                node("/home/card_btn/pwd_input", "TextInput", props={"text": "", "placeholder": "Pass"}),
+            ],
+        )
+        screen = node("/home", "Screen", children=[btn])
+        ir = {
+            "schema": "jsonui-ir/1",
+            "screens": [{"id": "home", "route": "/", "root": screen}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            Emitter("btn_test", ir, default_rules(), out).write()
+            c_src = (out / "jsonui_btn_test_pages.c").read_text(encoding="utf-8")
+
+        def _var_for_create(fn_name: str) -> str:
+            for line in c_src.splitlines():
+                if f"= {fn_name}(" in line:
+                    return line.split("=")[0].strip().split()[-1].lstrip("*")
+            raise AssertionError(f"missing {fn_name}")
+
+        # Decorative children inside Button have CLICKABLE|SCROLLABLE stripped
+        lbl_var = _var_for_create("lv_label_create")
+        self.assertIn(
+            f"lv_obj_remove_flag({lbl_var}, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));",
+            c_src,
+        )
+        # Built-in interactive widgets inside Button keep CLICKABLE
+        for fn_name in ("lv_slider_create", "lv_switch_create", "lv_checkbox_create", "lv_textarea_create"):
+            w_var = _var_for_create(fn_name)
+            self.assertNotIn(
+                f"lv_obj_remove_flag({w_var}, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));",
+                c_src,
+            )
+
+    def test_exported_action_handler_navigates_before_hooks(self) -> None:
+        from jsonui_codegen import export_project as ep
+
+        for tpl_name in ("IDF_MAIN_CPP", "IDF_INTERACTION_MAIN_CPP"):
+            tpl = getattr(ep, tpl_name)
+            nav_idx = tpl.find("jsonui_screen_navigate(action)")
+            hook_idx = tpl.find("jsonui_app_on_action(action, target)")
+            self.assertNotEqual(nav_idx, -1, msg=f"{tpl_name} missing navigate")
+            self.assertNotEqual(hook_idx, -1, msg=f"{tpl_name} missing hook")
+            self.assertLess(nav_idx, hook_idx, msg=f"{tpl_name} must navigate before hooks")
+
+    def test_split_pages_emits_per_screen_units_and_shared_helpers(self) -> None:
+        from jsonui_codegen.cli import build_parser
+
+        parser = build_parser()
+        args = parser.parse_args(["build", "--doc", "root.json", "--out", "out", "--split-pages"])
+        self.assertTrue(args.split_pages)
+        args_emit = parser.parse_args(["emit", "--ir", "ir.json", "--out", "out", "--split-pages"])
+        self.assertTrue(args_emit.split_pages)
+        args_default = parser.parse_args(["build", "--doc", "root.json", "--out", "out"])
+        self.assertFalse(args_default.split_pages)
+
+        screen_a = node(
+            "/home",
+            "Screen",
+            children=[
+                node("/home/bar_a", "ProgressBar", props={"min": 0, "max": 100, "value": 40, "draggable": True}),
+            ],
+        )
+        screen_b = node(
+            "/settings",
+            "Screen",
+            children=[
+                node("/settings/bar_b", "ProgressBar", props={"min": 0, "max": 100, "value": 75, "draggable": True}),
+            ],
+        )
+        ir = {
+            "schema": "jsonui-ir/1",
+            "screens": [
+                {"id": "home", "route": "/", "root": screen_a},
+                {"id": "settings", "route": "/settings", "root": screen_b},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            stale = out / "jsonui_demo_pages.c"
+            stale.write_text("/* stale */\n", encoding="utf-8")
+            Emitter("demo", ir, default_rules(), out, split_pages=True).write()
+
+            self.assertFalse(stale.exists(), "split_pages must remove stale monolithic pages.c")
+            common_h = (out / "jsonui_demo_pages_common.h").read_text(encoding="utf-8")
+            common_c = (out / "jsonui_demo_pages_common.c").read_text(encoding="utf-8")
+            page_home = (out / "jsonui_demo_page_home.c").read_text(encoding="utf-8")
+            page_settings = (out / "jsonui_demo_page_settings.c").read_text(encoding="utf-8")
+            file_list = (out / "file_list_gen.cmake").read_text(encoding="utf-8")
+
+            self.assertIn("void jsonui_demo_bar_drag_event_cb(lv_event_t *e);", common_h)
+            self.assertIn("void jsonui_demo_bar_drag_event_cb(lv_event_t *e)", common_c)
+            self.assertIn("const jsonui_perf_t *demo_perf(void)", common_c)
+            self.assertIn('#include "jsonui_demo_pages_common.h"', page_home)
+            self.assertIn('#include "jsonui_demo_pages_common.h"', page_settings)
+            self.assertNotIn("static void jsonui_bar_drag_event_cb", page_home)
+            self.assertNotIn("static void jsonui_bar_drag_event_cb", page_settings)
+            self.assertIn("jsonui_demo_bar_drag_event_cb", page_home)
+            self.assertIn("jsonui_demo_bar_drag_event_cb", page_settings)
+            self.assertIn("jsonui_demo_pages_common.c", file_list)
+            self.assertIn("jsonui_demo_page_home.c", file_list)
+            self.assertIn("jsonui_demo_page_settings.c", file_list)
+            self.assertNotIn("jsonui_demo_pages.c", file_list)
+
+            # Switching back to monolithic mode removes stale split-page artifacts
+            Emitter("demo", ir, default_rules(), out, split_pages=False).write()
+            self.assertTrue((out / "jsonui_demo_pages.c").is_file())
+            self.assertFalse((out / "jsonui_demo_pages_common.h").exists())
+            self.assertFalse((out / "jsonui_demo_pages_common.c").exists())
+            self.assertFalse((out / "jsonui_demo_page_home.c").exists())
+            self.assertFalse((out / "jsonui_demo_page_settings.c").exists())
 
 
 if __name__ == "__main__":
