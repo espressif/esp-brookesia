@@ -54,6 +54,7 @@ jobs:
             gui/brookesia_gui_lvgl;
             service/agent/brookesia_agent_manager;
             service/network/brookesia_service_http;
+            app/brookesia_app_smart_home;
             system/brookesia_system_super;
             app/brookesia_app_store;
             service/agent/brookesia_agent_coze;

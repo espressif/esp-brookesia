@@ -4,10 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "brookesia/app_smart_home/app.hpp"
 
 #include "sdkconfig.h"
 #include "lvgl/log.hpp"
@@ -202,7 +205,8 @@ void run_keyboard_overlay_test(system::super::System &system)
 
 #if CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_LAUNCH_TEST || \
     CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_TOUCH_TAP_TEST || \
-    CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_STORE_FREEZE_TEST
+    CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_APP_STORE_FREEZE_TEST || \
+    CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST
 namespace {
 
 bool object_has_label(lv_obj_t *obj, const char *text)
@@ -631,6 +635,174 @@ void run_app_store_freeze_test(system::super::System &system)
 }
 #endif
 
+#if CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST
+void log_home_check(const char *name, bool value)
+{
+    BROOKESIA_LOGI("smart home test: %1%=%2%", name, value ? "PASS" : "FAIL");
+}
+
+bool home_screen_has_label(const char *text)
+{
+    gui::lvgl::lock_thread();
+    const bool found = object_has_label(lv_screen_active(), text);
+    gui::lvgl::unlock_thread();
+    return found;
+}
+
+lv_obj_t *find_tagged(lv_obj_t *obj, uintptr_t tag)
+{
+    if (obj == nullptr) {
+        return nullptr;
+    }
+    if (reinterpret_cast<uintptr_t>(lv_obj_get_user_data(obj)) == tag) {
+        return obj;
+    }
+    const uint32_t count = lv_obj_get_child_count(obj);
+    for (uint32_t index = 0; index < count; ++index) {
+        if (lv_obj_t *found = find_tagged(lv_obj_get_child(obj, index), tag)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/* Card titles live in the grid. Category tabs and the sidebar reuse the same
+ * strings on buttons, so those controls must not satisfy a card assertion. */
+bool home_grid_has_label(const char *text)
+{
+    gui::lvgl::lock_thread();
+    lv_obj_t *grid = find_tagged(lv_screen_active(), app::smart_home::kSmartHomeGridTag);
+    const bool found = grid != nullptr && object_has_label(grid, text);
+    gui::lvgl::unlock_thread();
+    return found;
+}
+
+bool home_header_title_is(const char *text)
+{
+    gui::lvgl::lock_thread();
+    lv_obj_t *title = find_tagged(lv_screen_active(), app::smart_home::kSmartHomeTitleTag);
+    const char *label = title != nullptr && lv_obj_check_type(title, &lv_label_class)
+                        ? lv_label_get_text(title) : nullptr;
+    const bool found = label != nullptr && std::strcmp(label, text) == 0;
+    gui::lvgl::unlock_thread();
+    return found;
+}
+
+/* Poll for a label until it appears or the deadline expires. The first grid
+ * build can settle a little later on a larger panel, so a single fixed-delay
+ * snapshot is not a reliable render check. */
+bool home_wait_for_label(const char *text, int timeout_ms)
+{
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (home_screen_has_label(text)) {
+            return true;
+        }
+        boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+    }
+    return home_screen_has_label(text);
+}
+
+/* Open the Smart Home native dashboard through start_app, verify the dashboard
+ * chrome and a room-specific card render, drive a room switch through the real
+ * touch pipeline (tap the Bedroom nav button), confirm the grid rebuilds for the
+ * new room, then stop the app and verify the launcher home is restored. */
+void run_smart_home_test(system::super::System &system)
+{
+    std::optional<system::core::AppInfo> panel;
+    for (const auto &app : system.list_apps()) {
+        if (app.manifest.id == "smart_home") {
+            panel = app;
+            break;
+        }
+    }
+    if (!panel) {
+        BROOKESIA_LOGW("smart home test: app is not installed");
+        BROOKESIA_LOGI("smart home test: RESULT=FAIL");
+        return;
+    }
+
+    auto start = system.start_app(panel->app_id);
+    boost::this_thread::sleep_for(boost::chrono::milliseconds(1500));
+    auto active = system.get_active_app();
+    const bool foreground = active.has_value() && active->app_id == panel->app_id;
+
+    const bool brand_label = home_screen_has_label("SMART HOME");
+    const bool room_title = home_header_title_is("Living Room");
+    const bool living_card = home_wait_for_label("Living Room Light", 4000);
+    bool climate_card = false;
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4000);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (home_grid_has_label("Climate")) {
+                climate_card = true;
+                break;
+            }
+            boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+        }
+        if (!climate_card) {
+            climate_card = home_grid_has_label("Climate");
+        }
+    }
+
+    /* Switch rooms through the real touch pipeline. The Bedroom nav button is a
+     * lv_button labelled "Bedroom"; after the tap the grid rebuilds with the
+     * Bedroom cards ("Bedroom Light") and the Living Room cards disappear. Retry
+     * a few times so a GUI-strand-starved press does not fail the check. */
+    bool bedroom_switched = false;
+    int32_t tap_x = 0;
+    int32_t tap_y = 0;
+    const bool nav_found = button_center("Bedroom", tap_x, tap_y);
+    if (nav_found) {
+        auto &display_service = service::Display::get_instance();
+        const auto &output_name = Display::get_instance().output_name();
+        boost::this_thread::sleep_for(boost::chrono::milliseconds(1000));
+        for (int attempt = 0; attempt < 3 && !bedroom_switched; ++attempt) {
+            if (attempt > 0) {
+                button_center("Bedroom", tap_x, tap_y);
+            }
+            inject_tap(display_service, output_name, tap_x, tap_y);
+            const auto deadline = std::chrono::steady_clock::now() +
+                                  std::chrono::milliseconds(3000);
+            while (std::chrono::steady_clock::now() < deadline) {
+                boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+                if (home_screen_has_label("Bedroom Light")) {
+                    bedroom_switched = true;
+                    break;
+                }
+            }
+        }
+    }
+    const bool bedroom_title = home_header_title_is("Bedroom");
+    const bool living_gone = !home_screen_has_label("Living Room Light");
+
+    auto stop = system.stop_app(panel->app_id);
+    boost::this_thread::sleep_for(boost::chrono::milliseconds(1500));
+    auto restored = system.get_active_app();
+    const bool home_restored = restored.has_value() &&
+                               restored->manifest.id.rfind("brookesia.system.super.", 0) == 0;
+
+    log_home_check("start", start.has_value());
+    log_home_check("foreground", foreground);
+    log_home_check("brand_label", brand_label);
+    log_home_check("room_title", room_title);
+    log_home_check("living_card", living_card);
+    log_home_check("climate_card", climate_card);
+    log_home_check("nav_found", nav_found);
+    log_home_check("bedroom_switched", bedroom_switched);
+    log_home_check("bedroom_title", bedroom_title);
+    log_home_check("living_gone", living_gone);
+    log_home_check("stop", stop.has_value());
+    log_home_check("home_restored", home_restored);
+
+    const bool pass = start.has_value() && foreground && brand_label && room_title &&
+                      living_card && climate_card && nav_found && bedroom_switched &&
+                      bedroom_title && living_gone && stop.has_value() && home_restored;
+    BROOKESIA_LOGI("smart home test: RESULT=%1%", pass ? "PASS" : "FAIL");
+}
+#endif
+
 } // namespace
 #endif
 
@@ -705,6 +877,10 @@ extern "C" void app_main(void)
         run_app_store_freeze_test(*system_instance);
 #elif CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_TOUCH_TAP_TEST
         run_touch_tap_test(*system_instance);
+#endif
+
+#if CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST
+        run_smart_home_test(*system_instance);
 #endif
 
         BROOKESIA_LOGI("=== System Example Completed ===");

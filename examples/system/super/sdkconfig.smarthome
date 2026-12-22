@@ -1,0 +1,5 @@
+# Smart Home on-device test overlay. LVGL chart/font dependencies are selected
+# by BROOKESIA_APP_SMART_HOME_ENABLE, so this fragment only opts into the app
+# and the board test.
+CONFIG_BROOKESIA_APP_SMART_HOME_ENABLE=y
+CONFIG_BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST=y

@@ -1,0 +1,23 @@
+version: "0.8.0"
+description: Smart Home native LVGL9 dashboard app (Smart Home control panel port).
+url: https://github.com/espressif/esp-brookesia/tree/master/app/brookesia_app_smart_home
+repository: https://github.com/espressif/esp-brookesia.git
+issues: https://github.com/espressif/esp-brookesia/issues
+dependencies:
+  espressif/cjson:
+    version: "^1.7.19"
+  espressif/brookesia_jsonui_aot:
+    version: "0.8.*"
+    override_path: ../../gui/brookesia_jsonui_aot
+  espressif/brookesia_gui_lvgl:
+    version: "0.8.*"
+    override_path: ../../gui/brookesia_gui_lvgl
+  espressif/brookesia_system_core:
+    version: ">=0.8.9,<0.9"
+    override_path: ../../system/brookesia_system_core
+  espressif/brookesia_lib_utils:
+    version: ">=0.8.5,<0.9"
+    override_path: ../../utils/brookesia_lib_utils
+  espressif/brookesia_service_helper:
+    version: "0.8.*"
+    override_path: ../../service/framework/brookesia_service_helper

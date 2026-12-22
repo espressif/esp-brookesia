@@ -1,0 +1,15 @@
+menu "ESP-Brookesia: Smart Home app"
+    config BROOKESIA_APP_SMART_HOME_ENABLE
+        bool "Enable the Smart Home native dashboard app"
+        default y
+        select LV_USE_CHART
+        select LV_FONT_MONTSERRAT_12
+        select LV_FONT_MONTSERRAT_14
+        select LV_FONT_MONTSERRAT_16
+        select LV_FONT_MONTSERRAT_20
+        select LV_FONT_MONTSERRAT_28
+        help
+            Builds the hand-written LVGL9 smart-home dashboard and registers it
+            as an IApp through the normal app provider registry. Disable it to
+            exclude the Smart Home tile from the firmware.
+endmenu

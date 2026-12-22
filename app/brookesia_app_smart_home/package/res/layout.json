@@ -1,0 +1,163 @@
+{
+  "app_name": "SMART HOME",
+  "subtitle": "Smart Home",
+  "sidebar_width": 150,
+  "header_height": 48,
+  "theme": {
+    "bg_color": "#121212",
+    "card_bg": "#262626",
+    "border": "#3D3D3D",
+    "primary": "#FFA726",
+    "primary_light": "#FFE082",
+    "text": "#FFFFFF",
+    "text_sec": "#E0E0E0",
+    "text_ter": "#BDBDBD",
+    "success": "#69F0AE",
+    "off": "#78909C",
+    "card_radius": 12,
+    "card_opa": 255
+  },
+  "grid": {
+    "padding": 16,
+    "gap": 12,
+    "base_width": 303,
+    "base_height": 120
+  },
+  "rooms": [
+    {
+      "id": "living_room",
+      "name": "Living Room",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Living Room Light", "entity_id": "light.living_room", "on": true, "brightness": 80, "color_temp": 45 },
+        { "type": "climate", "span": 1, "title": "Climate", "entity_id": "climate.living_room", "setpoint": 24, "mode": "heat" },
+        { "type": "time", "span": 1, "title": "Clock", "entity_id": "sensor.clock", "value": 1794992400 },
+        { "type": "energy", "span": 2, "title": "Energy Usage", "entity_id": "sensor.energy_today", "value": 12.4, "unit": "kWh", "history": [3.2, 4.1, 3.8, 5.0, 6.2, 5.5, 7.1] },
+        { "type": "curtain", "span": 1, "title": "Curtain", "entity_id": "cover.living_room", "percent": 60 },
+        { "type": "media", "span": 2, "title": "Media Player", "entity_id": "media_player.living_room", "track": "Midnight City", "artist": "M83", "playing": true, "progress": 35 },
+        { "type": "sensor", "span": 1, "title": "Temperature", "entity_id": "sensor.living_room_temp", "value": 23.5, "unit": "°C", "history": [22.1, 22.8, 23.0, 23.5, 23.2, 23.5] },
+        { "type": "weather", "span": 1, "title": "Weather", "entity_id": "weather.home", "temp": 26, "condition": "Sunny", "humidity": 58, "aqi": 42, "wind_bearing": 315, "wind_speed": 8 },
+        { "type": "universal", "span": 1, "title": "Air Quality", "entity_id": "sensor.air_quality", "icon": "eye", "value": 42, "unit": " AQI", "on": true },
+        { "type": "socket", "span": 1, "title": "TV Socket", "entity_id": "switch.living_room_tv", "on": true, "value": 120, "unit": "W" },
+        { "type": "illuminance", "span": 1, "title": "Illuminance", "entity_id": "sensor.living_room_lux", "value": 320, "unit": "lx" },
+        { "type": "motion", "span": 1, "title": "Motion", "entity_id": "binary_sensor.living_room_motion", "on": false },
+        { "type": "max_player", "span": 2, "title": "Max Player", "entity_id": "media_player.living_room_max", "track": "Midnight City", "artist": "M83", "playing": true, "progress": 35, "volume": 65 },
+        { "type": "daily_quote", "span": 2, "title": "Daily Quote", "entity_id": "sensor.daily_quote", "track": "The best way to predict the future is to invent it.", "artist": "Alan Kay" },
+        { "type": "script_panel", "span": 2, "title": "Scripts", "entity_id": "script.panel", "scripts": [
+          { "entity_id": "script.movie_night", "name": "Movie Night" },
+          { "entity_id": "script.good_morning", "name": "Good Morning" },
+          { "entity_id": "script.away_mode", "name": "Away Mode" },
+          { "entity_id": "script.party", "name": "Party" }
+        ] },
+        { "type": "universal", "span": 2, "title": "Room Entities", "entity_id": "group.living_room", "icon": "list", "groups": [
+          { "name": "Sensors", "entities": [
+            { "entity_id": "sensor.living_room_temp", "name": "Temp" },
+            { "entity_id": "sensor.energy_today", "name": "Energy" }
+          ] },
+          { "name": "Switches", "entities": [
+            { "entity_id": "switch.living_room_tv", "name": "TV" },
+            { "entity_id": "light.living_room", "name": "Light" }
+          ] }
+        ] },
+        { "type": "light_overview", "span": 2, "title": "Light Overview", "entity_id": "group.all_lights", "members": [
+          { "entity_id": "light.living_room", "name": "Living Room" },
+          { "entity_id": "light.bedroom", "name": "Bedroom" },
+          { "entity_id": "light.kitchen", "name": "Kitchen" },
+          { "entity_id": "light.office", "name": "Office" }
+        ] },
+        { "type": "family", "span": 2, "title": "Family", "entity_id": "group.family", "members": [
+          { "entity_id": "person.alice", "name": "Alice", "initial": { "on": true } },
+          { "entity_id": "person.bob", "name": "Bob", "initial": { "on": false } },
+          { "entity_id": "person.carol", "name": "Carol", "initial": { "on": true } },
+          { "entity_id": "person.dave", "name": "Dave", "initial": { "on": false } }
+        ] }
+      ]
+    },
+    {
+      "id": "bedroom",
+      "name": "Bedroom",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Bedroom Light", "entity_id": "light.bedroom", "on": false, "brightness": 40, "color_temp": 70 },
+        { "type": "climate", "span": 1, "title": "Climate", "entity_id": "climate.bedroom", "setpoint": 22, "mode": "auto" },
+        { "type": "curtain", "span": 1, "title": "Curtain", "entity_id": "cover.bedroom", "percent": 0 },
+        { "type": "sensor", "span": 1, "title": "Humidity", "entity_id": "sensor.bedroom_humidity", "value": 58, "unit": "%", "history": [55, 56, 57, 58, 58, 58] },
+        { "type": "socket", "span": 1, "title": "Socket", "entity_id": "switch.bedroom_socket", "on": true, "value": 60, "unit": "W" },
+        { "type": "media", "span": 2, "title": "Media Player", "entity_id": "media_player.bedroom", "track": "Weightless", "artist": "Marconi Union", "playing": false, "progress": 12 },
+        { "type": "scene", "span": 1, "title": "Good Night", "entity_id": "scene.good_night", "on": false },
+        { "type": "mini_player", "span": 1, "title": "Bedside Player", "entity_id": "media_player.bedroom_mini", "track": "Weightless", "artist": "Marconi Union", "playing": false, "progress": 12 },
+        { "type": "motion", "span": 1, "title": "Motion", "entity_id": "binary_sensor.bedroom_motion", "on": false }
+      ]
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Kitchen Light", "entity_id": "light.kitchen", "on": true, "brightness": 90, "color_temp": 35 },
+        { "type": "socket", "span": 1, "title": "Socket", "entity_id": "switch.kitchen_socket", "on": false, "value": 0, "unit": "W" },
+        { "type": "sensor", "span": 1, "title": "Temperature", "entity_id": "sensor.kitchen_temp", "value": 24.1, "unit": "°C", "history": [23.0, 23.4, 23.8, 24.1, 24.0, 24.1] },
+        { "type": "sensor", "span": 1, "title": "Humidity", "entity_id": "sensor.kitchen_humidity", "value": 52, "unit": "%", "history": [50, 51, 52, 52, 51, 52] },
+        { "type": "weather", "span": 1, "title": "Weather", "entity_id": "weather.kitchen", "temp": 26, "condition": "Sunny", "humidity": 58, "aqi": 38, "wind_bearing": 0, "wind_speed": 5 },
+        { "type": "media", "span": 2, "title": "Media Player", "entity_id": "media_player.kitchen", "track": "Morning Jazz", "artist": "Playlist", "playing": true, "progress": 60 },
+        { "type": "water_purifier", "span": 1, "title": "Water Purifier", "entity_id": "sensor.water_purifier", "on": true, "value": 42, "unit": "ppm", "percent": 86 }
+      ]
+    },
+    {
+      "id": "bathroom",
+      "name": "Bathroom",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Bathroom Light", "entity_id": "light.bathroom", "on": false, "brightness": 60, "color_temp": 55 },
+        { "type": "socket", "span": 1, "title": "Socket", "entity_id": "switch.bathroom_socket", "on": true, "value": 85, "unit": "W" },
+        { "type": "sensor", "span": 1, "title": "Humidity", "entity_id": "sensor.bathroom_humidity", "value": 66, "unit": "%", "history": [64, 65, 66, 66, 67, 66] },
+        { "type": "sensor", "span": 1, "title": "Temperature", "entity_id": "sensor.bathroom_temp", "value": 25.0, "unit": "°C", "history": [24.2, 24.6, 25.0, 25.0, 24.8, 25.0] },
+        { "type": "climate", "span": 1, "title": "Climate", "entity_id": "climate.bathroom", "setpoint": 26, "mode": "heat" },
+        { "type": "weather", "span": 1, "title": "Weather", "entity_id": "weather.bathroom", "temp": 26, "condition": "Sunny", "humidity": 58, "aqi": 45, "wind_bearing": 45, "wind_speed": 6 }
+      ]
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Office Light", "entity_id": "light.office", "on": true, "brightness": 85, "color_temp": 40 },
+        { "type": "climate", "span": 1, "title": "Climate", "entity_id": "climate.office", "setpoint": 23, "mode": "cool" },
+        { "type": "sensor", "span": 1, "title": "Temperature", "entity_id": "sensor.office_temp", "value": 22.8, "unit": "°C", "history": [22.0, 22.3, 22.6, 22.8, 22.7, 22.8] },
+        { "type": "media", "span": 2, "title": "Media Player", "entity_id": "media_player.office", "track": "Deep Work", "artist": "Focus Playlist", "playing": true, "progress": 20 },
+        { "type": "scene", "span": 1, "title": "Focus", "entity_id": "scene.focus", "on": false },
+        { "type": "server", "span": 1, "title": "Home Server", "entity_id": "binary_sensor.home_server", "on": true, "value": 34, "unit": "%" },
+        { "type": "nas", "span": 1, "title": "NAS Storage", "entity_id": "sensor.nas_usage", "percent": 42, "value": 3.4, "unit": "TB" },
+        { "type": "mini_player", "span": 1, "title": "Desk Player", "entity_id": "media_player.office_mini", "track": "Deep Work", "artist": "Focus", "playing": true, "progress": 20 },
+        { "type": "electricity", "span": 1, "title": "Home Power", "entity_id": "sensor.home_power", "value": 1100, "unit": "W", "voltage": 220, "current": 5.0 },
+        { "type": "router", "span": 1, "title": "Router", "entity_id": "binary_sensor.router", "on": true, "value": 126.5, "unit": "h", "percent": 35 },
+        { "type": "pve", "span": 2, "title": "PVE Server", "entity_id": "sensor.pve_host", "members": [
+          { "entity_id": "binary_sensor.vm_web", "name": "Web Server", "initial": { "on": true, "value": 34 } },
+          { "entity_id": "binary_sensor.vm_db", "name": "Database", "initial": { "on": true, "value": 61 } },
+          { "entity_id": "binary_sensor.vm_media", "name": "Media Stack", "initial": { "on": true, "value": 22 } },
+          { "entity_id": "binary_sensor.vm_backup", "name": "Backup", "initial": { "on": false, "value": 0 } }
+        ] }
+      ]
+    },
+    {
+      "id": "kids_room",
+      "name": "Kids Room",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Kids Light", "entity_id": "light.kids", "on": false, "brightness": 50, "color_temp": 60 },
+        { "type": "light", "span": 1, "title": "Night Light", "entity_id": "light.kids_night", "on": true, "brightness": 20, "color_temp": 80 },
+        { "type": "sensor", "span": 1, "title": "Humidity", "entity_id": "sensor.kids_humidity", "value": 55, "unit": "%", "history": [53, 54, 55, 55, 56, 55] },
+        { "type": "curtain", "span": 1, "title": "Curtain", "entity_id": "cover.kids", "percent": 40 },
+        { "type": "media", "span": 2, "title": "Media Player", "entity_id": "media_player.kids", "track": "Lullaby", "artist": "Kids", "playing": false, "progress": 5 },
+        { "type": "scene", "span": 1, "title": "Play Time", "entity_id": "scene.play_time", "on": false }
+      ]
+    },
+    {
+      "id": "balcony",
+      "name": "Balcony",
+      "cards": [
+        { "type": "light", "span": 1, "title": "Balcony Light", "entity_id": "light.balcony", "on": true, "brightness": 70, "color_temp": 50 },
+        { "type": "sensor", "span": 1, "title": "Temperature", "entity_id": "sensor.balcony_temp", "value": 27.2, "unit": "°C", "history": [26.4, 26.8, 27.0, 27.2, 27.1, 27.2] },
+        { "type": "sensor", "span": 1, "title": "Humidity", "entity_id": "sensor.balcony_humidity", "value": 60, "unit": "%", "history": [58, 59, 60, 60, 61, 60] },
+        { "type": "weather", "span": 1, "title": "Weather", "entity_id": "weather.balcony", "temp": 27, "condition": "Cloudy", "humidity": 62, "aqi": 68, "wind_bearing": 225, "wind_speed": 14 },
+        { "type": "curtain", "span": 1, "title": "Curtain", "entity_id": "cover.balcony", "percent": 80 },
+        { "type": "illuminance", "span": 1, "title": "Sunlight", "entity_id": "sensor.balcony_lux", "value": 780, "unit": "lx" },
+        { "type": "motion", "span": 1, "title": "Motion", "entity_id": "binary_sensor.balcony_motion", "on": false }
+      ]
+    }
+  ]
+}

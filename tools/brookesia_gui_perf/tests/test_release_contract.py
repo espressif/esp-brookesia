@@ -88,6 +88,16 @@ class ReleaseContractTest(unittest.TestCase):
     def test_native_view_api_is_described_in_its_release(self):
         self._assert_names_in_release(NATIVE_VIEW_CONTRACTS)
 
+    def test_screen_registry_api_is_described_in_its_release(self):
+        self._assert_names_in_release((
+            (
+                ROOT / "system/brookesia_system_core/include/brookesia/system_core/app/gui_runtime.hpp",
+                ROOT / "system/brookesia_system_core/CHANGELOG.md",
+                "0.8.9",
+                ("screen_registry",),
+            ),
+        ))
+
     def test_process_timers_change_is_recorded(self):
         """The refresh-path fix shipped in GUI LVGL v0.8.7."""
         changelog = ROOT / "gui/brookesia_gui_lvgl/CHANGELOG.md"

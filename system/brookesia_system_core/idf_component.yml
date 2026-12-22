@@ -1,4 +1,4 @@
-version: "0.8.8"
+version: "0.8.9"
 description: ESP-Brookesia system core app, service, runtime, and GUI orchestration framework.
 url: https://github.com/espressif/esp-brookesia/tree/master/system/brookesia_system_core
 repository: https://github.com/espressif/esp-brookesia.git
@@ -27,6 +27,11 @@ dependencies:
   espressif/brookesia_runtime_manager:
     version: "0.8.*"
     override_path: ../../runtime/brookesia_runtime_manager
+    require: public
+
+  espressif/brookesia_lib_utils:
+    version: ">=0.8.5,<0.9"
+    override_path: ../../utils/brookesia_lib_utils
     require: public
 
   espressif/brookesia_gui_interface:
