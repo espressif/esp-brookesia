@@ -14577,6 +14577,52 @@ describe('Studio Agent browser regressions', () => {
   });
 
   browserTest(
+    'applies one batch color to inline instances with variant and constant template IDs', async (ctx) => {
+      const studio = await openStudio();
+      if (!studio) return ctx.skip();
+      const { page, rpc } = studio;
+      const { bundle, meta } = createFixture([blankHome]);
+      const root = bundle.files['root.json'] as TestManifest;
+      const home = bundle.files['screens/home.json'] as JsonUiScreenAsset;
+      const card = (id: string, templateId: string, x: number) => ({
+        type: 'templateRef' as const, id, templateId,
+        overrides: { '.': { placement: { mode: 'absolute', width: 80, height: 80, x, y: 20 } } },
+      });
+      home.children = [card('first', 'tile', 20), card('second', '${constant.tpl}', 140)];
+      root.assets = [{ type: 'constant', data: { tpl: 'tile' } }, home];
+      delete bundle.files['screens/home.json'];
+      const tile = (color: string) => ({
+        type: 'viewTemplate', id: 'tile', node: { type: 'container', style: { bgColor: color } },
+      });
+      root.variants = [
+        { when: '${expr(${env.widthPx} < 400)}', assets: [tile('#AA0000')] },
+        { when: '${expr(${env.widthPx} >= 400)}', assets: [tile('#00AA00')] },
+      ];
+      await importFixture(page, bundle, meta);
+      await page.getByTestId('left-tab-layers').click();
+      await page.getByTestId('layer-row-/home/first').click();
+      await page.getByTestId('layer-row-/home/second').click({ modifiers: ['Control'] });
+      await page.getByTestId('batch-color-token-input').fill('#123456');
+      await page.getByTestId('batch-color-token-input').press('Enter');
+      await page.getByTestId('btn-batch-apply-bg').click();
+      const saved = async () => {
+        const { archive } = await rpc('export_project', { includeScreenshots: false });
+        const entries = await parseZipArchive(Buffer.from(archive.zipBase64, 'base64'));
+        return archiveEntriesToBundle(entries).bundle.files['root.json'] as TestManifest;
+      };
+      const updated = await saved();
+      expect(updated.variants).toEqual(root.variants);
+      expect((updated.assets[1] as JsonUiScreenAsset).children).toEqual(
+        home.children.map((item) => ({
+          ...item, overrides: { '.': { ...item.overrides!['.'], style: { bgColor: '#123456' } } },
+        })),
+      );
+      await rpc('undo_redo', { action: 'undo', includeScreenshot: false });
+      expect((await saved()).assets).toEqual(root.assets);
+    },
+  );
+
+  browserTest(
     'warns about a retired legacy slot override on detach and restores it on undo',
     async (ctx) => {
       const studio = await openStudio();

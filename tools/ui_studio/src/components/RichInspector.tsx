@@ -17,6 +17,7 @@ import { useI18n } from '../i18n/index.ts';
 import {
   type AlignmentKind,
   assertObjectPatchPreservesReferences,
+  findTemplateInCatalog,
   getRecommendedBindingField,
   hasFontGlyphMismatch,
   type InteractionCompletenessReport,
@@ -500,7 +501,7 @@ export function RichInspector({
   const isRoot = primarySelectedPath === screenRootPath;
   const isTemplateRef = selectedNode?.type === 'templateRef';
   const matchedTemplate = isTemplateRef
-    ? (templates.find((t) => t.id === selectedNode.templateId) ?? null)
+    ? (findTemplateInCatalog(templates, selectedNode.templateId) ?? null)
     : null;
   const instanceView = useMemo(() => {
     if (selectedNode?.type !== 'templateRef') return { targets: [] };

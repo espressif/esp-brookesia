@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createClimateHubBenchmarkBundle } from '../src/ir/benchmark-climate-hub.ts';
 import {
+  batchApplyStyleColorInBundle,
   collectOutOfBoundsFrames,
   createScreenInBundle,
   detachTemplateAndUnbindInBundle,
@@ -939,6 +940,138 @@ describe('Template slot targets', () => {
     };
   }
 
+  function withVariants(alternate: JsonUiNode = label) {
+    const bundle = fixture({ type: 'container', children: [label] }, {
+      overrides: { '.': { placement: { x: 15 } } },
+    });
+    bundle.files['wide.json'] = {
+      type: 'viewTemplate', id: 'master', node: { type: 'container', children: [alternate] },
+    };
+    bundle.files['root.json'] = {
+      version: '0.1.1', assets: ['home.json'],
+      variants: [
+        { when: '${expr(${env.widthPx} < 400)}', assets: ['master.json'] },
+        { when: '${expr(${env.widthPx} >= 400)}', assets: ['wide.json'] },
+      ],
+    };
+    return bundle;
+  }
+
+  it('edits a shared override across same-ID template variants without a canvas', () => {
+    const bundle = withVariants();
+    const before = structuredClone(bundle);
+    const patch = { labelProps: { text: 'Updated' } };
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'value', patch);
+    const recolored = batchApplyStyleColorInBundle(edited, [path], 'bgColor', '#abcdef');
+    expect(recolored.updatedCount).toBe(1);
+    expect(findNodeInBundle(recolored.bundle, path)?.overrides).toEqual({
+      '.': { placement: { x: 15 }, style: { bgColor: '#abcdef' } }, value: patch,
+    });
+    expect(bundle).toEqual(before);
+    const conflict = withVariants({ id: 'value', type: 'button' });
+    expect(() => updateTemplateOverrideInBundle(conflict, path, 'value', patch))
+      .toThrow(/button.*labelProps/);
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'missing', patch)).toThrow(/missing/);
+  });
+
+  it('applies a batch color to same-ID variants and keeps existing root overrides', () => {
+    const result = batchApplyStyleColorInBundle(withVariants(), [path], 'textColor', '#334455');
+    expect(findNodeInBundle(result.bundle, path)?.overrides?.['.']).toEqual({
+      placement: { x: 15 }, style: { textColor: '#334455' },
+    });
+  });
+
+  it('uses a constant template ID for lookup without replacing it in the instance', () => {
+    const bundle = fixture({ type: 'container', children: [label] }, { templateId: '${constant.tpl}' });
+    (bundle.files['root.json'] as { assets: unknown[] }).assets.unshift({
+      type: 'constant', data: { tpl: 'master' },
+    });
+    const patch = { labelProps: { text: 'Updated' } };
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'value', patch);
+    const { bundle: colored } = batchApplyStyleColorInBundle(edited, [path], 'bgColor', '#abcdef');
+    const ref = findNodeInBundle(colored, path)!;
+    expect(ref.templateId).toBe('${constant.tpl}');
+    expect(ref.overrides).toEqual({ '.': { style: { bgColor: '#abcdef' } }, value: patch });
+    for (const catalog of [listTemplatesInBundle(colored), listActiveTemplatesInBundle(colored, resolution)]) {
+      expect(listTemplateInstanceTargets(catalog, ref)[1]).toMatchObject({
+        relativePath: 'value', override: patch,
+      });
+    }
+    expect(findNodeInBundle(detachTemplateInstanceInBundle(colored, path), path + '/value')?.labelProps)
+      .toEqual(patch.labelProps);
+  });
+
+  it('checks and merges constant widget types without freezing the resolved type', () => {
+    const token = '${constant.kind}' as JsonUiNode['type'];
+    const bundle = fixture({ type: 'container', children: [{ ...label, type: token }] });
+    const data = { kind: 'label' };
+    (bundle.files['root.json'] as { assets: unknown[] }).assets.unshift({ type: 'constant', data });
+    const patch = { labelProps: { text: 'Updated' } };
+    for (const canvas of [undefined, resolution]) {
+      const edited = updateTemplateOverrideInBundle(bundle, path, 'value', patch, canvas);
+      const detached = detachTemplateInstanceInBundle(edited, path, canvas);
+      expect(findNodeInBundle(detached, path + '/value')).toMatchObject({ type: token, ...patch });
+      expect(diagnoseBundleCompatibility(edited, canvas)).toEqual([]);
+    }
+    data.kind = 'button';
+    expect(() => updateTemplateOverrideInBundle(bundle, path, 'value', patch, resolution))
+      .toThrow(/button.*labelProps/);
+  });
+
+  it('preserves preexisting widget overrides on detach when the type comes from a constant', () => {
+    const token = '${constant.kind}' as JsonUiNode['type'];
+    const bundle = fixture({ type: token }, {
+      labelProps: { text: 'Direct', longMode: 'clip' },
+      overrides: { '.': { labelProps: { text: 'Updated' } } },
+    });
+    (bundle.files['root.json'] as { assets: unknown[] }).assets.unshift({
+      type: 'constant', data: { kind: 'label' },
+    });
+    expect(findNodeInBundle(detachTemplateInstanceInBundle(bundle, path, resolution), path))
+      .toMatchObject({ type: token, labelProps: { text: 'Updated', longMode: 'clip' } });
+  });
+
+  it('updates and resets the same active instance with or without a leading slash', () => {
+    const bundle = fixture({ type: 'container', children: [label] });
+    const patch = { labelProps: { text: 'Updated' } };
+    const expected = updateTemplateOverrideInBundle(bundle, path, 'value', patch, resolution);
+    for (const input of ['home/item', '//home//item/']) {
+      expect(updateTemplateOverrideInBundle(bundle, input, 'value', patch, resolution)).toEqual(expected);
+      expect(resetTemplateOverrideInBundle(expected, input, 'value', resolution)).toEqual(bundle);
+    }
+  });
+
+  it('does not expose a raw slot or invent a target path beneath an unnamed container', () => {
+    const bundle = fixture({
+      type: 'container', children: [{ type: 'container', children: [slot] }],
+    }, { slots: { main: [label] } });
+    const entries = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
+    expect(entries.map((d) => d.relativePath)).toEqual(['.']);
+    expect(entries[0].defaultNode.children).toEqual([{ type: 'container', children: [label] }]);
+  });
+
+  it('checks legacy and current overrides against constant slot content and scoped interaction IDs', () => {
+    const bundle = fixture({ type: 'container', children: [slot] }, {
+      templateRef: { overrides: { button: { label_props: { text: 'legacy' } } } },
+      overrides: { button: { rangeProps: { value: 4 }, interaction_refs: ['missing'] } },
+    });
+    const data = {
+      supplied: { main: [{ id: 'button', type: 'button', interaction_refs: ['${constant.use}'] }] },
+      use: 'tap',
+    };
+    (bundle.files['root.json'] as { assets: unknown[] }).assets.unshift(
+      { type: 'constant', data }, { type: 'interactionTemplate', id: 'tap' },
+    );
+    Object.assign(findNodeInBundle(bundle, path)!, { slots: '${constant.supplied}' });
+    const diagnostics = diagnoseBundleCompatibility(bundle, resolution);
+    expect(diagnostics.map((d) => d.path)).toEqual(expect.arrayContaining([
+      path + '.templateRef.overrides.button.labelProps',
+      path + '.overrides.button.rangeProps',
+      path + '.overrides.button.interactionRefs',
+    ]));
+    expect(diagnostics.filter((d) => d.path.endsWith('.interactionRefs'))).toHaveLength(1);
+  });
+
   it('promotes the only replacement before applying direct widget properties and root overrides', () => {
     const supplied = { ...label, style: { textColor: '#ffffff' }, events: [{ type: 'clicked' as const, action: 'tap' }] };
     const bundle = fixture(slot, {
@@ -1115,6 +1248,7 @@ describe('Template slot targets', () => {
     const targets = listTemplateInstanceTargets(listTemplatesInBundle(bundle), findNodeInBundle(bundle, path)!);
     expect(targets.filter((d) => d.fromNestedTemplate).map((d) => d.relativePath))
       .toEqual(['host/nested', 'host/nested/value']);
+    expect(targets.find((d) => d.relativePath === 'host/nested')?.type).toBe('templateRef');
     for (const key of ['host/nested', 'host/nested/value']) {
       expect(() => updateTemplateOverrideInBundle(bundle, path, key, { style: { radius: 3 } }))
         .toThrow(/nested template/i);

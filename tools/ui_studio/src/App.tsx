@@ -4046,7 +4046,9 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
       const validTargets = targets.filter(Boolean);
       if (validTargets.length === 0) return;
       const res = editScreen(bundle, validTargets[0], (screenBundle) =>
-        batchApplyStyleColorInBundle(screenBundle, validTargets, prop, colorValue.trim()),
+        batchApplyStyleColorInBundle(
+          screenBundle, validTargets, prop, colorValue.trim(), sidecarMetaRef.current.canvasResolution,
+        ),
       );
       if (!res?.updatedCount) return;
       const propLabel =
