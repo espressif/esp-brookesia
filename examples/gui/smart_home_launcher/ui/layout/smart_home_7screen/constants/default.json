@@ -1,0 +1,46 @@
+{
+  "type": "constant",
+  "data": {
+    "colors": {
+      "bg": "#E9EEF5",
+      "rail": "#FFFFFF",
+      "card": "#FFFFFF",
+      "sunken": "#F1F5F9",
+      "sunkenSoft": "#F8FAFC",
+      "border": "#E2E8F0",
+      "darkPill": "#0F172A",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "textMuted": "#64748B",
+      "navActive": "#2563EB",
+      "navActiveSoft": "#EFF6FF",
+      "navActiveBorder": "#BFDBFE",
+      "amber": "#F59E0B",
+      "amberSoft": "#FEF3C7",
+      "amberBorder": "#FDE68A",
+      "amberText": "#B45309",
+      "sky": "#0284C7",
+      "skySoft": "#E0F2FE",
+      "skyBorder": "#BAE6FD",
+      "indigo": "#4F46E5",
+      "indigoSoft": "#EEF2FF",
+      "indigoBorder": "#C7D2FE",
+      "emerald": "#10B981",
+      "emeraldSoft": "#ECFDF5",
+      "emeraldBorder": "#A7F3D0",
+      "emeraldText": "#059669",
+      "teal": "#0D9488",
+      "tealSoft": "#CCFBF1",
+      "tealBorder": "#99F6E4",
+      "rose": "#F43F5E",
+      "roseSoft": "#FFE4E6",
+      "roseBorder": "#FECDD3",
+      "roseText": "#E11D48"
+    },
+    "radius": {
+      "card": "20dp",
+      "pill": "999dp",
+      "control": "12dp"
+    }
+  }
+}

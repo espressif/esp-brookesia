@@ -1,0 +1,229 @@
+{
+  "type": "viewTemplate",
+  "id": "card_scene",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "paddingTop": "12dp",
+      "paddingBottom": "12dp",
+      "paddingLeft": "14dp",
+      "paddingRight": "14dp"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "row",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "center",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "280dp",
+      "height": "82dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "icon_badge",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "38dp",
+          "height": "38dp"
+        },
+        "style": {
+          "bgColor": "${constant.colors.amberSoft}",
+          "radius": "999dp",
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "scene_ico",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "18dp",
+              "height": "18dp"
+            },
+            "children": [
+              {
+                "type": "line",
+                "id": "ico_a",
+                "lineProps": {
+                  "points": [
+                    {
+                      "x": 2,
+                      "y": 13
+                    },
+                    {
+                      "x": 16,
+                      "y": 13
+                    }
+                  ]
+                },
+                "style": {
+                  "lineColor": "${constant.colors.amber}",
+                  "lineWidth": "2dp"
+                },
+                "placement": {
+                  "mode": "absolute",
+                  "x": 0,
+                  "y": 0,
+                  "width": "18dp",
+                  "height": "18dp"
+                }
+              },
+              {
+                "type": "line",
+                "id": "ico_b",
+                "lineProps": {
+                  "points": [
+                    {
+                      "x": 5,
+                      "y": 13
+                    },
+                    {
+                      "x": 6,
+                      "y": 8
+                    },
+                    {
+                      "x": 9,
+                      "y": 6
+                    },
+                    {
+                      "x": 12,
+                      "y": 8
+                    },
+                    {
+                      "x": 13,
+                      "y": 13
+                    }
+                  ]
+                },
+                "style": {
+                  "lineColor": "${constant.colors.amber}",
+                  "lineWidth": "2dp"
+                },
+                "placement": {
+                  "mode": "absolute",
+                  "x": 0,
+                  "y": 0,
+                  "width": "18dp",
+                  "height": "18dp"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "title_col",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "center",
+          "crossAlign": "start",
+          "gap": "2dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "wrap",
+          "height": "wrap",
+          "flexGrow": 1
+        },
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "title",
+            "labelProps": {
+              "text": "Good Morning"
+            },
+            "style": {
+              "fontSize": 15,
+              "textColor": "${constant.colors.textPrimary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          },
+          {
+            "type": "label",
+            "id": "subtitle",
+            "labelProps": {
+              "text": "Blinds Open • 23°C"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.textMuted}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "id": "trigger_btn",
+        "style": {
+          "bgColor": "${constant.colors.sunken}",
+          "borderWidth": "0dp",
+          "radius": "999dp",
+          "paddingLeft": "14dp",
+          "paddingRight": "14dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "wrap",
+          "height": "32dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "trigger_btn_lbl",
+            "labelProps": {
+              "text": "Activate"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.textPrimary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

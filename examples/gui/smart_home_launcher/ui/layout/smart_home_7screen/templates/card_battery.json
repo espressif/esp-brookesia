@@ -1,0 +1,302 @@
+{
+  "type": "viewTemplate",
+  "id": "card_battery",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.emeraldBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "12dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "280dp",
+      "height": "250dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "1dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "bat_shell",
+                "style": {
+                  "borderColor": "${constant.colors.emerald}",
+                  "borderWidth": "2dp",
+                  "radius": "3dp",
+                  "padding": "2dp"
+                },
+                "layout": {
+                  "type": "flex",
+                  "flexFlow": "row",
+                  "mainAlign": "start",
+                  "crossAlign": "center"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "18dp",
+                  "height": "11dp"
+                },
+                "children": [
+                  {
+                    "type": "container",
+                    "id": "bat_core",
+                    "style": {
+                      "bgColor": "${constant.colors.emerald}",
+                      "radius": "1dp",
+                      "borderWidth": "0dp"
+                    },
+                    "placement": {
+                      "mode": "flow",
+                      "width": "10dp",
+                      "height": "5dp"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "container",
+                "id": "bat_cap",
+                "style": {
+                  "bgColor": "${constant.colors.emerald}",
+                  "radius": "1dp",
+                  "borderWidth": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "2dp",
+                  "height": "5dp"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Wall Panel"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "Healthy • 4.18V"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "state_pill",
+            "styleRefs": [
+              "launcher.pill"
+            ],
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "borderColor": "${constant.colors.emeraldBorder}",
+              "borderWidth": "1dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "26dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "state_pill_label",
+                "labelProps": {
+                  "text": "OK"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "value_row",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "end"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "level_text",
+            "labelProps": {
+              "text": "88%"
+            },
+            "style": {
+              "fontSize": 28,
+              "textColor": "${constant.colors.textPrimary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          },
+          {
+            "type": "label",
+            "id": "charger_text",
+            "labelProps": {
+              "text": "AC Charging"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.textSecondary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      },
+      {
+        "type": "progressBar",
+        "id": "level_bar",
+        "rangeProps": {
+          "min": 0,
+          "max": 100,
+          "value": 88,
+          "step": 1,
+          "draggable": true
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "26dp"
+        },
+        "style": {
+          "bgColor": "${constant.colors.emeraldSoft}",
+          "radius": "12dp",
+          "borderWidth": "0dp"
+        },
+        "partStyles": {
+          "indicator": {
+            "style": {
+              "bgColor": "${constant.colors.emerald}",
+              "radius": "12dp"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

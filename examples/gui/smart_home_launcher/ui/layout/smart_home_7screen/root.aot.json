@@ -1,0 +1,25 @@
+{
+  "screens": {
+    "smart_home_dashboard": {
+      "prewarm": true
+    },
+    "rooms_hub": {
+      "prewarm": true
+    },
+    "climate_air_hub": {
+      "prewarm": true
+    },
+    "security_doorbell": {
+      "prewarm": true
+    },
+    "appliances_media": {
+      "prewarm": true
+    },
+    "minimalist_cards": {
+      "prewarm": true
+    },
+    "system_settings": {
+      "prewarm": true
+    }
+  }
+}

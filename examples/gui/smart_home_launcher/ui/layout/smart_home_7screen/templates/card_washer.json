@@ -1,0 +1,495 @@
+{
+  "type": "viewTemplate",
+  "id": "card_washer",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.indigoBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "430dp",
+      "height": "240dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "style": {
+              "bgColor": "${constant.colors.indigoSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "wash_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "wash_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 4,
+                          "y": 3
+                        },
+                        {
+                          "x": 16,
+                          "y": 3
+                        },
+                        {
+                          "x": 16,
+                          "y": 17
+                        },
+                        {
+                          "x": 4,
+                          "y": 17
+                        },
+                        {
+                          "x": 4,
+                          "y": 3
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.indigo}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "wash_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 4,
+                          "y": 7
+                        },
+                        {
+                          "x": 16,
+                          "y": 7
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.indigo}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "wash_ico_s3",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 8,
+                          "y": 12
+                        },
+                        {
+                          "x": 10,
+                          "y": 10
+                        },
+                        {
+                          "x": 12,
+                          "y": 12
+                        },
+                        {
+                          "x": 10,
+                          "y": 14
+                        },
+                        {
+                          "x": 8,
+                          "y": 12
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.indigo}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Washer & Dryer"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "Cotton 40°C • Rinse Stage"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "eta_pill",
+            "styleRefs": [
+              "launcher.pill"
+            ],
+            "style": {
+              "bgColor": "${constant.colors.indigoSoft}"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "26dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "eta_lbl",
+                "labelProps": {
+                  "text": "24 min left"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.indigo}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "cycle_box",
+        "style": {
+          "bgColor": "${constant.colors.sunkenSoft}",
+          "borderColor": "${constant.colors.border}",
+          "borderWidth": "1dp",
+          "radius": "12dp",
+          "padding": "12dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "stretch",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "cycle_row",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "spaceBetween",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "wrap"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "cycle_lbl",
+                "labelProps": {
+                  "text": "Cycle Progress • 1200 RPM"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "cycle_pct",
+                "labelProps": {
+                  "text": "68%"
+                },
+                "style": {
+                  "fontSize": 14,
+                  "textColor": "${constant.colors.indigo}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "progressBar",
+            "id": "cycle_bar",
+            "rangeProps": {
+              "min": 0,
+              "max": 100,
+              "value": 68,
+              "step": 1,
+              "draggable": true
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "10dp"
+            },
+            "style": {
+              "bgColor": "${constant.colors.indigoSoft}",
+              "radius": "5dp",
+              "borderWidth": "0dp"
+            },
+            "partStyles": {
+              "indicator": {
+                "style": {
+                  "bgColor": "${constant.colors.indigo}",
+                  "radius": "5dp"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "wash_actions",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "38dp"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "wash_pause",
+            "style": {
+              "bgColor": "${constant.colors.indigo}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "wash_pause_lbl",
+                "labelProps": {
+                  "text": "Pause"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "#FFFFFF"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "wash_dry",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "wash_dry_lbl",
+                "labelProps": {
+                  "text": "Add Dry"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

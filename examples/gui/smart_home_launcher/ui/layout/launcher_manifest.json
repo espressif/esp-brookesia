@@ -1,0 +1,101 @@
+{
+  "schema": "smart-home-launcher-manifest/1",
+  "bindings": [
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_lights/row_a/slot_light",
+      "card_type": "light",
+      "entity_id": "light.living_main",
+      "page_index": 0
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_lights/row_a/slot_all_lights",
+      "card_type": "toggle",
+      "entity_id": "switch.all_lights",
+      "page_index": 0
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_climate/row_a/slot_climate",
+      "card_type": "climate",
+      "entity_id": "climate.living_ac",
+      "page_index": 1
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_climate/row_a/slot_fan",
+      "card_type": "fan",
+      "entity_id": "fan.bedroom",
+      "page_index": 1
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_climate/row_a/slot_cover",
+      "card_type": "cover",
+      "entity_id": "cover.living_blind",
+      "page_index": 1
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_sensors/row_a/slot_temp",
+      "card_type": "metric",
+      "entity_id": "sensor.temperature",
+      "page_index": 2
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_sensors/row_a/slot_hum",
+      "card_type": "metric",
+      "entity_id": "sensor.humidity",
+      "page_index": 2
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_sensors/row_a/slot_living_air",
+      "card_type": "sensor",
+      "entity_id": "sensor.living_air",
+      "page_index": 2
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_sensors/row_a/slot_air_quality",
+      "card_type": "sensor",
+      "entity_id": "sensor.air_quality",
+      "page_index": 2
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_sensors/row_b/slot_lux",
+      "card_type": "metric",
+      "entity_id": "sensor.lux",
+      "page_index": 2
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_mediasec/row_a/slot_media",
+      "card_type": "media",
+      "entity_id": "media.speaker",
+      "page_index": 3
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_mediasec/row_a/slot_security",
+      "card_type": "security",
+      "entity_id": "alarm.home",
+      "page_index": 3
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_energy/row_a/slot_energy",
+      "card_type": "bars",
+      "entity_id": "sensor.energy_today",
+      "page_index": 4
+    },
+    {
+      "path": "/smart_home_dashboard/screen_devices/page_energy/row_a/slot_battery",
+      "card_type": "battery",
+      "entity_id": "battery.panel",
+      "page_index": 4
+    },
+    {
+      "path": "/smart_home_dashboard/screen_scenes/row_sc_c/slot_scene_wide",
+      "card_type": "scene",
+      "entity_id": "scene.welcome_home",
+      "page_index": 5
+    },
+    {
+      "path": "/smart_home_dashboard/screen_me/row_me_a/slot_person",
+      "card_type": "person",
+      "entity_id": "person.thomas",
+      "page_index": 7
+    }
+  ]
+}

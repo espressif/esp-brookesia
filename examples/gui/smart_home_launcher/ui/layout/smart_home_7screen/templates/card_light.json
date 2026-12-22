@@ -1,0 +1,601 @@
+{
+  "type": "viewTemplate",
+  "id": "card_light",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.amberBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "288dp",
+      "height": "234dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "style": {
+              "bgColor": "${constant.colors.amberSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "light_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "bulb_glass",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 7,
+                          "y": 14
+                        },
+                        {
+                          "x": 7,
+                          "y": 12
+                        },
+                        {
+                          "x": 4,
+                          "y": 9
+                        },
+                        {
+                          "x": 4,
+                          "y": 6
+                        },
+                        {
+                          "x": 7,
+                          "y": 3
+                        },
+                        {
+                          "x": 13,
+                          "y": 3
+                        },
+                        {
+                          "x": 16,
+                          "y": 6
+                        },
+                        {
+                          "x": 16,
+                          "y": 9
+                        },
+                        {
+                          "x": 13,
+                          "y": 12
+                        },
+                        {
+                          "x": 13,
+                          "y": 14
+                        },
+                        {
+                          "x": 7,
+                          "y": 14
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "bulb_base",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 8,
+                          "y": 17
+                        },
+                        {
+                          "x": 12,
+                          "y": 17
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Living Main"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "On • 64%"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "power_ring",
+            "style": {
+              "bgColor": "${constant.colors.amberSoft}",
+              "borderColor": "${constant.colors.amberBorder}",
+              "borderWidth": "1dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "36dp",
+              "height": "36dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "power_ring_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "16dp",
+                  "height": "16dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "pwr_arc",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 5,
+                          "y": 4
+                        },
+                        {
+                          "x": 2,
+                          "y": 7
+                        },
+                        {
+                          "x": 2,
+                          "y": 11
+                        },
+                        {
+                          "x": 5,
+                          "y": 14
+                        },
+                        {
+                          "x": 11,
+                          "y": 14
+                        },
+                        {
+                          "x": 14,
+                          "y": 11
+                        },
+                        {
+                          "x": 14,
+                          "y": 7
+                        },
+                        {
+                          "x": 11,
+                          "y": 4
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "pwr_stem",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 8,
+                          "y": 2
+                        },
+                        {
+                          "x": 8,
+                          "y": 8
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "preset_row",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "30dp"
+        },
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "preset_a",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "preset_a_lbl",
+                "labelProps": {
+                  "text": "Dim"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "preset_b",
+            "style": {
+              "bgColor": "${constant.colors.amber}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "preset_b_lbl",
+                "labelProps": {
+                  "text": "Cozy"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "#FFFFFF"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "preset_c",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "preset_c_lbl",
+                "labelProps": {
+                  "text": "Bright"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "slider_block",
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "end",
+          "crossAlign": "stretch",
+          "gap": "6dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "wrap"
+        },
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "value_row",
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "spaceBetween",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "wrap"
+            },
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "metric_label",
+                "labelProps": {
+                  "text": "Brightness"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "brightness_value",
+                "labelProps": {
+                  "text": "64%"
+                },
+                "style": {
+                  "fontSize": 14,
+                  "textColor": "${constant.colors.amberText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "slider",
+            "id": "brightness_slider",
+            "rangeProps": {
+              "min": 0,
+              "max": 100,
+              "value": 64,
+              "step": 1
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "32dp"
+            },
+            "style": {
+              "bgColor": "${constant.colors.amberSoft}",
+              "radius": "12dp",
+              "borderWidth": "0dp"
+            },
+            "partStyles": {
+              "indicator": {
+                "style": {
+                  "bgColor": "${constant.colors.amber}",
+                  "radius": "12dp"
+                }
+              },
+              "knob": {
+                "style": {
+                  "bgColor": "#FFFFFF",
+                  "radius": "999dp",
+                  "opacity": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

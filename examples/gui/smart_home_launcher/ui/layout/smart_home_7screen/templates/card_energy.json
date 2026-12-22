@@ -1,0 +1,511 @@
+{
+  "type": "viewTemplate",
+  "id": "card_energy",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.amberBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "420dp",
+      "height": "234dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "style": {
+              "bgColor": "${constant.colors.amberSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "bolt_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "bolt_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 11,
+                          "y": 2
+                        },
+                        {
+                          "x": 5,
+                          "y": 11
+                        },
+                        {
+                          "x": 10,
+                          "y": 11
+                        },
+                        {
+                          "x": 9,
+                          "y": 18
+                        },
+                        {
+                          "x": 15,
+                          "y": 9
+                        },
+                        {
+                          "x": 10,
+                          "y": 9
+                        },
+                        {
+                          "x": 11,
+                          "y": 2
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Home Energy"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "Today 12.6 kWh • Off-Peak"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "label",
+            "id": "power_now",
+            "labelProps": {
+              "text": "1.84 kW"
+            },
+            "style": {
+              "fontSize": 20,
+              "textColor": "${constant.colors.amberText}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "energy_kpis",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "kpi_solar",
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "borderColor": "${constant.colors.emeraldBorder}",
+              "borderWidth": "1dp",
+              "radius": "10dp",
+              "paddingLeft": "10dp",
+              "paddingRight": "10dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "38dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "kpi_solar_lbl",
+                "labelProps": {
+                  "text": "Solar +1.2 kW"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "kpi_grid",
+            "style": {
+              "bgColor": "${constant.colors.sunkenSoft}",
+              "borderColor": "${constant.colors.border}",
+              "borderWidth": "1dp",
+              "radius": "10dp",
+              "paddingLeft": "10dp",
+              "paddingRight": "10dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "38dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "kpi_grid_lbl",
+                "labelProps": {
+                  "text": "Grid 0.64 kW"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "kpi_self",
+            "style": {
+              "bgColor": "${constant.colors.amberSoft}",
+              "borderColor": "${constant.colors.amberBorder}",
+              "borderWidth": "1dp",
+              "radius": "10dp",
+              "paddingLeft": "10dp",
+              "paddingRight": "10dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "38dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "kpi_self_lbl",
+                "labelProps": {
+                  "text": "Self-Use 65%"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.amberText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "load_bars",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "stretch",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "load_hvac",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "spaceBetween",
+              "crossAlign": "center",
+              "gap": "8dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "wrap"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "hvac_lbl",
+                "labelProps": {
+                  "text": "HVAC 1.1 kW"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "96dp",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "progressBar",
+                "id": "hvac_bar",
+                "rangeProps": {
+                  "min": 0,
+                  "max": 100,
+                  "value": 62,
+                  "step": 1,
+                  "draggable": true
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "10dp",
+                  "flexGrow": 1
+                },
+                "style": {
+                  "bgColor": "${constant.colors.skySoft}",
+                  "radius": "5dp",
+                  "borderWidth": "0dp"
+                },
+                "partStyles": {
+                  "indicator": {
+                    "style": {
+                      "bgColor": "${constant.colors.sky}",
+                      "radius": "5dp"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "load_lights",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "spaceBetween",
+              "crossAlign": "center",
+              "gap": "8dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "wrap"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "lights_lbl",
+                "labelProps": {
+                  "text": "Lights 0.3 kW"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "96dp",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "progressBar",
+                "id": "lights_bar",
+                "rangeProps": {
+                  "min": 0,
+                  "max": 100,
+                  "value": 24,
+                  "step": 1,
+                  "draggable": true
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "10dp",
+                  "flexGrow": 1
+                },
+                "style": {
+                  "bgColor": "${constant.colors.amberSoft}",
+                  "radius": "5dp",
+                  "borderWidth": "0dp"
+                },
+                "partStyles": {
+                  "indicator": {
+                    "style": {
+                      "bgColor": "${constant.colors.amber}",
+                      "radius": "5dp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

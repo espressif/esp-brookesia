@@ -1,0 +1,501 @@
+{
+  "type": "viewTemplate",
+  "id": "card_weather_forecast",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.skyBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "280dp",
+      "height": "234dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "style": {
+              "bgColor": "${constant.colors.amberSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "wx_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "wx_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 7,
+                          "y": 7
+                        },
+                        {
+                          "x": 10,
+                          "y": 5
+                        },
+                        {
+                          "x": 13,
+                          "y": 7
+                        },
+                        {
+                          "x": 15,
+                          "y": 10
+                        },
+                        {
+                          "x": 13,
+                          "y": 13
+                        },
+                        {
+                          "x": 10,
+                          "y": 15
+                        },
+                        {
+                          "x": 7,
+                          "y": 13
+                        },
+                        {
+                          "x": 5,
+                          "y": 10
+                        },
+                        {
+                          "x": 7,
+                          "y": 7
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "wx_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 10,
+                          "y": 1
+                        },
+                        {
+                          "x": 10,
+                          "y": 3
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "wx_ico_s3",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 10,
+                          "y": 17
+                        },
+                        {
+                          "x": 10,
+                          "y": 19
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "wx_ico_s4",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 1,
+                          "y": 10
+                        },
+                        {
+                          "x": 3,
+                          "y": 10
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "wx_ico_s5",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 17,
+                          "y": 10
+                        },
+                        {
+                          "x": 19,
+                          "y": 10
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.amber}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "24°C Sunny"
+                },
+                "style": {
+                  "fontSize": 18,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "RH 52% • Wind 8 km/h"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "forecast_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "stretch",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "72dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "fc_1",
+            "style": {
+              "bgColor": "${constant.colors.sunkenSoft}",
+              "borderColor": "${constant.colors.border}",
+              "borderWidth": "1dp",
+              "radius": "12dp",
+              "padding": "8dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "4dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "match",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "fc_1_t",
+                "labelProps": {
+                  "text": "Now"
+                },
+                "style": {
+                  "fontSize": 11,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "fc_1_v",
+                "labelProps": {
+                  "text": "24°"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "fc_2",
+            "style": {
+              "bgColor": "${constant.colors.sunkenSoft}",
+              "borderColor": "${constant.colors.border}",
+              "borderWidth": "1dp",
+              "radius": "12dp",
+              "padding": "8dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "4dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "match",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "fc_2_t",
+                "labelProps": {
+                  "text": "15:00"
+                },
+                "style": {
+                  "fontSize": 11,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "fc_2_v",
+                "labelProps": {
+                  "text": "26°"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "fc_3",
+            "style": {
+              "bgColor": "${constant.colors.sunkenSoft}",
+              "borderColor": "${constant.colors.border}",
+              "borderWidth": "1dp",
+              "radius": "12dp",
+              "padding": "8dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "4dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "match",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "fc_3_t",
+                "labelProps": {
+                  "text": "20:00"
+                },
+                "style": {
+                  "fontSize": 11,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "fc_3_v",
+                "labelProps": {
+                  "text": "21°"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

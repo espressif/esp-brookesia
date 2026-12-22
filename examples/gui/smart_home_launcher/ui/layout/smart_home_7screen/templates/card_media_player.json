@@ -1,0 +1,615 @@
+{
+  "type": "viewTemplate",
+  "id": "card_media_player",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.roseBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "280dp",
+      "height": "234dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "media_hdr",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "start",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "media_badge",
+            "style": {
+              "bgColor": "${constant.colors.roseSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "speaker_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "speaker_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 3,
+                          "y": 8
+                        },
+                        {
+                          "x": 7,
+                          "y": 8
+                        },
+                        {
+                          "x": 11,
+                          "y": 4
+                        },
+                        {
+                          "x": 11,
+                          "y": 16
+                        },
+                        {
+                          "x": 7,
+                          "y": 12
+                        },
+                        {
+                          "x": 3,
+                          "y": 12
+                        },
+                        {
+                          "x": 3,
+                          "y": 8
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.rose}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "speaker_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 14,
+                          "y": 7
+                        },
+                        {
+                          "x": 16,
+                          "y": 10
+                        },
+                        {
+                          "x": 14,
+                          "y": 13
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.rose}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "speaker_ico_s3",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 17,
+                          "y": 5
+                        },
+                        {
+                          "x": 19,
+                          "y": 10
+                        },
+                        {
+                          "x": 17,
+                          "y": 15
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.rose}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "media_title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "media_title",
+                "labelProps": {
+                  "text": "Living Speaker"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "media_sub",
+                "labelProps": {
+                  "text": "Playing • Vol 30%"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "track_box",
+        "style": {
+          "bgColor": "${constant.colors.sunkenSoft}",
+          "borderColor": "${constant.colors.border}",
+          "borderWidth": "1dp",
+          "radius": "12dp",
+          "paddingTop": "10dp",
+          "paddingBottom": "10dp",
+          "paddingLeft": "12dp",
+          "paddingRight": "12dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "stretch",
+          "gap": "6dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "track_name",
+            "labelProps": {
+              "text": "Ambient Lounge"
+            },
+            "style": {
+              "fontSize": 14,
+              "textColor": "${constant.colors.textPrimary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          },
+          {
+            "type": "label",
+            "id": "track_artist",
+            "labelProps": {
+              "text": "Chill Beats • Living Audio"
+            },
+            "style": {
+              "fontSize": 11,
+              "textColor": "${constant.colors.textMuted}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          },
+          {
+            "type": "progressBar",
+            "id": "track_progress",
+            "rangeProps": {
+              "min": 0,
+              "max": 100,
+              "value": 58,
+              "step": 1,
+              "draggable": true
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "6dp"
+            },
+            "style": {
+              "bgColor": "${constant.colors.roseSoft}",
+              "radius": "3dp",
+              "borderWidth": "0dp"
+            },
+            "partStyles": {
+              "indicator": {
+                "style": {
+                  "bgColor": "${constant.colors.rose}",
+                  "radius": "3dp"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "media_controls",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "38dp"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "media_prev",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "12dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "64dp",
+              "height": "38dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "prev_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "16dp",
+                  "height": "16dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "prev_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 3,
+                          "y": 3
+                        },
+                        {
+                          "x": 3,
+                          "y": 13
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.textPrimary}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "prev_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 13,
+                          "y": 3
+                        },
+                        {
+                          "x": 6,
+                          "y": 8
+                        },
+                        {
+                          "x": 13,
+                          "y": 13
+                        },
+                        {
+                          "x": 13,
+                          "y": 3
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.textPrimary}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "media_pause",
+            "style": {
+              "bgColor": "${constant.colors.rose}",
+              "borderWidth": "0dp",
+              "radius": "12dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "4dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "38dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "pause_l",
+                "style": {
+                  "bgColor": "#FFFFFF",
+                  "radius": "1dp",
+                  "borderWidth": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "3dp",
+                  "height": "12dp"
+                }
+              },
+              {
+                "type": "container",
+                "id": "pause_r",
+                "style": {
+                  "bgColor": "#FFFFFF",
+                  "radius": "1dp",
+                  "borderWidth": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "3dp",
+                  "height": "12dp"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "media_next",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "12dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "64dp",
+              "height": "38dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "next_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "16dp",
+                  "height": "16dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "next_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 3,
+                          "y": 3
+                        },
+                        {
+                          "x": 10,
+                          "y": 8
+                        },
+                        {
+                          "x": 3,
+                          "y": 13
+                        },
+                        {
+                          "x": 3,
+                          "y": 3
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.textPrimary}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "next_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 13,
+                          "y": 3
+                        },
+                        {
+                          "x": 13,
+                          "y": 13
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.textPrimary}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

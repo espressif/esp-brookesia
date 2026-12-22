@@ -1,0 +1,728 @@
+{
+  "type": "viewTemplate",
+  "id": "card_doorbell",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.navActiveBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "520dp",
+      "height": "250dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "style": {
+              "bgColor": "${constant.colors.navActiveSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "bell_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "bell_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 4,
+                          "y": 14
+                        },
+                        {
+                          "x": 16,
+                          "y": 14
+                        },
+                        {
+                          "x": 14,
+                          "y": 11
+                        },
+                        {
+                          "x": 14,
+                          "y": 7
+                        },
+                        {
+                          "x": 10,
+                          "y": 3
+                        },
+                        {
+                          "x": 6,
+                          "y": 7
+                        },
+                        {
+                          "x": 6,
+                          "y": 11
+                        },
+                        {
+                          "x": 4,
+                          "y": 14
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.navActive}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "bell_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 8,
+                          "y": 17
+                        },
+                        {
+                          "x": 12,
+                          "y": 17
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.navActive}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Front Doorbell"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "1080p Local • Last Ring 18:42"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "status_pill",
+            "styleRefs": [
+              "launcher.pill"
+            ],
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "borderColor": "${constant.colors.emeraldBorder}",
+              "borderWidth": "1dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "5dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "26dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "live_dot",
+                "style": {
+                  "bgColor": "${constant.colors.emerald}",
+                  "radius": "999dp",
+                  "borderWidth": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "6dp",
+                  "height": "6dp"
+                }
+              },
+              {
+                "type": "label",
+                "id": "status_lbl",
+                "labelProps": {
+                  "text": "Live Feed"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "preview_stage",
+        "style": {
+          "bgColor": "${constant.colors.darkPill}",
+          "radius": "14dp",
+          "borderWidth": "0dp",
+          "padding": "14dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "12dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "110dp",
+          "flexGrow": 1
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "cam_badge",
+            "style": {
+              "bgColor": "#1E293B",
+              "radius": "12dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "56dp",
+              "height": "56dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "cam_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "24dp",
+                  "height": "24dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "cam_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 2,
+                          "y": 6
+                        },
+                        {
+                          "x": 16,
+                          "y": 6
+                        },
+                        {
+                          "x": 16,
+                          "y": 18
+                        },
+                        {
+                          "x": 2,
+                          "y": 18
+                        },
+                        {
+                          "x": 2,
+                          "y": 6
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "#38BDF8",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "24dp",
+                      "height": "24dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "cam_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 16,
+                          "y": 10
+                        },
+                        {
+                          "x": 22,
+                          "y": 7
+                        },
+                        {
+                          "x": 22,
+                          "y": 17
+                        },
+                        {
+                          "x": 16,
+                          "y": 14
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "#38BDF8",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "24dp",
+                      "height": "24dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "feed_info",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "4dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "feed_title",
+                "labelProps": {
+                  "text": "Porch Camera • Standby"
+                },
+                "style": {
+                  "fontSize": 15,
+                  "textColor": "#FFFFFF"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "feed_meta",
+                "labelProps": {
+                  "text": "Motion Clear • IR Auto • Two-Way Audio Ready"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "#94A3B8"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "action_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "38dp"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "btn_talk",
+            "style": {
+              "bgColor": "${constant.colors.navActive}",
+              "borderWidth": "0dp",
+              "radius": "12dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "6dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "38dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "talk_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "16dp",
+                  "height": "16dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "talk_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 6,
+                          "y": 2
+                        },
+                        {
+                          "x": 10,
+                          "y": 2
+                        },
+                        {
+                          "x": 10,
+                          "y": 9
+                        },
+                        {
+                          "x": 6,
+                          "y": 9
+                        },
+                        {
+                          "x": 6,
+                          "y": 2
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "#FFFFFF",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "talk_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 4,
+                          "y": 8
+                        },
+                        {
+                          "x": 5,
+                          "y": 11
+                        },
+                        {
+                          "x": 11,
+                          "y": 11
+                        },
+                        {
+                          "x": 12,
+                          "y": 8
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "#FFFFFF",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "talk_ico_s3",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 8,
+                          "y": 11
+                        },
+                        {
+                          "x": 8,
+                          "y": 14
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "#FFFFFF",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "16dp",
+                      "height": "16dp"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "label",
+                "id": "btn_talk_lbl",
+                "labelProps": {
+                  "text": "Talk"
+                },
+                "style": {
+                  "fontSize": 13,
+                  "textColor": "#FFFFFF"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "btn_unlock",
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "borderColor": "${constant.colors.emeraldBorder}",
+              "borderWidth": "1dp",
+              "radius": "12dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center",
+              "gap": "6dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "38dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "btn_unlock_lbl",
+                "labelProps": {
+                  "text": "Unlock"
+                },
+                "style": {
+                  "fontSize": 13,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "btn_mute",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "12dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "88dp",
+              "height": "38dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "btn_mute_lbl",
+                "labelProps": {
+                  "text": "Mute"
+                },
+                "style": {
+                  "fontSize": 13,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
