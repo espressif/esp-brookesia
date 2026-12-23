@@ -194,10 +194,13 @@ function normalizeRelativeEntryPath(rawPath) {
 function isSafePathSegment(part) {
   return (
     Boolean(part) &&
-    !/[<>:"/\\|?*]|[. ]$/.test(part) &&
-    !Array.from(part).some((ch) => ch.charCodeAt(0) < 32) &&
-    !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part)
+    !/[\x00-\x1f\uD800-\uDFFF<>:"/\\|?*]|[. ]$/u.test(part) &&
+    !/^(?:CON|CONIN\$|CONOUT\$|CLOCK\$|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(part)
   );
+}
+
+function portablePathKey(name) {
+  return name.normalize('NFC').toLowerCase().normalize('NFC');
 }
 
 function assertInsideRoot(realRoot, candidatePath) {
@@ -1591,7 +1594,7 @@ function runtimeExportTargetRequired(dir) {
 function validateEntriesForLayout(layout, normalizedEntries) {
   const pathSet = new Set(normalizedEntries.map((e) => e.relPath));
   // Use case-insensitive collision checks so archives have the same meaning on all platforms.
-  const portablePaths = new Set(normalizedEntries.map(({ relPath }) => relPath.toLowerCase()));
+  const portablePaths = new Set(normalizedEntries.map(({ relPath }) => portablePathKey(relPath)));
   if (
     portablePaths.size !== normalizedEntries.length ||
     [...portablePaths].some((rel) => {
@@ -1608,7 +1611,7 @@ function validateEntriesForLayout(layout, normalizedEntries) {
   for (const { relPath } of normalizedEntries) {
     for (let slash = relPath.indexOf('/'); slash !== -1; slash = relPath.indexOf('/', slash + 1)) {
       const directory = relPath.slice(0, slash);
-      const folded = directory.toLowerCase();
+      const folded = portablePathKey(directory);
       const previous = directorySpellings.get(folded);
       if (previous !== undefined && previous !== directory) {
         throw Object.assign(
@@ -2079,7 +2082,7 @@ function saveToProjectRoot({
           const siblings = fs.readdirSync(cursor);
           const match =
             siblings.find((name) => name === segment) ??
-            siblings.find((name) => name.toLowerCase() === segment.toLowerCase());
+            siblings.find((name) => portablePathKey(name) === portablePathKey(segment));
           if (!match) return;
           const existingPath = path.join(cursor, match);
           const st = lstat(existingPath);

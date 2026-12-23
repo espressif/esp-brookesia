@@ -38,6 +38,8 @@ export function buildExportArchiveFileName(
 
 const textEncoder = new TextEncoder();
 const fatalTextDecoder = new TextDecoder('utf-8', { fatal: true });
+// A leading U+FEFF is part of a file name. JSON content may still have a BOM.
+const fileNameDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export const MAX_ZIP_ENTRY_COUNT = 500;
 export const MAX_ZIP_SINGLE_ENTRY_BYTES = 16 * 1024 * 1024;
@@ -58,8 +60,8 @@ function normalizeEntryPath(raw: string, allowDirectory = false): string {
   const path = raw.replace(/\\/g, '/');
   const name = allowDirectory && path.endsWith('/') ? path.slice(0, -1) : path;
   if (name.split('/').some((part) =>
-    !part || /[\x00-\x1f<>:"|?*]|[. ]$/.test(part) ||
-    /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part)
+    !part || /[\x00-\x1f\uD800-\uDFFF<>:"|?*]|[. ]$/u.test(part) ||
+    /^(?:CON|CONIN\$|CONOUT\$|CLOCK\$|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(part)
   )) {
     throw new Error(tr(`无效的工程文件路径：${raw}`, `Invalid package file path: ${raw}`));
   }
@@ -71,7 +73,8 @@ class PackagePaths {
 
   add(raw: string, directoryMode: 'ignore' | 'emit' | 'reject' = 'reject'): string {
     const path = normalizeEntryPath(raw, directoryMode !== 'reject');
-    const key = path.toLowerCase();
+    // Compare portable spellings without changing names referenced by JSON.
+    const key = path.normalize('NFC').toLowerCase().normalize('NFC');
     // Readers skip directory records, which older writers may repeat.
     // Keep one marker so a file occupying that directory still conflicts.
     if (this.seen.has(key) && !(directoryMode === 'ignore' && key.endsWith('/'))) {
@@ -108,9 +111,31 @@ export function checkedBundleEntries(bundle: JsonUiPackageBundle, generatedFiles
     return Object.entries(files).map(([key, value]) => [paths.add(key), value]);
   }
   const files = entries(bundle.files);
-  const binaryAssets = entries(bundle.binaryAssets ?? {});
+  const binaries = entries(bundle.binaryAssets ?? {});
   paths.assertNoFileParents();
+  const binaryAssets = binaries.map(([path, data]): [string, Uint8Array] => {
+    if (data instanceof Uint8Array) return [path, data];
+    if (typeof data !== 'string') {
+      throw new Error(tr(`无效的二进制资源：${path}`, `Invalid binary asset: ${path}`));
+    }
+    try {
+      return [path, base64ToUint8Array(data)];
+    } catch (cause) {
+      throw new Error(tr(`无效的 Base64 数据：${path}`, `Invalid Base64 data: ${path}`), { cause });
+    }
+  });
   return { files, binaryAssets };
+}
+
+export function serializePackageJson(path: string, content: unknown): string {
+  if (typeof content === 'string') return content;
+  try {
+    const json = JSON.stringify(content, null, 2);
+    if (json === undefined) throw new TypeError('Missing JSON value');
+    return json;
+  } catch (cause) {
+    throw new Error(tr(`无法序列化 JSON 文件：${path}`, `Cannot serialize JSON file: ${path}`), { cause });
+  }
 }
 
 function assertArchiveEntriesWithinLimits(entries: ArchiveEntry[]): void {
@@ -497,7 +522,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     const hasNonAscii = nameBytes.some((b) => b >= 0x80);
     let fileName: string;
     try {
-      fileName = fatalTextDecoder.decode(nameBytes);
+      fileName = fileNameDecoder.decode(nameBytes);
     } catch {
       throw new Error(
         tr(
@@ -516,6 +541,30 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
     }
     cursor = recordEnd;
 
+    // Directories share the same local-header requirements as files, even
+    // though their payloads are skipped and do not consume the file limit.
+    if (
+      localHeaderOffset + 30 > cdOffset ||
+      view.getUint32(localHeaderOffset, true) !== 0x04034b50
+    ) {
+      throw new Error(
+        tr(`ZIP Local File Header 无效: ${fileName}`, `Invalid ZIP Local File Header: ${fileName}`),
+      );
+    }
+    const lNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart > cdOffset || dataStart + compressedSize > cdOffset) {
+      throw new Error(
+        tr(
+          `ZIP 条目数据超出文件边界（可能已截断）: ${fileName}`,
+          `ZIP entry data exceeds archive bounds (archive may be truncated): ${fileName}`,
+        ),
+      );
+    }
+    if (lNameLen !== nameLen || nameBytes.some((byte, j) => byte !== zipBytes[localHeaderOffset + 30 + j])) {
+      throw new Error(tr('ZIP 本地文件路径与中央目录不一致', 'ZIP local file path differs from central directory.'));
+    }
     const normalizedPath = paths.add(fileName, 'ignore');
     if (normalizedPath.endsWith('/')) {
       continue;
@@ -547,28 +596,6 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ArchiveEntr
       );
     }
 
-    if (
-      localHeaderOffset + 30 > cdOffset ||
-      view.getUint32(localHeaderOffset, true) !== 0x04034b50
-    ) {
-      throw new Error(
-        tr(`ZIP Local File Header 无效: ${fileName}`, `Invalid ZIP Local File Header: ${fileName}`),
-      );
-    }
-    const lNameLen = view.getUint16(localHeaderOffset + 26, true);
-    const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
-    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
-    if (dataStart > cdOffset || dataStart + compressedSize > cdOffset) {
-      throw new Error(
-        tr(
-          `ZIP 条目数据超出文件边界（可能已截断）: ${fileName}`,
-          `ZIP entry data exceeds archive bounds (archive may be truncated): ${fileName}`,
-        ),
-      );
-    }
-    if (lNameLen !== nameLen || nameBytes.some((byte, j) => byte !== zipBytes[localHeaderOffset + 30 + j])) {
-      throw new Error(tr('ZIP 本地文件路径与中央目录不一致', 'ZIP local file path differs from central directory.'));
-    }
     if (method === 0 && compressedSize !== uncompressedSize) {
       throw new Error(
         tr(
@@ -655,16 +682,14 @@ export function bundleToArchiveEntries(
       isSiblingFontSet && autoFontSet
         ? mergeMissingBuiltinFonts(jsonContent, autoFontSet)
         : jsonContent;
-    const serialized =
-      typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`;
+    const serialized = serializePackageJson(cleanPath, content);
     entries.push({
       path: `${prefix}${cleanPath}`,
-      data: textEncoder.encode(serialized),
+      data: textEncoder.encode(typeof content === 'string' ? serialized : serialized + '\n'),
     });
   }
 
-  for (const [cleanPath, rawBinary] of binaryAssets) {
-    const bytes = typeof rawBinary === 'string' ? base64ToUint8Array(rawBinary) : rawBinary;
+  for (const [cleanPath, bytes] of binaryAssets) {
     entries.push({ path: `${prefix}${cleanPath}`, data: bytes });
   }
 

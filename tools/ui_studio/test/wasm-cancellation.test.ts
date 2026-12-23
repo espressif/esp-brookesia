@@ -35,6 +35,9 @@ it('validates all package paths before clearing or writing any MEMFS files', () 
     { files: { ...files, 'images/icon.json': {} }, binaryAssets: { images: Uint8Array.of(1) } },
     { files: { ...files, 'a.json': {} }, binaryAssets: { 'A.JSON\\x\\y.png': Uint8Array.of(1) } },
     { files, binaryAssets: { 'shared/a.png': Uint8Array.of(1), shared: Uint8Array.of(2) } },
+    { files, binaryAssets: { 'a\ud800.bin': Uint8Array.of(1) } },
+    { files, binaryAssets: { 'assets/CONIN$.png': Uint8Array.of(1) } },
+    { files: { ...files, 'café.json': {} }, binaryAssets: { 'cafe\u0301.json': Uint8Array.of(1) } },
   ]) {
     expect(() => bridge.writeBundleToMemfs(invalid)).toThrow(/path|路径/i);
   }
@@ -47,6 +50,41 @@ it('validates all package paths before clearing or writing any MEMFS files', () 
   }, '/project');
   expect(FS.writeFile).toHaveBeenCalledWith('/project/images/a.png', bytes);
   expect(FS.writeFile).toHaveBeenCalledWith('/project/images/index.json', '{}');
+});
+
+it('prepares every binary and JSON payload before any MEMFS calls', () => {
+  const FS = { readdir: vi.fn(() => []), mkdirTree: vi.fn(), writeFile: vi.fn() };
+  const bridge = new StudioWasmBridge({ FS } as unknown as BrookesiaGuiWasmModule);
+  const files = { 'root.json': {} };
+  const binaryAssets = { 'a.bin': 'data:application/octet-stream;base64,AQID' };
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  expect(() => bridge.writeBundleToMemfs({ files, binaryAssets: { ...binaryAssets, 'b.bin': '!!!' } }))
+    .toThrow(/b\.bin/);
+  for (const invalid of [cycle, BigInt(2), undefined]) {
+    expect(() => bridge.writeBundleToMemfs({ files: { ...files, 'bad.json': invalid }, binaryAssets }))
+      .toThrow(/bad\.json/);
+  }
+  expect(FS.readdir).not.toHaveBeenCalled();
+  expect(FS.mkdirTree).not.toHaveBeenCalled();
+  expect(FS.writeFile).not.toHaveBeenCalled();
+  bridge.writeBundleToMemfs({ files, binaryAssets }, '/project');
+  expect(FS.writeFile).toHaveBeenCalledWith('/project/a.bin', Uint8Array.of(1, 2, 3));
+});
+
+it('rejects malformed data without native atob and keeps valid unpadded Base64 readable', () => {
+  vi.stubGlobal('atob', undefined);
+  const FS = { readdir: vi.fn(() => []), mkdirTree: vi.fn(), writeFile: vi.fn() };
+  const bridge = new StudioWasmBridge({ FS } as unknown as BrookesiaGuiWasmModule);
+  const write = (value: string) => bridge.writeBundleToMemfs({
+    files: { 'root.json': {} }, binaryAssets: { 'image.bin': value },
+  }, '/project');
+  for (const value of ['!', 'abcde', 'AB=', 'AB=C', 'x===', '***=']) {
+    expect(() => write(value)).toThrow(/image\.bin/);
+  }
+  expect(FS.readdir).not.toHaveBeenCalled();
+  write('AQI');
+  expect(FS.writeFile).toHaveBeenCalledWith('/project/image.bin', Uint8Array.of(1, 2));
 });
 
 async function loadedBridge() {
@@ -334,6 +372,19 @@ it.runIf(existsSync(wasmEntry))(
         await expect(bridge[method](conflicting)).rejects.toThrow(/conflict|冲突/i);
         expect(mod.FS.readFile(rootPath, { encoding: 'utf8' })).toEqual(previous);
         expect(bridge.getBindingDocumentForBundle(project, resolution)).toBe(bindings);
+      }
+      const invalidBinary = { files: { 'root.json': {} }, binaryAssets: { 'bad.bin': '**' } };
+      const invalidJson = { files: { 'root.json': {}, 'bad.json': BigInt(1) } };
+      for (const bad of [invalidBinary, invalidJson]) {
+        for (const method of ['loadBundle', 'updateBundle'] as const) {
+          await expect(bridge[method](bad)).rejects.toThrow(/bad\.(bin|json)/);
+          expect(mod.FS.readFile(rootPath, { encoding: 'utf8' })).toEqual(previous);
+          expect(bridge.getBindingDocumentForBundle(project, resolution)).toBe(bindings);
+        }
+        await expect(bridge.reloadBundleWithScreenFlow(bad, 'unused', structuredClone(project)))
+          .rejects.toThrow(/bad\.(bin|json)/);
+        expect(bridge.getBindingDocumentForBundle(project, resolution)).toBe(bindings);
+        expect(mod.FS.readFile(rootPath, { encoding: 'utf8' })).toEqual(previous);
       }
       // Even without async:true Emscripten returns a Promise on an actual Asyncify unwind.
       const bytes = width * height * 4;

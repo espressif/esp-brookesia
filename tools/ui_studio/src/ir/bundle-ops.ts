@@ -1129,6 +1129,11 @@ export function base64ToUint8Array(input: string): Uint8Array {
     return out;
   }
   const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  // Match atob's alphabet and padding checks in hosts without a native decoder.
+  if (clean.length % 4 === 1 || (pad && clean.length % 4 !== 0) ||
+      /[^A-Za-z0-9+/]/.test(clean.slice(0, clean.length - pad))) {
+    throw new Error('Invalid Base64 data');
+  }
   const out = new Uint8Array((clean.length * 3) / 4 - pad);
   let p = 0;
   for (let i = 0; i < clean.length; i += 4) {
@@ -5087,9 +5092,7 @@ export function deleteTemplateFromBundle(
 
 // --- Component & Template (viewTemplate / templateRef / overrides) ---
 
-export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTemplateCatalogItem[] {
-  const scope = templateLookupScope(bundle);
-  const byId = new Map<string, JsonUiTemplateAsset>();
+function templateFiles(bundle: JsonUiPackageBundle) {
   const definitions: Array<{ filePath: string; asset: JsonUiTemplateAsset }> = [];
   for (const [filePath, raw] of Object.entries(bundle.files)) {
     if (
@@ -5101,10 +5104,18 @@ export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTempla
     ) {
       continue;
     }
-    const asset = raw as JsonUiTemplateAsset;
+    definitions.push({ filePath, asset: raw as JsonUiTemplateAsset });
+  }
+  return definitions;
+}
+
+export function listTemplatesInBundle(bundle: JsonUiPackageBundle): StudioTemplateCatalogItem[] {
+  const scope = templateLookupScope(bundle);
+  const byId = new Map<string, JsonUiTemplateAsset>();
+  const definitions = templateFiles(bundle);
+  for (const { asset } of definitions) {
     const id = resolveTemplateString(asset.id, scope);
     if (!byId.has(id)) byId.set(id, asset);
-    definitions.push({ filePath, asset });
   }
   const resolveNested = (id: string) => byId.get(resolveTemplateString(id, scope));
   return definitions.map(({ asset, filePath }) =>
@@ -5970,7 +5981,7 @@ function resolveOverrideTargets(
   // loading this screen. Never choose the first same-ID master arbitrarily.
   const candidates: ReturnType<typeof lookup>[] = [];
   const ref = instance.templateId;
-  if (ref && !resolution && bundle.files['root.json']) {
+  if (ref && !resolution) {
     const screenId = instancePath.split('/').filter(Boolean)[0];
     // A projected inline screen is a copy. Match its resolved ID instead
     // of relying on object identity between the draft and the manifest.
@@ -5981,17 +5992,16 @@ function resolveOverrideTargets(
     ));
     for (const scope of matching.length ? matching : scopes) {
       const resolve: TemplateResolver = (id) => {
-        const entries = listScopedTemplateDefinitions(scope, id);
+        const entries = editableTemplateDefinitions(bundle, scope, id);
         return entries.length === 1 ? entries[0].asset : undefined;
       };
-      for (const { asset } of listScopedTemplateDefinitions(scope, ref)) {
+      for (const { asset } of editableTemplateDefinitions(bundle, scope, ref)) {
         candidates.push(lookup(asset, scope, resolve));
       }
     }
-  }
-  if (ref && !candidates.length) {
+  } else if (ref && resolution) {
     const scope = templateLookupScope(bundle, resolution);
-    const resolve = templateResolver(bundle, scope);
+    const resolve = activeTemplateResolver(bundle, scope);
     const master = resolve(ref);
     if (master) candidates.push(lookup(master, scope, resolve));
   }
@@ -6690,6 +6700,26 @@ function findTemplateTarget(root: TemplateBranch, parts: string[], scope?: Templ
   return walk(0) ?? (prefix ? walk(prefix) : undefined);
 }
 
+// Standalone template files predate manifest registration. Resolve both the
+// reference and the authored ID in the screen's scope, never in another variant.
+function editableTemplateDefinitions(
+  bundle: JsonUiPackageBundle,
+  scope: ReturnType<typeof listAssetLoadScopes>[number],
+  ref: string,
+): ResolvedStudioAsset<JsonUiTemplateAsset>[] {
+  const definitions = listScopedTemplateDefinitions(scope, ref);
+  if (definitions.length) return definitions;
+  const id = resolveStudioString(ref, scope.constants);
+  if (!id) return [];
+  const registered = new Set(listManifestAssets(bundle).map(({ asset }) => asset));
+  const files = templateFiles(bundle).filter(({ asset }) =>
+    !registered.has(asset) && resolveStudioString(asset.id, scope.constants) === id,
+  );
+  if (files.length !== 1) return [];
+  const [{ asset, filePath }] = files;
+  return [{ asset, location: { filePath } }];
+}
+
 /** Operations that need a concrete master (detach or push) cannot pick one
  * of several definitions, even if their override paths happen to agree. */
 function templateForScreenScopes(
@@ -6699,35 +6729,24 @@ function templateForScreenScopes(
 ): ResolvedStudioAsset<JsonUiTemplateAsset> | undefined {
   let match: ResolvedStudioAsset<JsonUiTemplateAsset> | undefined;
   for (const scope of scopes) {
-    for (const entry of listScopedTemplateDefinitions(scope, ref)) {
+    for (const entry of editableTemplateDefinitions(bundle, scope, ref)) {
       if (match && !sameAssetDefinition(match.location, entry.location)) {
         throw new Error(`Template "${ref}" has multiple definitions. Specify the canvas resolution.`);
       }
       match = entry;
     }
   }
-  if (match) return match;
-  // Keep legacy standalone files usable, but never reach into a different
-  // variant just because it owns the only template with this ID.
-  const id = resolveTemplateString(ref, scopes[0]);
-  const registered = new Set(listManifestAssets(bundle).map(({ asset }) => asset));
-  const files = listTemplatesInBundle(bundle).filter((item) =>
-    item.id === id && !registered.has(item.asset),
-  );
-  if (files.length === 1) return { asset: files[0].asset, location: { filePath: files[0].filePath } };
-  return undefined;
+  return match;
 }
 
-function templateResolver(
+function activeTemplateResolver(
   bundle: JsonUiPackageBundle,
   scope: TemplateLookupScope,
-  screenScopes: ReturnType<typeof listAssetLoadScopes> = [],
 ): TemplateResolver {
   return (ref) => {
     if (typeof ref !== 'string') return undefined;
     const id = resolveTemplateString(ref, scope);
-    if (scope.resolution) return resolveStudioAsset(bundle, 'viewTemplate', id, scope.resolution)?.asset;
-    return templateForScreenScopes(bundle, screenScopes, ref)?.asset;
+    return resolveStudioAsset(bundle, 'viewTemplate', id, scope.resolution)?.asset;
   };
 }
 
@@ -6838,7 +6857,9 @@ export function detachTemplateWithPaths(
   const draft = screenDraftForEdit(bundle, screenId, resolution);
   const scopes = resolution ? undefined : listAssetLoadScopes(bundle, draft.authoredAsset);
   const scope = scopes?.[0] ?? templateLookupScope(bundle, resolution);
-  const resolve = templateResolver(bundle, scope, scopes);
+  const resolve: TemplateResolver = scopes
+    ? (ref) => templateForScreenScopes(bundle, scopes, ref)?.asset
+    : activeTemplateResolver(bundle, scope);
   const visiting = new Set<string>();
   const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
   const warnings: string[] = [];

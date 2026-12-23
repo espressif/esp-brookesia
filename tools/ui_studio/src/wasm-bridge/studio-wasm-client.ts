@@ -1,5 +1,5 @@
-import { base64ToUint8Array, listAllBindingsInBundle } from '../ir/bundle-ops.ts';
-import { checkedBundleEntries } from '../ir/package-archive.ts';
+import { listAllBindingsInBundle } from '../ir/bundle-ops.ts';
+import { checkedBundleEntries, serializePackageJson } from '../ir/package-archive.ts';
 import type {
   JsonUiAnimation,
   JsonUiPackageBundle,
@@ -206,6 +206,13 @@ export interface KernelTimingMetrics {
 
 const PROJECT_FS_ROOT = '/brookesia/fs/littlefs/studio/project';
 
+function prepareMemfsFiles(bundle: JsonUiPackageBundle): [string, string | Uint8Array][] {
+  const { files, binaryAssets } = checkedBundleEntries(bundle);
+  const prepared: [string, string | Uint8Array][] = [...binaryAssets];
+  for (const [path, content] of files) prepared.push([path, serializePackageJson(path, content)]);
+  return prepared;
+}
+
 /**
  * Emscripten ASYNCIFY requires serialized async calls (only one C++ stack unwind
  * may be in flight at any moment). `enqueue` guarantees strict sequential execution.
@@ -284,7 +291,10 @@ export class StudioWasmBridge {
   }
 
   public writeBundleToMemfs(bundle: JsonUiPackageBundle, baseDir = PROJECT_FS_ROOT): string {
-    const { files, binaryAssets } = checkedBundleEntries(bundle);
+    return this.writePreparedFiles(prepareMemfsFiles(bundle), baseDir);
+  }
+
+  private writePreparedFiles(entries: ReturnType<typeof prepareMemfsFiles>, baseDir: string): string {
     // Preflight failures leave the active files and their binding document intact.
     if (baseDir === PROJECT_FS_ROOT) {
       this.loadedBundle = null;
@@ -293,19 +303,13 @@ export class StudioWasmBridge {
     this.clearDirRecursive(baseDir);
     this.mod.FS.mkdirTree(baseDir);
 
-    const write = (path: string, content: string | Uint8Array) => {
+    for (const [path, content] of entries) {
       const fullPath = `${baseDir}/${path}`;
       const lastSlash = fullPath.lastIndexOf('/');
       if (lastSlash > 0) {
         this.mod.FS.mkdirTree(fullPath.slice(0, lastSlash));
       }
       this.mod.FS.writeFile(fullPath, content);
-    };
-    for (const [path, content] of binaryAssets) {
-      write(path, typeof content === 'string' ? base64ToUint8Array(content) : content);
-    }
-    for (const [path, content] of files) {
-      write(path, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
     }
     return `${baseDir}/root.json`;
   }
@@ -339,13 +343,15 @@ export class StudioWasmBridge {
     resumeBundle = bundle,
   ): Promise<WasmResolvedFrame[]> {
     return this.enqueue(async () => {
+      // Validate the final document before installing the temporary startup document.
+      const finalFiles = resumeBundle === bundle ? undefined : prepareMemfsFiles(bundle);
       await this.applyBundleInternal(resumeBundle, 'load');
       try {
         await this.startScreenFlowInternal(flowId);
       } finally {
         // Runtime::update preserves the running state's screen and restores the authored initial.
         // Keep the temporary startup document inside one queue operation.
-        if (resumeBundle !== bundle) await this.applyBundleInternal(bundle, 'update');
+        if (finalFiles) await this.applyBundleInternal(bundle, 'update', finalFiles);
       }
       return this.queryFramesInternal();
     });
@@ -358,9 +364,13 @@ export class StudioWasmBridge {
     });
   }
 
-  private async applyBundleInternal(bundle: JsonUiPackageBundle, operation: 'load' | 'update') {
+  private async applyBundleInternal(
+    bundle: JsonUiPackageBundle,
+    operation: 'load' | 'update',
+    prepared?: ReturnType<typeof prepareMemfsFiles>,
+  ) {
     const t0 = performance.now();
-    const rootPath = this.writeBundleToMemfs(bundle);
+    const rootPath = this.writePreparedFiles(prepared ?? prepareMemfsFiles(bundle), PROJECT_FS_ROOT);
     const ok =
       operation === 'load'
         ? await this.mod.ccall<number>(

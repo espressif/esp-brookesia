@@ -93,6 +93,7 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
   });
 
   const unsafePaths = [
+    'CONOUT$.json', 'assets/conin$.png', 'CLOCK$', 'a/ClOcK$.txt', 'CoNiN$/dir.json',
     'foo/../../evil.json', 'foo/../root.json', 'images\\..\\root.json',
     '../', 'a//b.png', 'a/./b.png', 'dir/.. /file.json',
     '/root.json', 'C:\\root.json', 'file\0.png', '',
@@ -126,6 +127,47 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
       expect(() => buildZipArchive(entries)).toThrow(/conflict|冲突/i);
     }
   });
+
+  it.each(['a\uD800.json', 'b\uDC00.png', 'a\uD801/b.json'])(
+    'rejects an unpaired surrogate before encoding %j', (path) => {
+      const data = Uint8Array.of(1);
+      const files = { 'root.json': {} };
+      expect(() => buildZipArchive([{ path, data }])).toThrow(/path|路径/i);
+      expect(() => bundleToArchiveEntries({ files: { ...files, [path]: {} } })).toThrow(/path|路径/i);
+      expect(() => bundleToArchiveEntries({ files, binaryAssets: { [path]: data } })).toThrow(/path|路径/i);
+    },
+  );
+
+  it('compares canonical Unicode equivalents but preserves the original path in a round trip', async () => {
+    const data = new TextEncoder().encode('{}');
+    const entries = ['root.json', 'cafe\u0301/🌡️.json', 'CONOUT$extra.png', 'a\uFFFD.txt', '\uFEFFname.txt']
+      .map((path) => ({ path, data }));
+    const parsed = await parseZipArchive(buildZipArchive(entries));
+    expect(parsed.map((e) => e.path).sort()).toEqual(entries.map((e) => e.path).sort());
+    expect(() => buildZipArchive([...entries, { path: 'CAFÉ/🌡️.json', data }])).toThrow(/duplicate|重复/i);
+    expect(() => archiveEntriesToBundle([...entries, { path: 'café', data }])).toThrow(/conflict|冲突/i);
+    expect(() => bundleToArchiveEntries({
+      files: { 'root.json': {}, 'café.json': {} }, binaryAssets: { 'CAFE\u0301.json': data },
+    })).toThrow(/duplicate|重复/i);
+  });
+
+  it.each(['signature', 'length', 'name', 'data bounds'])(
+    'checks the local header of directory records before skipping them (%s)', async (field) => {
+      const zip = buildZipArchive([
+        { path: 'dir/', data: new Uint8Array() },
+        { path: 'root.json', data: new TextEncoder().encode('{}') },
+      ]);
+      const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+      const cd = view.getUint32(zip.length - 6, true);
+      const offset = view.getUint32(cd + 42, true);
+      expect(new TextDecoder().decode(zip.subarray(offset + 30, offset + 34))).toBe('dir/');
+      if (field === 'signature') view.setUint32(offset, 0, true);
+      if (field === 'length') view.setUint16(offset + 26, 3, true);
+      if (field === 'name') zip[offset + 30] = 120;
+      if (field === 'data bounds') view.setUint16(offset + 28, 65535, true);
+      await expect(parseZipArchive(zip)).rejects.toThrow(/header|path|bounds|路径|边界/i);
+    },
+  );
 
   it('validates export paths across JSON, binary and generated font files', () => {
     const data = Uint8Array.of(1);
@@ -255,6 +297,10 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
     const mismatched = buildTestZip([{ path: 'app/root.json', data: encoder.encode('{}'), method: 0 }]);
     mismatched[30] = 'b'.charCodeAt(0);
     await expect(parseZipArchive(mismatched)).rejects.toThrow(/path|路径/i);
+    const aliases = buildTestZip(['café.json', 'CAFE\u0301.json'].map((path) => ({
+      path, data: encoder.encode('{}'), method: 0,
+    })));
+    await expect(parseZipArchive(aliases)).rejects.toThrow(/duplicate|重复/i);
 
     const jsonBytes = encoder.encode(JSON.stringify({ bindings: { 'labelProps.text': 'roomTitle' } }));
     const tamperedJsonBytes = encoder.encode(

@@ -1166,6 +1166,48 @@ describe('Template slot targets', () => {
     });
   });
 
+  it.each(['base', 'variant'])('resolves a legacy standalone template using %s constants', (scope) => {
+    const bundle = fixture({ type: 'container', children: [{ ...slot, children: [label] }] }, {
+      templateId: '${constant.tpl}',
+      overrides: {
+        '.': { style: { radius: 4 } },
+        'main/value': { labelProps: { text: 'Old' }, style: { textColor: '#ffffff' } },
+      },
+    });
+    const assets = [{ type: 'constant', data: { tpl: 'master' } }, 'home.json'];
+    bundle.files['root.json'] = scope === 'base'
+      ? { version: '0.1.1', assets }
+      : { version: '0.1.1', assets: [], variants: [{ when: '${expr(${env.widthPx} >= 400)}', assets }] };
+    const original = structuredClone(bundle);
+    const edited = updateTemplateOverrideInBundle(bundle, path, 'value', { labelProps: { text: 'New' } });
+    const ref = findNodeInBundle(edited, path)!;
+    expect(ref.templateId).toBe('${constant.tpl}');
+    expect(ref.overrides).toEqual({
+      '.': { style: { radius: 4 } },
+      value: { labelProps: { text: 'New' }, style: { textColor: '#ffffff' } },
+    });
+    const reset = resetTemplateOverrideInBundle(edited, path, 'main/value');
+    expect(findNodeInBundle(reset, path)?.overrides).toEqual({ '.': { style: { radius: 4 } } });
+    const detached = detachTemplateInstanceInBundle(edited, path);
+    expect(findNodeInBundle(detached, path + '/value')?.labelProps?.text).toBe('New');
+    const pushed = pushInstanceOverridesToTemplateInBundle(edited, path);
+    expect(pushed.bundle.files['master.json']).toMatchObject({ node: { style: { radius: 4 } } });
+    expect(bundle).toEqual(original);
+  });
+
+  it('prefers a registered template and rejects conflicting standalone definitions', () => {
+    const bundle = fixture({ type: 'container', children: [label] }, { templateId: '${constant.tpl}' });
+    const manifest = bundle.files['root.json'] as { assets: unknown[] };
+    manifest.assets.unshift({ type: 'constant', data: { tpl: 'master' } });
+    bundle.files['orphan.json'] = {
+      type: 'viewTemplate', id: 'master', node: { type: 'container', children: [{ type: 'button', id: 'value' }] },
+    };
+    const edit = () => updateTemplateOverrideInBundle(bundle, path, 'value', { labelProps: { text: 'New' } });
+    expect(findNodeInBundle(edit(), path)?.overrides?.value.labelProps).toEqual({ text: 'New' });
+    manifest.assets = manifest.assets.filter((entry) => entry !== 'master.json');
+    expect(edit).toThrow(/multiple|ambiguous|not found/i);
+  });
+
   it('uses a constant template ID for lookup without replacing it in the instance', () => {
     const bundle = fixture({ type: 'container', children: [label] }, { templateId: '${constant.tpl}' });
     (bundle.files['root.json'] as { assets: unknown[] }).assets.unshift({

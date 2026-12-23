@@ -936,6 +936,14 @@ describe('UI Studio local launcher (Node static server & CLI args)', () => {
       { upsertEntries: [null] },
       { upsertEntries: [{ path: 'runtime/a.bin', base64: 12 }] },
       { upsertEntries: [{ path: 'runtime/a.bin', base64: '!!' }] },
+      { upsertEntries: [{ path: 'runtime/CONOUT$.json', base64: 'e30=' }] },
+      { upsertEntries: [{ path: 'runtime/images/CONIN$.bin', base64: 'YQ==' }] },
+      { upsertEntries: [{ path: 'runtime/clock$.txt', base64: 'YQ==' }] },
+      { upsertEntries: [{ path: 'runtime/a\ud800.bin', base64: 'YQ==' }] },
+      { upsertEntries: [
+        { path: 'runtime/café.bin', base64: 'YQ==' },
+        { path: 'runtime/cafe\u0301.bin', base64: 'Yg==' },
+      ] },
       { upsertEntries: [{ path: 'runtime/a.bin', base64: 'YQ==' }, { path: 'runtime/b.bin' }] },
       {
         upsertEntries: [{ path: 'runtime/a.bin', base64: 'YQ==' }],
