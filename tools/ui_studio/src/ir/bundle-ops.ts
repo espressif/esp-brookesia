@@ -5957,6 +5957,8 @@ export function wrapLabelWithUnitSiblingInBundle(
   return { bundle: nextBundle, groupPath, valueLabelPath };
 }
 
+class AmbiguousTemplateError extends Error {}
+
 // Editing a canonical path must also replace any older slot-prefixed spelling.
 // Keep unrelated overrides (including unresolved constant references) untouched.
 function resolveOverrideTargets(
@@ -6193,7 +6195,18 @@ export function resetTemplateOverrideInBundle(
     if (relativeTargetPath) {
       assertObjectPatchable(node.overrides, 'overrides');
       const overrides = { ...node.overrides };
-      const { matches } = resolveOverrideTargets(bundle, instancePath, node, relativeTargetPath, resolution);
+      let matches: string[];
+      try {
+        matches = resolveOverrideTargets(bundle, instancePath, node, relativeTargetPath, resolution).matches;
+      } catch (error) {
+        // Screen selection is already complete. Removing an exact key does not
+        // require choosing a master, but inferring slot aliases would.
+        if (!(error instanceof AmbiguousTemplateError)) throw error;
+        const normalized = normalizeTemplateOverridePath(relativeTargetPath);
+        matches = Object.keys(overrides).filter(
+          (key) => !key.startsWith('/') && normalizeTemplateOverridePath(key) === normalized,
+        );
+      }
       for (const key of matches) {
         delete overrides[key];
       }
@@ -6263,7 +6276,7 @@ export function pushInstanceOverridesToTemplateInBundle(
   };
 
   const nextTplAsset = structuredClone(tplEntry.asset);
-  const retainedInstanceOverrides: Record<string, Record<string, unknown>> = {};
+  const retainedInstanceOverrides = { ...instance.overrides };
   let appliedAny = false;
 
   for (const [relKey, rawPatch] of Object.entries(instance.overrides)) {
@@ -6276,9 +6289,6 @@ export function pushInstanceOverridesToTemplateInBundle(
       if (events !== undefined) retainedRoot.events = events;
       if (bindings !== undefined) retainedRoot.bindings = bindings;
       if (labelProps !== undefined) retainedRoot.labelProps = labelProps;
-      if (Object.keys(retainedRoot).length > 0) {
-        retainedInstanceOverrides['.'] = retainedRoot;
-      }
       if (Object.keys(sharedPatch).length > 0) {
         assertObjectPatchPreservesReferences(nextTplAsset.node, sharedPatch);
         nextTplAsset.node = deepMerge(
@@ -6286,6 +6296,8 @@ export function pushInstanceOverridesToTemplateInBundle(
           sharedPatch,
         ) as unknown as JsonUiNode;
         delete nextTplAsset.node.id;
+        if (Object.keys(retainedRoot).length) retainedInstanceOverrides[relKey] = retainedRoot;
+        else delete retainedInstanceOverrides[relKey];
         appliedAny = true;
       }
       continue;
@@ -6296,9 +6308,6 @@ export function pushInstanceOverridesToTemplateInBundle(
     if (events !== undefined) retainedChild.events = events;
     if (bindings !== undefined) retainedChild.bindings = bindings;
     if (labelProps !== undefined) retainedChild.labelProps = labelProps;
-    if (Object.keys(retainedChild).length > 0) {
-      retainedInstanceOverrides[relKey] = retainedChild;
-    }
     if (Object.keys(sharedChildPatch).length === 0) continue;
 
     const parts = relKey.split('/').filter(Boolean);
@@ -6310,9 +6319,9 @@ export function pushInstanceOverridesToTemplateInBundle(
       assertObjectPatchPreservesReferences(cursor, sharedChildPatch);
       const mergedChild = deepMerge(cursor as unknown as Record<string, unknown>, sharedChildPatch);
       Object.assign(cursor, mergedChild);
+      if (Object.keys(retainedChild).length) retainedInstanceOverrides[relKey] = retainedChild;
+      else delete retainedInstanceOverrides[relKey];
       appliedAny = true;
-    } else {
-      retainedInstanceOverrides[relKey] = patchObj;
     }
   }
 
@@ -6320,14 +6329,15 @@ export function pushInstanceOverridesToTemplateInBundle(
     return { bundle, templateId, instanceCount: 0 };
   }
 
+  // Strip only values supplied by this same physical master everywhere the
+  // screen loads. A different or uncovered variant still needs its override.
   const templateRef = instance.templateId;
-  // Keep the shared override wherever the updated master cannot supply it.
   const allScopesUseUpdatedMaster = scopes.every((scope) => {
-    const definitions = listScopedTemplateDefinitions(scope, templateRef);
-    return (
-      definitions.length > 0 &&
-      definitions.every(({ location }) => sameAssetDefinition(location, tplEntry.location))
-    );
+    if (selected?.scopes.includes(scope)) return true;
+    const registered = listScopedTemplateDefinitions(scope, templateRef);
+    const definitions = registered.length ? registered : literalTemplateDefinitions(scope, templateRef);
+    return definitions.length > 0 &&
+      definitions.every(({ location }) => sameAssetDefinition(location, tplEntry.location));
   });
   let updated = bundle;
   if (allScopesUseUpdatedMaster) {
@@ -6704,6 +6714,21 @@ function findTemplateTarget(root: TemplateBranch, parts: string[], scope?: Templ
 type TemplateEditScope = ReturnType<typeof listAssetLoadScopes>[number];
 type EditableTemplate = ResolvedStudioAsset<JsonUiTemplateAsset> & { scopes: TemplateEditScope[] };
 
+// Missing constants still need diagnostics, but a literal edit can identify
+// a registered master when both sides contain exactly the same token.
+function literalTemplateDefinitions(
+  scope: TemplateEditScope,
+  ref: string,
+): ResolvedStudioAsset<JsonUiTemplateAsset>[] {
+  if (!ref.includes('${') || resolveStudioString(ref, scope.constants) !== undefined) return [];
+  return scope.entries.flatMap(({ asset, location }) => {
+    const template = asset as JsonUiTemplateAsset;
+    return template.type === 'viewTemplate' && template.id === ref && template.node
+      ? [{ asset: template, location }]
+      : [];
+  });
+}
+
 // Registration takes precedence across all scopes loading this screen.
 // Group by physical definition, retaining each scope's constants for validation.
 function editableTemplateDefinitions(
@@ -6720,22 +6745,12 @@ function editableTemplateDefinitions(
   for (const scope of scopes) {
     for (const entry of listScopedTemplateDefinitions(scope, ref)) add(entry, scope);
   }
-  if (definitions.length) return definitions;
 
-  // A missing constant still needs diagnostics, but a literal edit can
-  // identify its master when both sides contain exactly the same token.
-  if (ref.includes('${')) {
-    for (const scope of scopes) {
-      if (resolveStudioString(ref, scope.constants) !== undefined) continue;
-      for (const { asset, location } of scope.entries) {
-        const template = asset as JsonUiTemplateAsset;
-        if (template.type === 'viewTemplate' && template.id === ref && template.node) {
-          add({ asset: template, location }, scope);
-        }
-      }
-    }
-    if (definitions.length) return definitions;
+  if (definitions.length) return definitions;
+  for (const scope of scopes) {
+    for (const entry of literalTemplateDefinitions(scope, ref)) add(entry, scope);
   }
+  if (definitions.length) return definitions;
 
   // Only standalone files can be a legacy fallback. A template registered
   // exclusively by an unrelated screen variant must never be selected here.
@@ -6750,7 +6765,7 @@ function editableTemplateDefinitions(
     }
   }
   if (definitions.length > 1) {
-    throw new Error(`Template "${ref}" has multiple standalone definitions.`);
+    throw new AmbiguousTemplateError(`Template "${ref}" has multiple standalone definitions.`);
   }
   return definitions;
 }
@@ -6764,7 +6779,7 @@ function templateForScreenScopes(
 ): EditableTemplate | undefined {
   const definitions = editableTemplateDefinitions(bundle, scopes, ref);
   if (definitions.length > 1) {
-    throw new Error(`Template "${ref}" has multiple definitions. Specify the canvas resolution.`);
+    throw new AmbiguousTemplateError(`Template "${ref}" has multiple definitions. Specify the canvas resolution.`);
   }
   return definitions[0];
 }
