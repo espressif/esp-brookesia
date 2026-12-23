@@ -212,6 +212,20 @@ struct AppManifestService {
 };
 BROOKESIA_DESCRIBE_STRUCT(AppManifestService, (), (name, version))
 
+/**
+ * @brief Role of an application in the system.
+ *
+ * `Normal` apps are ordinary child apps. `Launcher` apps are home/launcher
+ * candidates selected once at startup (see `LauncherConfig`). Defaults to
+ * `Normal`; appending this field keeps existing designated initializers and
+ * legacy manifests (which omit `role`) valid.
+ */
+enum class AppRole {
+    Normal,
+    Launcher,
+};
+BROOKESIA_DESCRIBE_ENUM(AppRole, Normal, Launcher)
+
 struct AppManifest {
     std::string id;
     std::string name;
@@ -242,6 +256,14 @@ struct AppManifest {
      * GSP packages must set this explicitly and point profile.json at a deployable bundle.
      */
     GuiBackend gui_backend = GuiBackend::Lvgl;
+    /**
+     * @brief Application role. Defaults to `AppRole::Normal`.
+     *
+     * Appended at the end to keep existing designated initializers and
+     * serialized manifests without a `role` key valid; no other ordering or
+     * field is changed.
+     */
+    AppRole role = AppRole::Normal;
 };
 BROOKESIA_DESCRIBE_STRUCT(
     AppManifest,
@@ -263,7 +285,8 @@ BROOKESIA_DESCRIBE_STRUCT(
         resource_dir,
         arguments,
         services,
-        gui_backend
+        gui_backend,
+        role
     )
 )
 

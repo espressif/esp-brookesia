@@ -376,6 +376,11 @@ public:
     service::ServiceBinding gsp_sntp_binding_;
     bool gsp_stopping_ = false;
     bool gsp_launching_app_ = false;
+
+    AppId gsp_home_app_id() const
+    {
+        return launcher_app_id_ != INVALID_APP_ID ? launcher_app_id_ : gsp_shell_app_id_;
+    }
 #endif
     std::optional<gui::IBackend::ThreadGuard> gui_thread_guard_;
     std::shared_ptr<SystemHostBridge> host_bridge_;
@@ -428,6 +433,7 @@ public:
     KeyboardRequestId next_keyboard_request_id_ = 1;
     MessageDialogRequestId next_message_dialog_request_id_ = 1;
     AppId active_app_id_ = INVALID_APP_ID;
+    AppId launcher_app_id_ = INVALID_APP_ID;
     std::vector<AppId> foreground_stack_;
     std::vector<PendingTimer> pending_timers_;
     std::optional<TransientOverlayRecord> startup_overlay_;

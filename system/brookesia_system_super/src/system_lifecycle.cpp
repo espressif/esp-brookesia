@@ -19,6 +19,7 @@
 #include "brookesia/service_manager/service/manager.hpp"
 #include "brookesia/service_manager/service/utils_service.hpp"
 #include "brookesia/system_super/system.hpp"
+#include "brookesia/system_super/startup_launcher.hpp"
 #include "brookesia/service_helper/system/storage.hpp"
 #include "private/font_language.hpp"
 #include "private/utils.hpp"
@@ -335,25 +336,62 @@ std::expected<void, std::string> System::on_start()
     stopping_ = false;
     pending_shell_page_ = ShellPage::AppLauncher;
 
-    if (shell_app_id_ != core::INVALID_APP_ID) {
-        auto result = restore_shell();
-        if (!result) {
-            return result;
+    /* The launcher is chosen once in core::System::init() from the single
+     * Config::launcher_app_id entry. Respect that selection here instead of
+     * unconditionally restoring the built-in Shell: an explicitly configured
+     * launcher must not be overridden. INVALID_APP_ID (no candidate) and the
+     * Shell's own id both restore the built-in Shell. plan_startup_launcher()
+     * is the pure decision locked by app_model_test. */
+    const auto plan = plan_startup_launcher(launcher_app_id(), shell_app_id_);
+    if (plan.action == StartupLauncherAction::StartSelectedLauncher && shell_app_) {
+        auto modal_result = shell_app_->start_shared_modals();
+        if (!modal_result) {
+            return modal_result;
         }
     }
+    auto result = run_startup_launcher(
+                      plan,
+    [this](core::AppId app_id) {
+        return start_app(app_id);
+    },
+    [this]() -> std::expected<void, std::string> {
+        /* No built-in Shell registered (core-only build): nothing to restore. */
+        if (shell_app_id_ == core::INVALID_APP_ID)
+        {
+            return {};
+        }
+        return restore_shell();
+    }
+                  );
+    if (!result) {
+        if (plan.action == StartupLauncherAction::StartSelectedLauncher && shell_app_) {
+            shell_app_->stop_shared_modals();
+        }
+        return result;
+    }
     start_sntp_if_needed();
-    BROOKESIA_LOGI("Super shell started");
+    if (plan.action == StartupLauncherAction::StartSelectedLauncher) {
+        BROOKESIA_LOGI("Super launcher started: id(%1%)", plan.app_id);
+    } else {
+        BROOKESIA_LOGI("Super shell started");
+    }
     return {};
 }
 
 void System::on_stop()
 {
     stopping_ = true;
+    if (shell_app_) {
+        shell_app_->stop_shared_modals();
+    }
     sntp_service_binding_.release();
 }
 
 void System::on_deinit()
 {
+    if (shell_app_) {
+        shell_app_->stop_shared_modals();
+    }
     sntp_service_binding_.release();
     utils_debug_state_connection_.disconnect();
     utils_memory_snapshot_connection_.disconnect();
@@ -433,6 +471,12 @@ void System::on_app_start_failed(const core::AppInfo &app, std::string_view reas
     if (stopping_ || app.app_id == shell_app_id_) {
         return;
     }
+    if (is_custom_launcher_selected()) {
+        if (shell_app_ && app.app_id != launcher_app_id()) {
+            (void)shell_app_->set_foreground_app(get_active_app());
+        }
+        return;
+    }
     auto result = restore_shell();
     if (!result) {
         BROOKESIA_LOGW("Failed to restore Super shell after app start failure: %1%", result.error());
@@ -447,6 +491,12 @@ void System::on_app_stopped(const core::AppInfo &app)
     }
     if (shell_app_) {
         shell_app_->dismiss_message_dialog_for_app(app.app_id);
+    }
+    if (is_custom_launcher_selected()) {
+        if (shell_app_) {
+            (void)shell_app_->set_foreground_app(get_active_app());
+        }
+        return;
     }
     auto result = restore_shell();
     if (!result) {
@@ -467,6 +517,12 @@ void System::on_app_stop_failed(const core::AppInfo &app, std::string_view reaso
     }
     if (shell_app_) {
         shell_app_->dismiss_message_dialog_for_app(app.app_id);
+    }
+    if (is_custom_launcher_selected()) {
+        if (shell_app_) {
+            (void)shell_app_->set_foreground_app(get_active_app());
+        }
+        return;
     }
     auto result = restore_shell();
     if (!result) {
@@ -576,6 +632,17 @@ void System::on_message_dialog_idle()
     if (shell_app_) {
         shell_app_->handle_message_dialog_idle();
     }
+}
+
+core::AppId System::fallback_launcher_app_id() const
+{
+    return shell_app_id_;
+}
+
+bool System::is_custom_launcher_selected() const
+{
+    return plan_startup_launcher(launcher_app_id(), shell_app_id_).action ==
+           StartupLauncherAction::StartSelectedLauncher;
 }
 
 } // namespace esp_brookesia::system::super

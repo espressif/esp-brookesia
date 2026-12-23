@@ -1,0 +1,18 @@
+# Native mode-B Launcher build config — target 800x480
+#
+# Input of the host evidence build
+# (tools/verification/launcher_alignment/CMakeLists.txt). The geometry
+# must match tools/jsonui_codegen/targets/800x480.env; the T3 judge FAILs on any
+# mismatch. This is the launcher leg only: the launcher is a hand-written native
+# IApp (no JSON codegen document).
+target=800x480
+width=800
+height=480
+density=1.0
+font_scale=1.0
+language=en
+theme=default
+lvgl_stdlib_malloc=LV_STDLIB_CUSTOM
+lvgl_color_depth=16
+evidence_build=host
+source=native_mode_b_launcher

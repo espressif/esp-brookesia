@@ -593,6 +593,12 @@ lv_obj_t *ScreenManager::object(std::string_view id)
     return entry->object;
 }
 
+const ScreenDescriptor *ScreenManager::descriptor(std::string_view id) const
+{
+    auto it = entries_.find(std::string(id));
+    return it == entries_.end() ? nullptr : &it->second.descriptor;
+}
+
 } // namespace esp_brookesia::jsonui_aot
 
 extern "C" {

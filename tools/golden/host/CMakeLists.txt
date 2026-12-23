@@ -59,8 +59,20 @@ set(BROOKESIA_HAL_LINUX_DISPLAY_BACKEND stub CACHE STRING "" FORCE)
 set(BROOKESIA_BUILD_GUI_INTERFACE ON CACHE BOOL "" FORCE)
 set(BROOKESIA_BUILD_GUI_LVGL ON CACHE BOOL "" FORCE)
 set(BROOKESIA_BUILD_JSONUI_AOT ON CACHE BOOL "" FORCE)
-set(BROOKESIA_BUILD_SYSTEM_CORE OFF CACHE BOOL "" FORCE)
-set(BROOKESIA_BUILD_SYSTEM_SUPER OFF CACHE BOOL "" FORCE)
+# app_model_test links brookesia::system_core on host.
+set(BROOKESIA_BUILD_RUNTIME_MANAGER ON CACHE BOOL "" FORCE)
+set(BROOKESIA_BUILD_SYSTEM_CORE ON CACHE BOOL "" FORCE)
+# Off by default so the normal host gate stays lean. When enabled, also build
+# the real Super startup runtime test (Super::init()/start() -> on_start()).
+option(BROOKESIA_GOLDEN_SYSTEM_SUPER "Build brookesia_system_super + its runtime test" OFF)
+if(BROOKESIA_GOLDEN_SYSTEM_SUPER)
+    set(BROOKESIA_BUILD_SYSTEM_SUPER ON CACHE BOOL "" FORCE)
+    # The staged resource tree provides themes; font copying needs the full
+    # font corpus and is irrelevant to the startup-launcher runtime test.
+    set(BROOKESIA_SYSTEM_SUPER_PC_CONFIG_ENABLE_RESOURCE_FONT_COPY OFF CACHE BOOL "" FORCE)
+else()
+    set(BROOKESIA_BUILD_SYSTEM_SUPER OFF CACHE BOOL "" FORCE)
+endif()
 set(BROOKESIA_BUILD_ALL_APPS OFF CACHE BOOL "" FORCE)
 
 add_subdirectory(${BROOKESIA_ROOT} ${CMAKE_BINARY_DIR}/esp-brookesia)
@@ -74,6 +86,61 @@ target_include_directories(jsonui_screen_registry_test PRIVATE
     ${BROOKESIA_ROOT}/system/brookesia_system_core/include
     ${BROOKESIA_ROOT}/utils/brookesia_lib_utils/include)
 target_compile_features(jsonui_screen_registry_test PRIVATE cxx_std_23)
+
+# App-model acceptance: AppRole/manifest compat, startup launcher selection,
+# LauncherProvider events, NativeAppPage owner lifecycle, and the
+# Super::on_start() startup-launcher decision.
+add_executable(app_model_test app_model_test.cpp)
+target_include_directories(app_model_test PRIVATE
+    ${BROOKESIA_ROOT}/system/brookesia_system_super/include)
+target_link_libraries(app_model_test PRIVATE brookesia::system_core)
+target_compile_features(app_model_test PRIVATE cxx_std_23)
+
+# NativeAppPage degraded-build contract: system_core built without the AOT
+# runtime must report the helper unavailable instead of growing a second
+# ScreenDescriptor registration path. page_helper.cpp is compiled here with
+# BROOKESIA_SYSTEM_CORE_WITH_JSONUI_AOT=0 (a separate object library, so the
+# PUBLIC =1 define of brookesia::system_core is not inherited).
+add_library(native_page_no_aot_helper OBJECT
+    ${BROOKESIA_ROOT}/system/brookesia_system_core/src/app/page_helper.cpp)
+find_package(Boost REQUIRED COMPONENTS json)
+target_include_directories(native_page_no_aot_helper PRIVATE
+    ${BROOKESIA_ROOT}/system/brookesia_system_core/include
+    ${BROOKESIA_ROOT}/system/brookesia_system_core/src
+    ${BROOKESIA_ROOT}/utils/brookesia_lib_utils/include
+    ${Boost_INCLUDE_DIRS})
+target_compile_definitions(native_page_no_aot_helper PRIVATE
+    BROOKESIA_SYSTEM_CORE_WITH_JSONUI_AOT=0)
+target_link_libraries(native_page_no_aot_helper PRIVATE
+    brookesia::lib_utils
+    brookesia::service_manager
+    brookesia::service_helper
+    brookesia::runtime_manager
+    brookesia::gui_interface)
+target_compile_features(native_page_no_aot_helper PRIVATE cxx_std_23)
+
+add_executable(app_model_no_aot_test native_page_no_aot_test.cpp)
+target_link_libraries(app_model_no_aot_test PRIVATE
+    $<TARGET_OBJECTS:native_page_no_aot_helper>
+    brookesia::system_core)
+target_compile_features(app_model_no_aot_test PRIVATE cxx_std_23)
+
+# Real Super startup runtime test: builds brookesia_system_super, initializes
+# the Super system and runs its actual on_start() (not just the pure decision).
+# Guarded so the default gate does not pay for the shell build.
+if(TARGET brookesia::system_super)
+    add_executable(super_startup_runtime_test super_startup_runtime_test.cpp)
+    target_include_directories(super_startup_runtime_test PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+        ${BROOKESIA_ROOT}/system/brookesia_system_super/include)
+    target_compile_definitions(super_startup_runtime_test PRIVATE
+        BROOKESIA_SUPER_STAGE_MOUNT_ROOT="${CMAKE_BINARY_DIR}/brookesia")
+    target_link_libraries(super_startup_runtime_test PRIVATE
+        brookesia::system_super
+        brookesia::gui_lvgl
+        lvgl)
+    target_compile_features(super_startup_runtime_test PRIVATE cxx_std_23)
+endif()
 
 set(jsonui_form_dir "${BROOKESIA_GOLDEN_GENERATED_ROOT}/form")
 set(jsonui_list_dir "${BROOKESIA_GOLDEN_GENERATED_ROOT}/list")

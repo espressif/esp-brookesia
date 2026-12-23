@@ -78,6 +78,8 @@ public:
     ) const;
 
 private:
+    friend class LauncherProvider;
+
     bool is_native_system_app() const;
 
     System *system_ = nullptr;

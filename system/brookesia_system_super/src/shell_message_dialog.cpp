@@ -13,8 +13,8 @@ void ShellApp::unmount_message_dialog()
 {
     message_dialog_action_connections_.clear();
     stop_message_dialog_auto_close_timer();
-    if (context_ != nullptr && message_dialog_mounted_) {
-        auto flow_result = context_->gui().trigger_screen_flow(
+    if (has_modal_gui() && message_dialog_mounted_) {
+        auto flow_result = modal_trigger_screen_flow(
                                SUPER_MESSAGE_DIALOG_FLOW_ID,
                                SUPER_ACTION_MESSAGE_DIALOG_HIDE
                            );
@@ -23,7 +23,7 @@ void ShellApp::unmount_message_dialog()
         }
     }
     message_dialog_mounted_ = false;
-    message_dialog_needs_reset_ = context_ != nullptr;
+    message_dialog_needs_reset_ = has_modal_gui();
     if (context_ != nullptr) {
         if (auto state_result = refresh_system_ui_state_bindings(); !state_result) {
             BROOKESIA_LOGW("Failed to refresh system UI mask after message dialog unmount: %1%", state_result.error());
@@ -37,8 +37,8 @@ std::expected<void, std::string> ShellApp::refresh_message_dialog_bindings(
     const core::MessageDialogOptions &options
 )
 {
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
 
     std::vector<gui::BindingValueUpdate> updates;
@@ -78,14 +78,14 @@ std::expected<void, std::string> ShellApp::refresh_message_dialog_bindings(
         add_binding_update(updates, button_paths[i], "hidden", bool_to_binding(!visible));
         add_binding_update(updates, label_paths[i], "text", visible ? options.buttons[i].text : std::string());
     }
-    return context_->gui().set_binding_values(updates);
+    return modal_set_binding_values(updates);
 }
 
 
 std::expected<void, std::string> ShellApp::clear_message_dialog_bindings()
 {
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
 
     std::vector<gui::BindingValueUpdate> updates;
@@ -112,23 +112,54 @@ std::expected<void, std::string> ShellApp::clear_message_dialog_bindings()
         add_binding_update(updates, button_paths[i], "hidden", "true");
         add_binding_update(updates, label_paths[i], "text", "");
     }
-    return context_->gui().set_binding_values(updates);
+    return modal_set_binding_values(updates);
 }
 
 
 void ShellApp::start_message_dialog_auto_close_timer(int32_t auto_close_ms)
 {
     stop_message_dialog_auto_close_timer();
-    if (context_ == nullptr || auto_close_ms <= 0) {
+    if (!has_modal_gui() || auto_close_ms <= 0) {
         return;
     }
 
-    auto timer = context_->timer().start_delayed(SUPER_MESSAGE_DIALOG_TIMEOUT_TIMER_NAME, auto_close_ms);
-    if (!timer) {
-        BROOKESIA_LOGW("Failed to start message dialog auto-close timer: %1%", timer.error());
+    if (context_ != nullptr) {
+        auto timer = context_->timer().start_delayed(SUPER_MESSAGE_DIALOG_TIMEOUT_TIMER_NAME, auto_close_ms);
+        if (!timer) {
+            BROOKESIA_LOGW("Failed to start message dialog auto-close timer: %1%", timer.error());
+            return;
+        }
+        message_dialog_auto_close_timer_id_ = *timer;
         return;
     }
-    message_dialog_auto_close_timer_id_ = *timer;
+
+    if (!active_message_dialog_request_id_.has_value()) {
+        return;
+    }
+    const std::weak_ptr<ShellApp> weak_self = owner_.shell_app_;
+    const auto request_id = *active_message_dialog_request_id_;
+    const auto app_id = active_message_dialog_owner_;
+    auto task_id = owner_.post_system_app_delayed_task(
+                       auto_close_ms,
+    [weak_self, request_id, app_id]() {
+        auto self = weak_self.lock();
+        if (!self) {
+            return;
+        }
+        if (!self->active_message_dialog_request_id_.has_value() ||
+                *self->active_message_dialog_request_id_ != request_id ||
+                self->active_message_dialog_owner_ != app_id) {
+            return;
+        }
+        self->shared_modal_dialog_timer_id_ = 0;
+        self->finish_message_dialog(-1, core::MessageDialogCloseReason::Timeout);
+    }
+                   );
+    if (!task_id) {
+        BROOKESIA_LOGW("Failed to start shared message dialog auto-close timer: %1%", task_id.error());
+        return;
+    }
+    shared_modal_dialog_timer_id_ = *task_id;
 }
 
 
@@ -138,6 +169,10 @@ void ShellApp::stop_message_dialog_auto_close_timer()
         (void)context_->timer().stop(message_dialog_auto_close_timer_id_);
     }
     message_dialog_auto_close_timer_id_ = core::INVALID_TIMER_ID;
+    if (shared_modal_dialog_timer_id_ != 0) {
+        owner_.cancel_system_app_delayed_task(shared_modal_dialog_timer_id_);
+        shared_modal_dialog_timer_id_ = 0;
+    }
 }
 
 
@@ -159,8 +194,11 @@ std::expected<void, std::string> ShellApp::show_message_dialog(
     if (active_message_dialog_request_id_.has_value()) {
         return std::unexpected("Message dialog is already active");
     }
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (stopping_shared_modals_) {
+        return std::unexpected("Shell shared modals are stopping");
+    }
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
     /* A modal may only appear for the foreground app. A stopped or backgrounded
      * app can still deliver a late async request (e.g. app_store's network
@@ -171,12 +209,14 @@ std::expected<void, std::string> ShellApp::show_message_dialog(
         return std::unexpected("Message dialog owner is not the foreground app");
     }
 
-    reset_status_peek_session(false, true, "message dialog");
-    if (gesture_tracking_ || gesture_exit_armed_ || gesture_exit_triggered_) {
-        reset_gesture_indicator();
-    }
-    if (!system_ui_expanded_) {
-        switch_display_to_gui_for_system_ui();
+    if (context_ != nullptr) {
+        reset_status_peek_session(false, true, "message dialog");
+        if (gesture_tracking_ || gesture_exit_armed_ || gesture_exit_triggered_) {
+            reset_gesture_indicator();
+        }
+        if (!system_ui_expanded_) {
+            switch_display_to_gui_for_system_ui();
+        }
     }
 
     active_message_dialog_request_id_ = request_id;
@@ -211,8 +251,8 @@ std::expected<void, std::string> ShellApp::update_message_dialog(
             active_message_dialog_owner_ != app_id) {
         return std::unexpected("Message dialog is not active");
     }
-    if (context_ == nullptr) {
-        return std::unexpected("Shell app is not running");
+    if (!has_modal_gui()) {
+        return std::unexpected("Shell modal host is not running");
     }
 
     active_message_dialog_options_ = options;
@@ -234,8 +274,8 @@ void ShellApp::hide_message_dialog(core::AppId app_id, core::MessageDialogReques
 
     message_dialog_closing_ = true;
     stop_message_dialog_auto_close_timer();
-    if (context_ != nullptr && message_dialog_mounted_) {
-        auto flow_result = context_->gui().trigger_screen_flow(
+    if (has_modal_gui() && message_dialog_mounted_) {
+        auto flow_result = modal_trigger_screen_flow(
                                SUPER_MESSAGE_DIALOG_FLOW_ID,
                                SUPER_ACTION_MESSAGE_DIALOG_HIDE
                            );
@@ -244,7 +284,7 @@ void ShellApp::hide_message_dialog(core::AppId app_id, core::MessageDialogReques
         }
     }
     message_dialog_mounted_ = false;
-    message_dialog_needs_reset_ = true;
+    message_dialog_needs_reset_ = has_modal_gui();
     if (context_ != nullptr) {
         if (auto state_result = refresh_system_ui_state_bindings(); !state_result) {
             BROOKESIA_LOGW("Failed to refresh system UI mask after message dialog hide: %1%", state_result.error());
@@ -275,7 +315,7 @@ void ShellApp::handle_message_dialog_idle()
         }
         message_dialog_needs_reset_ = false;
     }
-    if (!system_ui_expanded_) {
+    if (context_ != nullptr && !system_ui_expanded_) {
         restore_display_after_system_ui();
     }
 }
@@ -295,8 +335,8 @@ void ShellApp::finish_message_dialog(int32_t button_index, core::MessageDialogCl
     const auto app_id = active_message_dialog_owner_;
     message_dialog_closing_ = true;
     stop_message_dialog_auto_close_timer();
-    if (context_ != nullptr && message_dialog_mounted_) {
-        auto flow_result = context_->gui().trigger_screen_flow(
+    if (has_modal_gui() && message_dialog_mounted_) {
+        auto flow_result = modal_trigger_screen_flow(
                                SUPER_MESSAGE_DIALOG_FLOW_ID,
                                SUPER_ACTION_MESSAGE_DIALOG_HIDE
                            );
@@ -305,7 +345,7 @@ void ShellApp::finish_message_dialog(int32_t button_index, core::MessageDialogCl
         }
     }
     message_dialog_mounted_ = false;
-    message_dialog_needs_reset_ = true;
+    message_dialog_needs_reset_ = has_modal_gui();
     if (context_ != nullptr) {
         if (auto state_result = refresh_system_ui_state_bindings(); !state_result) {
             BROOKESIA_LOGW("Failed to refresh system UI mask after message dialog finish: %1%", state_result.error());

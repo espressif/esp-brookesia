@@ -28,6 +28,12 @@ std::expected<void, std::string> System::open_shell_page(ShellPage page)
     pending_shell_page_ = page;
 
     const auto active = get_active_app();
+    if (is_custom_launcher_selected()) {
+        if (active.has_value() && active->app_id != launcher_app_id()) {
+            return stop_app(active->app_id);
+        }
+        return {};
+    }
     if (active.has_value() && active->app_id != shell_app_id_) {
         return stop_app(active->app_id);
     }
@@ -59,6 +65,9 @@ std::expected<void, std::string> System::close_active_app()
     auto active = get_active_app();
     if (!active || active->app_id == shell_app_id_) {
         return shell_app_ ? shell_app_->set_foreground_app(std::nullopt) : std::expected<void, std::string> {};
+    }
+    if (is_custom_launcher_selected() && active->app_id == launcher_app_id()) {
+        return shell_app_ ? shell_app_->set_foreground_app(active) : std::expected<void, std::string> {};
     }
     pending_shell_page_ = ShellPage::AppLauncher;
     return stop_app(active->app_id);

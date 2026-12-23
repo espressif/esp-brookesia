@@ -65,6 +65,10 @@ public:
         gui::DocumentId document_id,
         std::string_view screen_flow
     ) const;
+    std::optional<gui::ViewFrame> get_view_frame(
+        gui::DocumentId document_id,
+        std::string_view absolute_path
+    ) const;
     std::expected<void, std::string> set_binding_value(
         gui::DocumentId document_id,
         std::string_view absolute_path,

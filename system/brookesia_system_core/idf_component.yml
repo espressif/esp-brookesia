@@ -39,6 +39,16 @@ dependencies:
     override_path: ../../gui/brookesia_gui_interface
     require: public
 
+  # NativeAppPage (app/page_helper) registers native LVGL screens through the
+  # shared jsonui_aot::ScreenManager when the LVGL backend is selected. Pure
+  # GSP builds omit LVGL and compile page_helper against its fallback path.
+  espressif/brookesia_jsonui_aot:
+    version: "0.8.*"
+    override_path: ../../gui/brookesia_jsonui_aot
+    require: public
+    matches:
+      - if: $CONFIG{BROOKESIA_GUI_BACKEND_LVGL} == True
+
   espressif/brookesia_gui_gsp:
     version: "0.8.*"
     override_path: ../../gui/brookesia_gui_gsp

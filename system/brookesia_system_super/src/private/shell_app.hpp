@@ -47,6 +47,8 @@ public:
 
     std::expected<void, std::string> show_page(ShellPage page);
     std::expected<void, std::string> set_foreground_app(const std::optional<core::AppInfo> &app);
+    std::expected<void, std::string> start_shared_modals();
+    void stop_shared_modals();
     std::expected<void, std::string> set_system_ui_expanded(bool expanded);
     std::expected<void, std::string> show_loading(core::AppId app_id);
     void hide_loading(core::AppId app_id);
@@ -119,6 +121,25 @@ private:
     std::expected<void, std::string> refresh_app_modal_for_loading();
     std::expected<void, std::string> mount_keyboard();
     void unmount_keyboard();
+    bool has_modal_gui() const;
+    std::expected<void, std::string> modal_trigger_screen_flow(
+        std::string_view screen_flow,
+        std::string_view action
+    );
+    std::expected<void, std::string> modal_set_binding_values(
+        const std::vector<gui::BindingValueUpdate> &updates
+    );
+    gui::ScopedConnection modal_subscribe_action(
+        std::string_view action,
+        gui::Runtime::ActionHandler handler
+    );
+    std::optional<gui::ViewFrame> modal_get_view_frame(std::string_view absolute_path) const;
+    std::expected<gui::RuntimeAnimationStartResult, std::string> modal_start_view_animation_with_result(
+        std::string_view absolute_path,
+        const gui::Animation &animation,
+        gui::Runtime::AnimationCompletedHandler completed_handler = {}
+    );
+    void modal_stop_animation(gui::SubscriptionId subscription_id);
     std::expected<void, std::string> refresh_keyboard_bindings(const core::KeyboardRequestOptions &options);
     std::expected<void, std::string> refresh_keyboard_password_bindings();
     std::expected<void, std::string> start_keyboard_show_animation();
@@ -186,6 +207,9 @@ private:
 
     System &owner_;
     core::AppContext *context_ = nullptr;
+    std::optional<gui::DocumentId> shared_modal_document_id_;
+    bool stopping_shared_modals_ = false;
+    uint64_t shared_modal_dialog_timer_id_ = 0;
     std::shared_ptr<service::dataflow::VisualOperation> display_operation_;
     service::ServiceBinding display_service_binding_;
     service::ServiceBinding wifi_service_binding_;
