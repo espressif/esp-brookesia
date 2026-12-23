@@ -5990,13 +5990,12 @@ function resolveOverrideTargets(
       isPropertyMap(asset) && asset.type === 'viewScreen' && typeof asset.id === 'string' &&
       resolveStudioString(asset.id, constants) === screenId,
     ));
-    for (const scope of matching.length ? matching : scopes) {
-      const resolve: TemplateResolver = (id) => {
-        const entries = editableTemplateDefinitions(bundle, scope, id);
-        return entries.length === 1 ? entries[0].asset : undefined;
-      };
-      for (const { asset } of editableTemplateDefinitions(bundle, scope, ref)) {
-        candidates.push(lookup(asset, scope, resolve));
+    const definitions = editableTemplateDefinitions(bundle, matching.length ? matching : scopes, ref);
+    for (const definition of definitions) {
+      // A shared file can resolve different node IDs or types in each scope.
+      for (const scope of definition.scopes) {
+        const resolve: TemplateResolver = (id) => templateForScreenScopes(bundle, [scope], id)?.asset;
+        candidates.push(lookup(definition.asset, scope, resolve));
       }
     }
   } else if (ref && resolution) {
@@ -6229,12 +6228,14 @@ export function pushInstanceOverridesToTemplateInBundle(
   }
 
   const scopes = listAssetLoadScopes(bundle, draft.authoredAsset);
-  const constants = resolution ? getStudioConstants(bundle, resolution) : scopes[0].constants;
-  const templateId = resolveStudioString(instance.templateId, constants);
+  const selected = resolution ? undefined : templateForScreenScopes(bundle, scopes, instance.templateId);
+  const templateId = resolution
+    ? resolveStudioString(instance.templateId, getStudioConstants(bundle, resolution), resolution)
+    : selected && resolveTemplateString(instance.templateId, selected.scopes[0]);
   if (!templateId) return { bundle, templateId: null, instanceCount: 0 };
   const tplEntry = resolution
     ? resolveStudioAsset(bundle, 'viewTemplate', templateId, resolution)
-    : templateForScreenScopes(bundle, scopes, instance.templateId);
+    : selected;
   if (!tplEntry) {
     return { bundle, templateId: null, instanceCount: 0 };
   }
@@ -6700,43 +6701,72 @@ function findTemplateTarget(root: TemplateBranch, parts: string[], scope?: Templ
   return walk(0) ?? (prefix ? walk(prefix) : undefined);
 }
 
-// Standalone template files predate manifest registration. Resolve both the
-// reference and the authored ID in the screen's scope, never in another variant.
+type TemplateEditScope = ReturnType<typeof listAssetLoadScopes>[number];
+type EditableTemplate = ResolvedStudioAsset<JsonUiTemplateAsset> & { scopes: TemplateEditScope[] };
+
+// Registration takes precedence across all scopes loading this screen.
+// Group by physical definition, retaining each scope's constants for validation.
 function editableTemplateDefinitions(
   bundle: JsonUiPackageBundle,
-  scope: ReturnType<typeof listAssetLoadScopes>[number],
+  scopes: TemplateEditScope[],
   ref: string,
-): ResolvedStudioAsset<JsonUiTemplateAsset>[] {
-  const definitions = listScopedTemplateDefinitions(scope, ref);
+): EditableTemplate[] {
+  const definitions: EditableTemplate[] = [];
+  const add = (entry: ResolvedStudioAsset<JsonUiTemplateAsset>, scope: TemplateEditScope) => {
+    const existing = definitions.find((item) => sameAssetDefinition(item.location, entry.location));
+    if (!existing) definitions.push({ ...entry, scopes: [scope] });
+    else if (!existing.scopes.includes(scope)) existing.scopes.push(scope);
+  };
+  for (const scope of scopes) {
+    for (const entry of listScopedTemplateDefinitions(scope, ref)) add(entry, scope);
+  }
   if (definitions.length) return definitions;
-  const id = resolveStudioString(ref, scope.constants);
-  if (!id) return [];
-  const registered = new Set(listManifestAssets(bundle).map(({ asset }) => asset));
-  const files = templateFiles(bundle).filter(({ asset }) =>
-    !registered.has(asset) && resolveStudioString(asset.id, scope.constants) === id,
-  );
-  if (files.length !== 1) return [];
-  const [{ asset, filePath }] = files;
-  return [{ asset, location: { filePath } }];
+
+  // A missing constant still needs diagnostics, but a literal edit can
+  // identify its master when both sides contain exactly the same token.
+  if (ref.includes('${')) {
+    for (const scope of scopes) {
+      if (resolveStudioString(ref, scope.constants) !== undefined) continue;
+      for (const { asset, location } of scope.entries) {
+        const template = asset as JsonUiTemplateAsset;
+        if (template.type === 'viewTemplate' && template.id === ref && template.node) {
+          add({ asset: template, location }, scope);
+        }
+      }
+    }
+    if (definitions.length) return definitions;
+  }
+
+  // Only standalone files can be a legacy fallback. A template registered
+  // exclusively by an unrelated screen variant must never be selected here.
+  const registered = new Set(listManifestAssets(bundle).flatMap(({ location }) =>
+    'filePath' in location ? [location.filePath] : [],
+  ));
+  const standalone = templateFiles(bundle).filter(({ filePath }) => !registered.has(filePath));
+  for (const scope of scopes) {
+    const id = resolveTemplateString(ref, scope);
+    for (const { asset, filePath } of standalone) {
+      if (resolveTemplateString(asset.id, scope) === id) add({ asset, location: { filePath } }, scope);
+    }
+  }
+  if (definitions.length > 1) {
+    throw new Error(`Template "${ref}" has multiple standalone definitions.`);
+  }
+  return definitions;
 }
 
 /** Operations that need a concrete master (detach or push) cannot pick one
  * of several definitions, even if their override paths happen to agree. */
 function templateForScreenScopes(
   bundle: JsonUiPackageBundle,
-  scopes: ReturnType<typeof listAssetLoadScopes>,
+  scopes: TemplateEditScope[],
   ref: string,
-): ResolvedStudioAsset<JsonUiTemplateAsset> | undefined {
-  let match: ResolvedStudioAsset<JsonUiTemplateAsset> | undefined;
-  for (const scope of scopes) {
-    for (const entry of editableTemplateDefinitions(bundle, scope, ref)) {
-      if (match && !sameAssetDefinition(match.location, entry.location)) {
-        throw new Error(`Template "${ref}" has multiple definitions. Specify the canvas resolution.`);
-      }
-      match = entry;
-    }
+): EditableTemplate | undefined {
+  const definitions = editableTemplateDefinitions(bundle, scopes, ref);
+  if (definitions.length > 1) {
+    throw new Error(`Template "${ref}" has multiple definitions. Specify the canvas resolution.`);
   }
-  return match;
+  return definitions[0];
 }
 
 function activeTemplateResolver(
@@ -6856,23 +6886,30 @@ export function detachTemplateWithPaths(
   const screenId = instancePath.split('/').filter(Boolean)[0];
   const draft = screenDraftForEdit(bundle, screenId, resolution);
   const scopes = resolution ? undefined : listAssetLoadScopes(bundle, draft.authoredAsset);
-  const scope = scopes?.[0] ?? templateLookupScope(bundle, resolution);
-  const resolve: TemplateResolver = scopes
-    ? (ref) => templateForScreenScopes(bundle, scopes, ref)?.asset
-    : activeTemplateResolver(bundle, scope);
+  const canvasScope = resolution && templateLookupScope(bundle, resolution);
+  const active = canvasScope && activeTemplateResolver(bundle, canvasScope);
   const visiting = new Set<string>();
   const remappedPaths: Array<{ oldPath: string; newPath: string }> = [];
   const warnings: string[] = [];
-  function detach(instance: JsonUiNode, path: string, parts?: string[]): JsonUiNode {
+  function detach(
+    instance: JsonUiNode,
+    path: string,
+    parts?: string[],
+    eligible = scopes,
+  ): JsonUiNode {
     const id = instance.templateId;
     if (instance.type !== 'templateRef' || !id) {
       throw new Error(`Node "${instancePath}" is not a templateRef instance.`);
     }
     if (visiting.has(id)) throw new Error(`Template cycle detected while detaching "${id}".`);
     visiting.add(id);
-    const master = resolve(id);
-    if (!master) throw new Error(`Template master "${id}" could not be found.`);
-
+    const selected = eligible && templateForScreenScopes(bundle, eligible, id);
+    const master = selected?.asset ?? active?.(id);
+    const scope = selected?.scopes[0] ?? canvasScope;
+    const resolve: TemplateResolver | undefined = selected
+      ? (ref) => templateForScreenScopes(bundle, selected.scopes, ref)?.asset
+      : active;
+    if (!master || !resolve) throw new Error(`Template master "${id}" could not be found.`);
     const root = materializeTemplate(master, instance, resolve, { warnings, scope });
     for (const promoted of root.promotedIds ?? []) {
       if (!root.children.some((child) => templateChildId(child, scope) === promoted)) {
@@ -6893,20 +6930,20 @@ export function detachTemplateWithPaths(
       if (Object.keys(bindings).length) node.bindings = bindings;
       else delete node.bindings;
     }
-    function toNode(branch: TemplateBranch, currentPath: string): JsonUiNode {
+    const toNode = (branch: TemplateBranch, currentPath: string): JsonUiNode => {
       const { node, children } = branch;
       if (node.type === 'templateRef') {
         // A legacy slot root cannot stay as a standalone SDK widget. Keep
         // ordinary nested instances linked unless the unbind targets them.
-        if (target?.branch === branch) return detach(node, currentPath, target.remaining);
+        if (target?.branch === branch) return detach(node, currentPath, target.remaining, selected?.scopes);
         if (node.templateId && resolve(node.templateId)?.node?.type === 'slot') {
-          return detach(node, currentPath);
+          return detach(node, currentPath, undefined, selected?.scopes);
         }
       }
       return nodeWithTemplateChildren(
         node, children.map((child) => toNode(child, `${currentPath}/${templateChildId(child, scope)}`)),
       );
-    }
+    };
     const result = toNode(root, path);
     visiting.delete(id);
     return result;
