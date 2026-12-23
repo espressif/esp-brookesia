@@ -7,6 +7,7 @@ from typing import Any
 from .common import c_string
 from .errors import fail
 
+
 def emit_binding_calls(emitter, var: str, node: dict[str, Any]) -> None:
     bindings = node.get("bindings") or {}
     # rules.json is the single source of truth for field -> (C call, type).
@@ -22,4 +23,4 @@ def emit_binding_calls(emitter, var: str, node: dict[str, Any]) -> None:
         if previous is not None and previous != kind:
             fail("E031", f"binding key {key!r} has conflicting types", node.get("path", ""))
         emitter.subject_types[key] = kind
-        emitter.emit(f"    {function}({var}, {c_string(key)});")
+        emitter.emit(f"    if (!{function}({var}, {c_string(key)})) {{ *bind_ok = false; }}")

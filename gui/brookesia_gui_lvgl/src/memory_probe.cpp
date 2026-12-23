@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 #include "lvgl.h"
 
@@ -192,6 +193,9 @@ extern "C" {
 
     void *lv_malloc_core(size_t size)
     {
+        if (size > std::numeric_limits<std::size_t>::max() - sizeof(AllocHeader)) {
+            return nullptr;
+        }
         auto *header = static_cast<AllocHeader *>(std::malloc(sizeof(AllocHeader) + size));
         if (header == nullptr) {
             return nullptr;
@@ -206,6 +210,9 @@ extern "C" {
     {
         if (data == nullptr) {
             return lv_malloc_core(new_size);
+        }
+        if (new_size > std::numeric_limits<std::size_t>::max() - sizeof(AllocHeader)) {
+            return nullptr;
         }
         auto *header = static_cast<AllocHeader *>(data) - 1;
         const std::size_t old_size = header->size;

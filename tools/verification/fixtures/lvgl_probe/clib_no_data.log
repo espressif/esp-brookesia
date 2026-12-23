@@ -1,0 +1,2 @@
+I (120) main: LVGL_PROBE v=1 monitor=clib context=before no_data=LV_STDLIB_CLIB
+I (620) main: LVGL_PROBE v=1 monitor=clib context=after no_data=LV_STDLIB_CLIB

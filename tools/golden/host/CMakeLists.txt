@@ -256,3 +256,29 @@ if(EXISTS "${JSONUI_MULTIPLE_GENERATED}/file_list_gen.cmake")
     target_link_libraries(jsonui_multiple_test PRIVATE brookesia::jsonui_aot lvgl)
     target_compile_features(jsonui_multiple_test PRIVATE cxx_std_23)
 endif()
+
+# Resource-lifecycle host test: links the generated image resources so
+# image_resource_load() is exercised alongside the AOT image registry.
+# Linking brookesia::gui_lvgl keeps the target compatible with both the
+# default CLIB host lv_conf.h (returns INCOMPLETE / rc=2 when no monitor data
+# is published) and LV_STDLIB_CUSTOM builds (runs with the counting allocator).
+set(JSONUI_RESOURCE_GENERATED "${BROOKESIA_GOLDEN_GENERATED_ROOT}/image")
+if(EXISTS "${JSONUI_RESOURCE_GENERATED}/file_list_gen.cmake")
+    include(${JSONUI_RESOURCE_GENERATED}/file_list_gen.cmake)
+    add_executable(jsonui_resource_test
+        resource_test.cpp
+        ${JSONUI_GENERATED_SOURCES}
+    )
+    target_include_directories(jsonui_resource_test PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+        ${JSONUI_RESOURCE_GENERATED}
+    )
+    target_link_libraries(jsonui_resource_test PRIVATE
+        brookesia::jsonui_aot
+        lvgl
+        brookesia::gui_lvgl
+        brookesia::gui_interface
+        lvgl
+    )
+    target_compile_features(jsonui_resource_test PRIVATE cxx_std_23)
+endif()

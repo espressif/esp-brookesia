@@ -1,0 +1,3317 @@
+[
+  {
+    "id": "control_center",
+    "mount_mode": "Eager",
+    "root": {
+      "animations": [],
+      "bindings": {},
+      "children": [
+        {
+          "animations": [],
+          "bindings": {},
+          "children": [],
+          "common": {
+            "angle": 0,
+            "click_area": 0,
+            "clickable": false,
+            "disabled": false,
+            "hidden": false,
+            "pivot_x": {
+              "percent": false,
+              "value": 0
+            },
+            "pivot_y": {
+              "percent": false,
+              "value": 0
+            },
+            "press_lock": true,
+            "scrollable": false,
+            "zoom": 256
+          },
+          "events": [],
+          "id": "title",
+          "layout": {
+            "cross_align": "Start",
+            "flex_flow": "Column",
+            "gap": 0,
+            "grid_template_columns": [],
+            "grid_template_rows": [],
+            "main_align": "Start",
+            "type": "None"
+          },
+          "part_styles": {},
+          "path": "/control_center/title",
+          "placement": {
+            "align": "TopLeft",
+            "align_self": "Start",
+            "aspect_ratio": null,
+            "flex_grow": 0,
+            "grid_column": 0,
+            "grid_column_span": 1,
+            "grid_row": 0,
+            "grid_row_span": 1,
+            "height": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "mode": "Absolute",
+            "relative_to": "",
+            "width": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "x": {
+              "mode": "Fixed",
+              "value": 0
+            },
+            "y": {
+              "mode": "Fixed",
+              "value": 0
+            }
+          },
+          "props": {
+            "text": "Control Center"
+          },
+          "resolved_font": {
+            "fallback_srcs": [],
+            "font_id": "",
+            "image_font_height": 0,
+            "kind": "file",
+            "native_font_count": 0,
+            "primary_src": ""
+          },
+          "resolved_image": {},
+          "state_styles": {},
+          "style": {
+            "arc_color": null,
+            "arc_gradient_color": null,
+            "arc_gradient_segments": null,
+            "arc_opacity": null,
+            "arc_rounded": null,
+            "arc_width": null,
+            "bg_color": null,
+            "bg_gradient_color": null,
+            "bg_gradient_direction": null,
+            "bg_gradient_opacity": null,
+            "bg_gradient_stop": null,
+            "bg_main_stop": null,
+            "border_color": null,
+            "border_width": 0,
+            "clip_corner": null,
+            "font": null,
+            "font_size": 20,
+            "image_font_size": null,
+            "image_opacity": 255,
+            "image_recolor": null,
+            "image_recolor_opacity": null,
+            "line_color": null,
+            "line_width": 0,
+            "margin": 0,
+            "margin_bottom": null,
+            "margin_left": null,
+            "margin_right": null,
+            "margin_top": null,
+            "opacity": 255,
+            "padding": 0,
+            "padding_bottom": null,
+            "padding_left": null,
+            "padding_right": null,
+            "padding_top": null,
+            "radius": 0,
+            "shadow_color": null,
+            "shadow_offset_x": 0,
+            "shadow_offset_y": 0,
+            "shadow_width": 0,
+            "text_align": null,
+            "text_color": "#F8FAFC"
+          },
+          "type": "Label"
+        },
+        {
+          "animations": [],
+          "bindings": {},
+          "children": [
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "title",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/climate_living/title",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "Living room"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#F8FAFC"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "unit",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/climate_living/unit",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "°C"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 14,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#94A3B8"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {
+                "commonProps.hidden": "climate.temperature_hidden"
+              },
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "temperature",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/climate_living/temperature",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "22°C"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 24,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#38BDF8"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": true,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [
+                {
+                  "action": "",
+                  "effects": [
+                    {
+                      "action": "library.climate_tile.setpoint_changed",
+                      "animation": {
+                        "delay": 0,
+                        "duration": 150,
+                        "easing": "Linear",
+                        "from": 0,
+                        "from_mode": "Absolute",
+                        "id": "",
+                        "playback": false,
+                        "property": "Opacity",
+                        "repeat": 0,
+                        "to": 0,
+                        "to_mode": "Absolute",
+                        "trigger": "Manual"
+                      },
+                      "animation_id": "",
+                      "field": "",
+                      "require_valid_press": false,
+                      "target": "self",
+                      "type": "EmitAction",
+                      "updates": [],
+                      "value": ""
+                    }
+                  ],
+                  "type": "ValueChanged"
+                }
+              ],
+              "id": "setpoint",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {
+                "indicator": {
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#38BDF8",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": null,
+                    "border_width": null,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 12,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                },
+                "knob": {
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#F8FAFC",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": "#0284C7",
+                    "border_width": 2,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 12,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                }
+              },
+              "path": "/control_center/climate_living/setpoint",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Fixed",
+                  "value": 24
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Match",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "max": 35,
+                "min": 5,
+                "step": 1,
+                "value": 22
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": "#334155",
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": "#475569",
+                "border_width": 1,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 12,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": null
+              },
+              "type": "Slider"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": true,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [
+                {
+                  "action": "",
+                  "effects": [
+                    {
+                      "action": "library.climate_tile.power_toggled",
+                      "animation": {
+                        "delay": 0,
+                        "duration": 150,
+                        "easing": "Linear",
+                        "from": 0,
+                        "from_mode": "Absolute",
+                        "id": "",
+                        "playback": false,
+                        "property": "Opacity",
+                        "repeat": 0,
+                        "to": 0,
+                        "to_mode": "Absolute",
+                        "trigger": "Manual"
+                      },
+                      "animation_id": "",
+                      "field": "",
+                      "require_valid_press": false,
+                      "target": "self",
+                      "type": "EmitAction",
+                      "updates": [],
+                      "value": ""
+                    }
+                  ],
+                  "type": "ValueChanged"
+                }
+              ],
+              "id": "powered",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {
+                "indicator": {
+                  "state_styles": {
+                    "checked": {
+                      "arc_color": null,
+                      "arc_gradient_color": null,
+                      "arc_gradient_segments": null,
+                      "arc_opacity": null,
+                      "arc_rounded": null,
+                      "arc_width": null,
+                      "bg_color": "#2563EB",
+                      "bg_gradient_color": null,
+                      "bg_gradient_direction": null,
+                      "bg_gradient_opacity": null,
+                      "bg_gradient_stop": null,
+                      "bg_main_stop": null,
+                      "border_color": null,
+                      "border_width": null,
+                      "clip_corner": null,
+                      "font": null,
+                      "font_size": null,
+                      "image_font_size": null,
+                      "image_opacity": null,
+                      "image_recolor": null,
+                      "image_recolor_opacity": null,
+                      "line_color": null,
+                      "line_width": null,
+                      "margin": null,
+                      "margin_bottom": null,
+                      "margin_left": null,
+                      "margin_right": null,
+                      "margin_top": null,
+                      "opacity": null,
+                      "padding": null,
+                      "padding_bottom": null,
+                      "padding_left": null,
+                      "padding_right": null,
+                      "padding_top": null,
+                      "radius": null,
+                      "shadow_color": null,
+                      "shadow_offset_x": null,
+                      "shadow_offset_y": null,
+                      "shadow_width": null,
+                      "text_align": null,
+                      "text_color": null
+                    }
+                  },
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#475569",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": null,
+                    "border_width": null,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 16,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                },
+                "knob": {
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#F8FAFC",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": "#CBD5E1",
+                    "border_width": 1,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 16,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                }
+              },
+              "path": "/control_center/climate_living/powered",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Fixed",
+                  "value": 32
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Fixed",
+                  "value": 56
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "checked": true
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": "#334155",
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": "#64748B",
+                "border_width": 1,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 16,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": null
+              },
+              "type": "Switch"
+            }
+          ],
+          "common": {
+            "angle": 0,
+            "click_area": 0,
+            "clickable": true,
+            "disabled": false,
+            "hidden": false,
+            "pivot_x": {
+              "percent": false,
+              "value": 0
+            },
+            "pivot_y": {
+              "percent": false,
+              "value": 0
+            },
+            "press_lock": true,
+            "scrollable": true,
+            "zoom": 256
+          },
+          "events": [],
+          "id": "climate_living",
+          "layout": {
+            "cross_align": "Start",
+            "flex_flow": "Column",
+            "gap": 8,
+            "grid_template_columns": [],
+            "grid_template_rows": [],
+            "main_align": "Start",
+            "type": "Flex"
+          },
+          "part_styles": {},
+          "path": "/control_center/climate_living",
+          "placement": {
+            "align": "TopLeft",
+            "align_self": "Start",
+            "aspect_ratio": null,
+            "flex_grow": 0,
+            "grid_column": 0,
+            "grid_column_span": 1,
+            "grid_row": 0,
+            "grid_row_span": 1,
+            "height": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "mode": "Absolute",
+            "relative_to": "",
+            "width": {
+              "mode": "Fixed",
+              "value": 280
+            },
+            "x": {
+              "mode": "Fixed",
+              "value": 0
+            },
+            "y": {
+              "mode": "Fixed",
+              "value": 0
+            }
+          },
+          "props": {},
+          "resolved_font": {
+            "fallback_srcs": [],
+            "font_id": "",
+            "image_font_height": 0,
+            "kind": "file",
+            "native_font_count": 0,
+            "primary_src": ""
+          },
+          "resolved_image": {},
+          "state_styles": {},
+          "style": {
+            "arc_color": null,
+            "arc_gradient_color": null,
+            "arc_gradient_segments": null,
+            "arc_opacity": null,
+            "arc_rounded": null,
+            "arc_width": null,
+            "bg_color": "#1E293B",
+            "bg_gradient_color": null,
+            "bg_gradient_direction": null,
+            "bg_gradient_opacity": null,
+            "bg_gradient_stop": null,
+            "bg_main_stop": null,
+            "border_color": null,
+            "border_width": 0,
+            "clip_corner": null,
+            "font": null,
+            "font_size": 16,
+            "image_font_size": null,
+            "image_opacity": 255,
+            "image_recolor": null,
+            "image_recolor_opacity": null,
+            "line_color": null,
+            "line_width": 0,
+            "margin": 0,
+            "margin_bottom": null,
+            "margin_left": null,
+            "margin_right": null,
+            "margin_top": null,
+            "opacity": 255,
+            "padding": 16,
+            "padding_bottom": null,
+            "padding_left": null,
+            "padding_right": null,
+            "padding_top": null,
+            "radius": 12,
+            "shadow_color": null,
+            "shadow_offset_x": 0,
+            "shadow_offset_y": 0,
+            "shadow_width": 0,
+            "text_align": null,
+            "text_color": null
+          },
+          "type": "Container"
+        },
+        {
+          "animations": [],
+          "bindings": {},
+          "children": [
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "title",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/climate_bedroom/title",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "Bedroom"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#F8FAFC"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "unit",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/climate_bedroom/unit",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "°C"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 14,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#94A3B8"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {
+                "commonProps.hidden": "climate.temperature_hidden"
+              },
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "temperature",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/climate_bedroom/temperature",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "19°C"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 24,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#38BDF8"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": true,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [
+                {
+                  "action": "",
+                  "effects": [
+                    {
+                      "action": "library.climate_tile.setpoint_changed",
+                      "animation": {
+                        "delay": 0,
+                        "duration": 150,
+                        "easing": "Linear",
+                        "from": 0,
+                        "from_mode": "Absolute",
+                        "id": "",
+                        "playback": false,
+                        "property": "Opacity",
+                        "repeat": 0,
+                        "to": 0,
+                        "to_mode": "Absolute",
+                        "trigger": "Manual"
+                      },
+                      "animation_id": "",
+                      "field": "",
+                      "require_valid_press": false,
+                      "target": "self",
+                      "type": "EmitAction",
+                      "updates": [],
+                      "value": ""
+                    }
+                  ],
+                  "type": "ValueChanged"
+                }
+              ],
+              "id": "setpoint",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {
+                "indicator": {
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#38BDF8",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": null,
+                    "border_width": null,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 12,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                },
+                "knob": {
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#F8FAFC",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": "#0284C7",
+                    "border_width": 2,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 12,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                }
+              },
+              "path": "/control_center/climate_bedroom/setpoint",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Fixed",
+                  "value": 24
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Match",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "max": 35,
+                "min": 5,
+                "step": 1,
+                "value": 19
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": "#334155",
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": "#475569",
+                "border_width": 1,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 12,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": null
+              },
+              "type": "Slider"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": true,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [
+                {
+                  "action": "",
+                  "effects": [
+                    {
+                      "action": "library.climate_tile.power_toggled",
+                      "animation": {
+                        "delay": 0,
+                        "duration": 150,
+                        "easing": "Linear",
+                        "from": 0,
+                        "from_mode": "Absolute",
+                        "id": "",
+                        "playback": false,
+                        "property": "Opacity",
+                        "repeat": 0,
+                        "to": 0,
+                        "to_mode": "Absolute",
+                        "trigger": "Manual"
+                      },
+                      "animation_id": "",
+                      "field": "",
+                      "require_valid_press": false,
+                      "target": "self",
+                      "type": "EmitAction",
+                      "updates": [],
+                      "value": ""
+                    }
+                  ],
+                  "type": "ValueChanged"
+                }
+              ],
+              "id": "powered",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {
+                "indicator": {
+                  "state_styles": {
+                    "checked": {
+                      "arc_color": null,
+                      "arc_gradient_color": null,
+                      "arc_gradient_segments": null,
+                      "arc_opacity": null,
+                      "arc_rounded": null,
+                      "arc_width": null,
+                      "bg_color": "#2563EB",
+                      "bg_gradient_color": null,
+                      "bg_gradient_direction": null,
+                      "bg_gradient_opacity": null,
+                      "bg_gradient_stop": null,
+                      "bg_main_stop": null,
+                      "border_color": null,
+                      "border_width": null,
+                      "clip_corner": null,
+                      "font": null,
+                      "font_size": null,
+                      "image_font_size": null,
+                      "image_opacity": null,
+                      "image_recolor": null,
+                      "image_recolor_opacity": null,
+                      "line_color": null,
+                      "line_width": null,
+                      "margin": null,
+                      "margin_bottom": null,
+                      "margin_left": null,
+                      "margin_right": null,
+                      "margin_top": null,
+                      "opacity": null,
+                      "padding": null,
+                      "padding_bottom": null,
+                      "padding_left": null,
+                      "padding_right": null,
+                      "padding_top": null,
+                      "radius": null,
+                      "shadow_color": null,
+                      "shadow_offset_x": null,
+                      "shadow_offset_y": null,
+                      "shadow_width": null,
+                      "text_align": null,
+                      "text_color": null
+                    }
+                  },
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#475569",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": null,
+                    "border_width": null,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 16,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                },
+                "knob": {
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": "#F8FAFC",
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": "#CBD5E1",
+                    "border_width": 1,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": null,
+                    "image_font_size": null,
+                    "image_opacity": null,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": null,
+                    "margin": null,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": null,
+                    "padding": null,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 16,
+                    "shadow_color": null,
+                    "shadow_offset_x": null,
+                    "shadow_offset_y": null,
+                    "shadow_width": null,
+                    "text_align": null,
+                    "text_color": null
+                  }
+                }
+              },
+              "path": "/control_center/climate_bedroom/powered",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Fixed",
+                  "value": 32
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Fixed",
+                  "value": 56
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "checked": true
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": "#334155",
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": "#64748B",
+                "border_width": 1,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 16,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": null
+              },
+              "type": "Switch"
+            }
+          ],
+          "common": {
+            "angle": 0,
+            "click_area": 0,
+            "clickable": true,
+            "disabled": false,
+            "hidden": false,
+            "pivot_x": {
+              "percent": false,
+              "value": 0
+            },
+            "pivot_y": {
+              "percent": false,
+              "value": 0
+            },
+            "press_lock": true,
+            "scrollable": true,
+            "zoom": 256
+          },
+          "events": [],
+          "id": "climate_bedroom",
+          "layout": {
+            "cross_align": "Start",
+            "flex_flow": "Column",
+            "gap": 8,
+            "grid_template_columns": [],
+            "grid_template_rows": [],
+            "main_align": "Start",
+            "type": "Flex"
+          },
+          "part_styles": {},
+          "path": "/control_center/climate_bedroom",
+          "placement": {
+            "align": "TopLeft",
+            "align_self": "Start",
+            "aspect_ratio": null,
+            "flex_grow": 0,
+            "grid_column": 0,
+            "grid_column_span": 1,
+            "grid_row": 0,
+            "grid_row_span": 1,
+            "height": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "mode": "Absolute",
+            "relative_to": "",
+            "width": {
+              "mode": "Fixed",
+              "value": 280
+            },
+            "x": {
+              "mode": "Fixed",
+              "value": 0
+            },
+            "y": {
+              "mode": "Fixed",
+              "value": 0
+            }
+          },
+          "props": {},
+          "resolved_font": {
+            "fallback_srcs": [],
+            "font_id": "",
+            "image_font_height": 0,
+            "kind": "file",
+            "native_font_count": 0,
+            "primary_src": ""
+          },
+          "resolved_image": {},
+          "state_styles": {},
+          "style": {
+            "arc_color": null,
+            "arc_gradient_color": null,
+            "arc_gradient_segments": null,
+            "arc_opacity": null,
+            "arc_rounded": null,
+            "arc_width": null,
+            "bg_color": "#1E293B",
+            "bg_gradient_color": null,
+            "bg_gradient_direction": null,
+            "bg_gradient_opacity": null,
+            "bg_gradient_stop": null,
+            "bg_main_stop": null,
+            "border_color": null,
+            "border_width": 0,
+            "clip_corner": null,
+            "font": null,
+            "font_size": 16,
+            "image_font_size": null,
+            "image_opacity": 255,
+            "image_recolor": null,
+            "image_recolor_opacity": null,
+            "line_color": null,
+            "line_width": 0,
+            "margin": 0,
+            "margin_bottom": null,
+            "margin_left": null,
+            "margin_right": null,
+            "margin_top": null,
+            "opacity": 255,
+            "padding": 16,
+            "padding_bottom": null,
+            "padding_left": null,
+            "padding_right": null,
+            "padding_top": null,
+            "radius": 12,
+            "shadow_color": null,
+            "shadow_offset_x": 0,
+            "shadow_offset_y": 0,
+            "shadow_width": 0,
+            "text_align": null,
+            "text_color": null
+          },
+          "type": "Container"
+        },
+        {
+          "animations": [],
+          "bindings": {},
+          "children": [
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [
+                {
+                  "animations": [],
+                  "bindings": {},
+                  "children": [],
+                  "common": {
+                    "angle": 0,
+                    "click_area": 0,
+                    "clickable": false,
+                    "disabled": false,
+                    "hidden": false,
+                    "pivot_x": {
+                      "percent": false,
+                      "value": 0
+                    },
+                    "pivot_y": {
+                      "percent": false,
+                      "value": 0
+                    },
+                    "press_lock": true,
+                    "scrollable": false,
+                    "zoom": 256
+                  },
+                  "events": [],
+                  "id": "label",
+                  "layout": {
+                    "cross_align": "Start",
+                    "flex_flow": "Column",
+                    "gap": 0,
+                    "grid_template_columns": [],
+                    "grid_template_rows": [],
+                    "main_align": "Start",
+                    "type": "None"
+                  },
+                  "part_styles": {},
+                  "path": "/control_center/actions/all_off/label",
+                  "placement": {
+                    "align": "Center",
+                    "align_self": "Start",
+                    "aspect_ratio": null,
+                    "flex_grow": 0,
+                    "grid_column": 0,
+                    "grid_column_span": 1,
+                    "grid_row": 0,
+                    "grid_row_span": 1,
+                    "height": {
+                      "mode": "Wrap",
+                      "value": 0
+                    },
+                    "mode": "Relative",
+                    "relative_to": "",
+                    "width": {
+                      "mode": "Wrap",
+                      "value": 0
+                    },
+                    "x": {
+                      "mode": "Fixed",
+                      "value": 0
+                    },
+                    "y": {
+                      "mode": "Fixed",
+                      "value": 0
+                    }
+                  },
+                  "props": {
+                    "text": "All off"
+                  },
+                  "resolved_font": {
+                    "fallback_srcs": [],
+                    "font_id": "",
+                    "image_font_height": 0,
+                    "kind": "file",
+                    "native_font_count": 0,
+                    "primary_src": ""
+                  },
+                  "resolved_image": {},
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": null,
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": null,
+                    "border_width": 0,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": 16,
+                    "image_font_size": null,
+                    "image_opacity": 255,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": 0,
+                    "margin": 0,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": 255,
+                    "padding": 0,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 0,
+                    "shadow_color": null,
+                    "shadow_offset_x": 0,
+                    "shadow_offset_y": 0,
+                    "shadow_width": 0,
+                    "text_align": null,
+                    "text_color": "#F8FAFC"
+                  },
+                  "type": "Label"
+                }
+              ],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": true,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [
+                {
+                  "action": "",
+                  "effects": [
+                    {
+                      "action": "library.button.clicked",
+                      "animation": {
+                        "delay": 0,
+                        "duration": 150,
+                        "easing": "Linear",
+                        "from": 0,
+                        "from_mode": "Absolute",
+                        "id": "",
+                        "playback": false,
+                        "property": "Opacity",
+                        "repeat": 0,
+                        "to": 0,
+                        "to_mode": "Absolute",
+                        "trigger": "Manual"
+                      },
+                      "animation_id": "",
+                      "field": "",
+                      "require_valid_press": false,
+                      "target": "self",
+                      "type": "EmitAction",
+                      "updates": [],
+                      "value": ""
+                    }
+                  ],
+                  "type": "Clicked"
+                }
+              ],
+              "id": "all_off",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/actions/all_off",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Fixed",
+                  "value": 44
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Fixed",
+                  "value": 160
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {},
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": "#2563EB",
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 8,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": null
+              },
+              "type": "Button"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [
+                {
+                  "animations": [],
+                  "bindings": {},
+                  "children": [],
+                  "common": {
+                    "angle": 0,
+                    "click_area": 0,
+                    "clickable": false,
+                    "disabled": false,
+                    "hidden": false,
+                    "pivot_x": {
+                      "percent": false,
+                      "value": 0
+                    },
+                    "pivot_y": {
+                      "percent": false,
+                      "value": 0
+                    },
+                    "press_lock": true,
+                    "scrollable": false,
+                    "zoom": 256
+                  },
+                  "events": [],
+                  "id": "label",
+                  "layout": {
+                    "cross_align": "Start",
+                    "flex_flow": "Column",
+                    "gap": 0,
+                    "grid_template_columns": [],
+                    "grid_template_rows": [],
+                    "main_align": "Start",
+                    "type": "None"
+                  },
+                  "part_styles": {},
+                  "path": "/control_center/actions/scenes/label",
+                  "placement": {
+                    "align": "Center",
+                    "align_self": "Start",
+                    "aspect_ratio": null,
+                    "flex_grow": 0,
+                    "grid_column": 0,
+                    "grid_column_span": 1,
+                    "grid_row": 0,
+                    "grid_row_span": 1,
+                    "height": {
+                      "mode": "Wrap",
+                      "value": 0
+                    },
+                    "mode": "Relative",
+                    "relative_to": "",
+                    "width": {
+                      "mode": "Wrap",
+                      "value": 0
+                    },
+                    "x": {
+                      "mode": "Fixed",
+                      "value": 0
+                    },
+                    "y": {
+                      "mode": "Fixed",
+                      "value": 0
+                    }
+                  },
+                  "props": {
+                    "text": "Scenes"
+                  },
+                  "resolved_font": {
+                    "fallback_srcs": [],
+                    "font_id": "",
+                    "image_font_height": 0,
+                    "kind": "file",
+                    "native_font_count": 0,
+                    "primary_src": ""
+                  },
+                  "resolved_image": {},
+                  "state_styles": {},
+                  "style": {
+                    "arc_color": null,
+                    "arc_gradient_color": null,
+                    "arc_gradient_segments": null,
+                    "arc_opacity": null,
+                    "arc_rounded": null,
+                    "arc_width": null,
+                    "bg_color": null,
+                    "bg_gradient_color": null,
+                    "bg_gradient_direction": null,
+                    "bg_gradient_opacity": null,
+                    "bg_gradient_stop": null,
+                    "bg_main_stop": null,
+                    "border_color": null,
+                    "border_width": 0,
+                    "clip_corner": null,
+                    "font": null,
+                    "font_size": 16,
+                    "image_font_size": null,
+                    "image_opacity": 255,
+                    "image_recolor": null,
+                    "image_recolor_opacity": null,
+                    "line_color": null,
+                    "line_width": 0,
+                    "margin": 0,
+                    "margin_bottom": null,
+                    "margin_left": null,
+                    "margin_right": null,
+                    "margin_top": null,
+                    "opacity": 255,
+                    "padding": 0,
+                    "padding_bottom": null,
+                    "padding_left": null,
+                    "padding_right": null,
+                    "padding_top": null,
+                    "radius": 0,
+                    "shadow_color": null,
+                    "shadow_offset_x": 0,
+                    "shadow_offset_y": 0,
+                    "shadow_width": 0,
+                    "text_align": null,
+                    "text_color": "#F8FAFC"
+                  },
+                  "type": "Label"
+                }
+              ],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": true,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [
+                {
+                  "action": "",
+                  "effects": [
+                    {
+                      "action": "library.button.clicked",
+                      "animation": {
+                        "delay": 0,
+                        "duration": 150,
+                        "easing": "Linear",
+                        "from": 0,
+                        "from_mode": "Absolute",
+                        "id": "",
+                        "playback": false,
+                        "property": "Opacity",
+                        "repeat": 0,
+                        "to": 0,
+                        "to_mode": "Absolute",
+                        "trigger": "Manual"
+                      },
+                      "animation_id": "",
+                      "field": "",
+                      "require_valid_press": false,
+                      "target": "self",
+                      "type": "EmitAction",
+                      "updates": [],
+                      "value": ""
+                    }
+                  ],
+                  "type": "Clicked"
+                }
+              ],
+              "id": "scenes",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/actions/scenes",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Fixed",
+                  "value": 44
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Fixed",
+                  "value": 160
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {},
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": "#2563EB",
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 8,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": null
+              },
+              "type": "Button"
+            }
+          ],
+          "common": {
+            "angle": 0,
+            "click_area": 0,
+            "clickable": true,
+            "disabled": false,
+            "hidden": false,
+            "pivot_x": {
+              "percent": false,
+              "value": 0
+            },
+            "pivot_y": {
+              "percent": false,
+              "value": 0
+            },
+            "press_lock": true,
+            "scrollable": true,
+            "zoom": 256
+          },
+          "events": [],
+          "id": "actions",
+          "layout": {
+            "cross_align": "Start",
+            "flex_flow": "Row",
+            "gap": 12,
+            "grid_template_columns": [],
+            "grid_template_rows": [],
+            "main_align": "Start",
+            "type": "Flex"
+          },
+          "part_styles": {},
+          "path": "/control_center/actions",
+          "placement": {
+            "align": "TopLeft",
+            "align_self": "Start",
+            "aspect_ratio": null,
+            "flex_grow": 0,
+            "grid_column": 0,
+            "grid_column_span": 1,
+            "grid_row": 0,
+            "grid_row_span": 1,
+            "height": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "mode": "Absolute",
+            "relative_to": "",
+            "width": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "x": {
+              "mode": "Fixed",
+              "value": 0
+            },
+            "y": {
+              "mode": "Fixed",
+              "value": 0
+            }
+          },
+          "props": {},
+          "resolved_font": {
+            "fallback_srcs": [],
+            "font_id": "",
+            "image_font_height": 0,
+            "kind": "file",
+            "native_font_count": 0,
+            "primary_src": ""
+          },
+          "resolved_image": {},
+          "state_styles": {},
+          "style": {
+            "arc_color": null,
+            "arc_gradient_color": null,
+            "arc_gradient_segments": null,
+            "arc_opacity": null,
+            "arc_rounded": null,
+            "arc_width": null,
+            "bg_color": null,
+            "bg_gradient_color": null,
+            "bg_gradient_direction": null,
+            "bg_gradient_opacity": null,
+            "bg_gradient_stop": null,
+            "bg_main_stop": null,
+            "border_color": null,
+            "border_width": 0,
+            "clip_corner": null,
+            "font": null,
+            "font_size": 16,
+            "image_font_size": null,
+            "image_opacity": 255,
+            "image_recolor": null,
+            "image_recolor_opacity": null,
+            "line_color": null,
+            "line_width": 0,
+            "margin": 0,
+            "margin_bottom": null,
+            "margin_left": null,
+            "margin_right": null,
+            "margin_top": null,
+            "opacity": 255,
+            "padding": 0,
+            "padding_bottom": null,
+            "padding_left": null,
+            "padding_right": null,
+            "padding_top": null,
+            "radius": 0,
+            "shadow_color": null,
+            "shadow_offset_x": 0,
+            "shadow_offset_y": 0,
+            "shadow_width": 0,
+            "text_align": null,
+            "text_color": null
+          },
+          "type": "Container"
+        },
+        {
+          "animations": [],
+          "bindings": {},
+          "children": [
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "title",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/summary/title",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "Home"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 16,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#F8FAFC"
+              },
+              "type": "Label"
+            },
+            {
+              "animations": [],
+              "bindings": {},
+              "children": [],
+              "common": {
+                "angle": 0,
+                "click_area": 0,
+                "clickable": false,
+                "disabled": false,
+                "hidden": false,
+                "pivot_x": {
+                  "percent": false,
+                  "value": 0
+                },
+                "pivot_y": {
+                  "percent": false,
+                  "value": 0
+                },
+                "press_lock": true,
+                "scrollable": false,
+                "zoom": 256
+              },
+              "events": [],
+              "id": "body",
+              "layout": {
+                "cross_align": "Start",
+                "flex_flow": "Column",
+                "gap": 0,
+                "grid_template_columns": [],
+                "grid_template_rows": [],
+                "main_align": "Start",
+                "type": "None"
+              },
+              "part_styles": {},
+              "path": "/control_center/summary/body",
+              "placement": {
+                "align": "TopLeft",
+                "align_self": "Start",
+                "aspect_ratio": null,
+                "flex_grow": 0,
+                "grid_column": 0,
+                "grid_column_span": 1,
+                "grid_row": 0,
+                "grid_row_span": 1,
+                "height": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "mode": "Absolute",
+                "relative_to": "",
+                "width": {
+                  "mode": "Wrap",
+                  "value": 0
+                },
+                "x": {
+                  "mode": "Fixed",
+                  "value": 0
+                },
+                "y": {
+                  "mode": "Fixed",
+                  "value": 0
+                }
+              },
+              "props": {
+                "text": "2 zones · all devices reachable"
+              },
+              "resolved_font": {
+                "fallback_srcs": [],
+                "font_id": "",
+                "image_font_height": 0,
+                "kind": "file",
+                "native_font_count": 0,
+                "primary_src": ""
+              },
+              "resolved_image": {},
+              "state_styles": {},
+              "style": {
+                "arc_color": null,
+                "arc_gradient_color": null,
+                "arc_gradient_segments": null,
+                "arc_opacity": null,
+                "arc_rounded": null,
+                "arc_width": null,
+                "bg_color": null,
+                "bg_gradient_color": null,
+                "bg_gradient_direction": null,
+                "bg_gradient_opacity": null,
+                "bg_gradient_stop": null,
+                "bg_main_stop": null,
+                "border_color": null,
+                "border_width": 0,
+                "clip_corner": null,
+                "font": null,
+                "font_size": 14,
+                "image_font_size": null,
+                "image_opacity": 255,
+                "image_recolor": null,
+                "image_recolor_opacity": null,
+                "line_color": null,
+                "line_width": 0,
+                "margin": 0,
+                "margin_bottom": null,
+                "margin_left": null,
+                "margin_right": null,
+                "margin_top": null,
+                "opacity": 255,
+                "padding": 0,
+                "padding_bottom": null,
+                "padding_left": null,
+                "padding_right": null,
+                "padding_top": null,
+                "radius": 0,
+                "shadow_color": null,
+                "shadow_offset_x": 0,
+                "shadow_offset_y": 0,
+                "shadow_width": 0,
+                "text_align": null,
+                "text_color": "#94A3B8"
+              },
+              "type": "Label"
+            }
+          ],
+          "common": {
+            "angle": 0,
+            "click_area": 0,
+            "clickable": true,
+            "disabled": false,
+            "hidden": false,
+            "pivot_x": {
+              "percent": false,
+              "value": 0
+            },
+            "pivot_y": {
+              "percent": false,
+              "value": 0
+            },
+            "press_lock": true,
+            "scrollable": true,
+            "zoom": 256
+          },
+          "events": [],
+          "id": "summary",
+          "layout": {
+            "cross_align": "Start",
+            "flex_flow": "Column",
+            "gap": 12,
+            "grid_template_columns": [],
+            "grid_template_rows": [],
+            "main_align": "Start",
+            "type": "Flex"
+          },
+          "part_styles": {},
+          "path": "/control_center/summary",
+          "placement": {
+            "align": "TopLeft",
+            "align_self": "Start",
+            "aspect_ratio": null,
+            "flex_grow": 0,
+            "grid_column": 0,
+            "grid_column_span": 1,
+            "grid_row": 0,
+            "grid_row_span": 1,
+            "height": {
+              "mode": "Wrap",
+              "value": 0
+            },
+            "mode": "Absolute",
+            "relative_to": "",
+            "width": {
+              "mode": "Fixed",
+              "value": 280
+            },
+            "x": {
+              "mode": "Fixed",
+              "value": 0
+            },
+            "y": {
+              "mode": "Fixed",
+              "value": 0
+            }
+          },
+          "props": {},
+          "resolved_font": {
+            "fallback_srcs": [],
+            "font_id": "",
+            "image_font_height": 0,
+            "kind": "file",
+            "native_font_count": 0,
+            "primary_src": ""
+          },
+          "resolved_image": {},
+          "state_styles": {},
+          "style": {
+            "arc_color": null,
+            "arc_gradient_color": null,
+            "arc_gradient_segments": null,
+            "arc_opacity": null,
+            "arc_rounded": null,
+            "arc_width": null,
+            "bg_color": "#1E293B",
+            "bg_gradient_color": null,
+            "bg_gradient_direction": null,
+            "bg_gradient_opacity": null,
+            "bg_gradient_stop": null,
+            "bg_main_stop": null,
+            "border_color": null,
+            "border_width": 0,
+            "clip_corner": null,
+            "font": null,
+            "font_size": 16,
+            "image_font_size": null,
+            "image_opacity": 255,
+            "image_recolor": null,
+            "image_recolor_opacity": null,
+            "line_color": null,
+            "line_width": 0,
+            "margin": 0,
+            "margin_bottom": null,
+            "margin_left": null,
+            "margin_right": null,
+            "margin_top": null,
+            "opacity": 255,
+            "padding": 16,
+            "padding_bottom": null,
+            "padding_left": null,
+            "padding_right": null,
+            "padding_top": null,
+            "radius": 12,
+            "shadow_color": null,
+            "shadow_offset_x": 0,
+            "shadow_offset_y": 0,
+            "shadow_width": 0,
+            "text_align": null,
+            "text_color": null
+          },
+          "type": "Container"
+        }
+      ],
+      "common": {
+        "angle": 0,
+        "click_area": 0,
+        "clickable": true,
+        "disabled": false,
+        "hidden": false,
+        "pivot_x": {
+          "percent": false,
+          "value": 0
+        },
+        "pivot_y": {
+          "percent": false,
+          "value": 0
+        },
+        "press_lock": true,
+        "scrollable": true,
+        "zoom": 256
+      },
+      "events": [],
+      "id": "control_center",
+      "layout": {
+        "cross_align": "Start",
+        "flex_flow": "Column",
+        "gap": 12,
+        "grid_template_columns": [],
+        "grid_template_rows": [],
+        "main_align": "Start",
+        "type": "Flex"
+      },
+      "part_styles": {},
+      "path": "/control_center",
+      "placement": {
+        "align": "TopLeft",
+        "align_self": "Start",
+        "aspect_ratio": null,
+        "flex_grow": 0,
+        "grid_column": 0,
+        "grid_column_span": 1,
+        "grid_row": 0,
+        "grid_row_span": 1,
+        "height": {
+          "mode": "Fixed",
+          "value": 480
+        },
+        "mode": "Absolute",
+        "relative_to": "",
+        "width": {
+          "mode": "Fixed",
+          "value": 800
+        },
+        "x": {
+          "mode": "Fixed",
+          "value": 0
+        },
+        "y": {
+          "mode": "Fixed",
+          "value": 0
+        }
+      },
+      "props": {},
+      "resolved_font": {
+        "fallback_srcs": [],
+        "font_id": "",
+        "image_font_height": 0,
+        "kind": "file",
+        "native_font_count": 0,
+        "primary_src": ""
+      },
+      "resolved_image": {},
+      "state_styles": {},
+      "style": {
+        "arc_color": null,
+        "arc_gradient_color": null,
+        "arc_gradient_segments": null,
+        "arc_opacity": null,
+        "arc_rounded": null,
+        "arc_width": null,
+        "bg_color": "#0F172A",
+        "bg_gradient_color": null,
+        "bg_gradient_direction": null,
+        "bg_gradient_opacity": null,
+        "bg_gradient_stop": null,
+        "bg_main_stop": null,
+        "border_color": null,
+        "border_width": 0,
+        "clip_corner": null,
+        "font": null,
+        "font_size": 16,
+        "image_font_size": null,
+        "image_opacity": 255,
+        "image_recolor": null,
+        "image_recolor_opacity": null,
+        "line_color": null,
+        "line_width": 0,
+        "margin": 0,
+        "margin_bottom": null,
+        "margin_left": null,
+        "margin_right": null,
+        "margin_top": null,
+        "opacity": 255,
+        "padding": 16,
+        "padding_bottom": null,
+        "padding_left": null,
+        "padding_right": null,
+        "padding_top": null,
+        "radius": 0,
+        "shadow_color": null,
+        "shadow_offset_x": 0,
+        "shadow_offset_y": 0,
+        "shadow_width": 0,
+        "text_align": null,
+        "text_color": null
+      },
+      "type": "Screen"
+    }
+  }
+]

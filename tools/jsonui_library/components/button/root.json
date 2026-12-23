@@ -1,0 +1,56 @@
+{
+  "type": "viewTemplate",
+  "id": "button",
+  "node": {
+    "type": "button",
+    "placement": {
+      "width": "160dp",
+      "height": "44dp"
+    },
+    "style": {
+      "bgColor": "#2563EB",
+      "radius": "8dp"
+    },
+    "children": [
+      {
+        "type": "label",
+        "id": "label",
+        "labelProps": {
+          "text": "Button"
+        },
+        "placement": {
+          "mode": "relative",
+          "align": "center"
+        },
+        "style": {
+          "textColor": "#F8FAFC"
+        }
+      }
+    ],
+    "events": [
+      {
+        "type": "clicked",
+        "action": "",
+        "effects": [
+          {
+            "type": "emitAction",
+            "action": "library.button.clicked"
+          }
+        ]
+      }
+    ]
+  },
+  "api": [
+    {
+      "name": "text",
+      "path": "label",
+      "field": "labelProps.text",
+      "value": "Button"
+    }
+  ],
+  "frontmatter": {
+    "title": "Button",
+    "category": "actions",
+    "description": "JSON UI viewTemplate with 1 api parameter(s): text"
+  }
+}
