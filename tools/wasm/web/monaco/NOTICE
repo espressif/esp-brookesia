@@ -1,0 +1,6 @@
+Monaco Editor 0.34.1
+Copyright (c) Microsoft Corporation.
+
+Licensed under the MIT License. See LICENSE in this directory.
+The vendored subset contains the editor core, JSON language support, and their
+workers only; it is loaded from ./monaco/vs by the static preview site.

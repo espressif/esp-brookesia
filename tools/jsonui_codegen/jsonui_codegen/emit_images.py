@@ -8,27 +8,88 @@ from pathlib import Path
 from typing import Any
 
 from .common import sanitize_identifier
+from .errors import CodegenError
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 
 
-def _resolve_image(src: str, doc_path: str | Path | None) -> Path:
-    """Resolve an IR image src against CWD, repo root and the document dir."""
+def _is_within_roots(path: Path, allowed_roots: list[Path] | tuple[Path, ...]) -> bool:
+    resolved = path.resolve()
+    for root in allowed_roots:
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _resolve_image(
+    src: str,
+    doc_path: str | Path | None,
+    *,
+    allowed_roots: list[Path] | tuple[Path, ...] | None = None,
+) -> Path:
+    """Resolve an IR image src against CWD, repo root and the document dir.
+
+    When ``allowed_roots`` is set (runtime ZIP import mode), resolution is
+    confined strictly to ``allowed_roots`` and escapes fail-fast with ``E304``.
+    """
     path = Path(src)
-    candidates: list[Path] = []
+    if allowed_roots is not None:
+        roots = [Path(root).resolve() for root in allowed_roots]
+        candidates: list[Path] = []
+        if path.is_absolute():
+            candidates.append(path)
+        elif doc_path is not None:
+            doc_dir = Path(doc_path).resolve().parent
+            candidates.append(doc_dir / path)
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if not _is_within_roots(resolved, roots):
+                raise CodegenError(
+                    "E304",
+                    f"image asset escapes allowed runtime root: {src!r} ({resolved})",
+                )
+            if resolved.is_file():
+                return resolved
+        raise CodegenError(
+            "E304",
+            f"image asset not found within allowed runtime root: {src!r}",
+        )
+
+    candidates = []
     if path.is_absolute():
         candidates.append(path)
+    if doc_path is not None:
+        doc_dir = Path(doc_path).resolve().parent
+        candidates.append(doc_dir / path)
     candidates.append(Path.cwd() / path)
     candidates.append(Path(__file__).resolve().parents[3] / path)
     if doc_path is not None:
         doc_dir = Path(doc_path).resolve().parent
-        candidates.append(doc_dir / path)
         candidates.append(doc_dir / path.name)
     for candidate in candidates:
         if candidate.is_file():
             return candidate
     raise ValueError(f"Image source not found: {src}")
+
+
+def validate_image_confinement(
+    ir: dict[str, Any],
+    doc_path: str | Path | None,
+    allowed_roots: list[Path] | tuple[Path, ...],
+) -> None:
+    """Ensure every parsed IR image resolves inside ``allowed_roots``."""
+    for image in ir.get("images", []):
+        if not isinstance(image, dict):
+            continue
+        image_id = image.get("id")
+        source = image.get("src")
+        if not image_id or not source:
+            continue
+        _resolve_image(str(source), doc_path, allowed_roots=allowed_roots)
 
 
 def decode_png_bytes(data: bytes, path: str = "<bytes>") -> tuple[int, int, bytes]:
@@ -145,7 +206,11 @@ def _c_array(name: str, data: bytes) -> str:
 
 
 def render_images(
-    doc_name: str, ir: dict[str, Any], doc_path: str | Path | None = None
+    doc_name: str,
+    ir: dict[str, Any],
+    doc_path: str | Path | None = None,
+    *,
+    allowed_roots: list[Path] | tuple[Path, ...] | None = None,
 ) -> str:
     """Render one ``jsonui_image_<id>`` descriptor per imageSet PNG."""
     del doc_name  # the symbol is derived from the image id, not the document
@@ -159,7 +224,7 @@ def render_images(
         source = image.get("src")
         if not image_id or not source:
             continue
-        path = _resolve_image(str(source), doc_path)
+        path = _resolve_image(str(source), doc_path, allowed_roots=allowed_roots)
         if path.suffix.lower() != ".png":
             raise ValueError(
                 f"Only PNG image assets are supported in v1: {path} "

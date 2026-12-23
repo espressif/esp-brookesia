@@ -8,6 +8,11 @@
       "message": "form: screen is active"
     },
     {
+      "type": "dumpTree",
+      "screen": "form",
+      "message": "form: dump initial screen tree and frame matching host golden baseline"
+    },
+    {
       "type": "click",
       "label": "Submit",
       "message": "form: click Submit"

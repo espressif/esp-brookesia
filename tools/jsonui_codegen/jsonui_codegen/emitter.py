@@ -79,6 +79,7 @@ class Emitter:
         out_dir: str | Path,
         force: bool = False,
         doc_path: str | Path | None = None,
+        allowed_asset_roots: list[Path] | tuple[Path, ...] | None = None,
     ) -> None:
         self.doc_name = sanitize_identifier(doc_name)
         self.ir = ir
@@ -98,6 +99,11 @@ class Emitter:
         self.out_dir = Path(out_dir)
         self.force = force
         self.doc_path = Path(doc_path) if doc_path is not None else None
+        self.allowed_asset_roots = (
+            [Path(root) for root in allowed_asset_roots]
+            if allowed_asset_roots is not None
+            else None
+        )
 
         self.lines: list[str] = []
         self.file_scope: list[str] = []
@@ -408,7 +414,12 @@ class Emitter:
         if self.ir.get("images"):
             write_text(
                 f"jsonui_{self.doc_name}_images.c",
-                render_images(self.doc_name, self.ir, self.doc_path),
+                render_images(
+                    self.doc_name,
+                    self.ir,
+                    self.doc_path,
+                    allowed_roots=self.allowed_asset_roots,
+                ),
             )
         if self.ir.get("flows"):
             write_text(

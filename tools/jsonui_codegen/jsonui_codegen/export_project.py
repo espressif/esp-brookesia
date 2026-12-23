@@ -10,7 +10,9 @@ The exporter reuses a vendored device scaffold
 
 from __future__ import annotations
 
+import copy
 import filecmp
+import hashlib
 import json
 import os
 import re
@@ -18,8 +20,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
+from .annotations import (
+    DEFERRED_SCREEN_ERRORS_FIELD,
+    DESIGN_MANIFEST_FILENAME,
+    doc_sidecar_applies_as_screen_override,
+    extract_doc_sidecar_screens,
+    load_deferred_screen_errors,
+)
 from .errors import CodegenError
 
 APP_MANIFEST = """\
@@ -1439,6 +1448,176 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+DESIGN_MANIFEST_NAME = DESIGN_MANIFEST_FILENAME
+DESIGN_REPORT_NAME = "upgrade-report.json"
+DESIGN_SKIP = {DESIGN_MANIFEST_NAME, DESIGN_REPORT_NAME}
+
+
+def _scan_design(design_dir: Path) -> list[str]:
+    rels: list[str] = []
+    for path in sorted(design_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(design_dir).as_posix()
+        if rel in DESIGN_SKIP:
+            continue
+        if rel.endswith(".conflict"):
+            continue
+        rels.append(rel)
+    return rels
+
+
+def _has_file_ancestor(root: Path, rel: str) -> bool:
+    """Return True if any ancestor directory of ``rel`` under ``root`` is a file."""
+    current = root
+    for part in PurePosixPath(rel).parts[:-1]:
+        current = current / part
+        if current.is_file():
+            return True
+    return False
+
+
+def _finalize_design(
+    prev_design: Path | None, new_design: Path
+) -> tuple[list[str], list[dict], dict[str, str]]:
+    """Preserve user-added files; emit `.conflict` instead of silent overwrite.
+
+    `user/`-style safety for `design/` source assets under `--force`:
+    - previously-exported source assets are updated per the new source;
+    - user-added files (not in previous manifest, not overwritten) are kept + `extra`;
+    - locally added files that collide with a newly added upstream path with
+      different bytes keep the user's file, emit `<path>.conflict`, and record
+      an `add-add` conflict;
+    - a user-modified previously-exported file that would be overwritten by a
+      changed source becomes `<path>.conflict`; the user file is not lost;
+    - file-vs-directory path collisions involving user-owned or user-modified
+      files abort cleanly with `E204` so neither side is silently lost;
+    - unresolved conflicts record the latest upstream SHA-256 separately so a
+      subsequent `--force` does not silently overwrite the user's file.
+    """
+    prev_hashes: dict[str, str] = {}
+    prev_extra: set[str] = set()
+    prev_conflicts: set[str] = set()
+    has_prev_manifest = False
+    if prev_design is not None:
+        prev_manifest = prev_design / DESIGN_MANIFEST_NAME
+        if prev_manifest.is_file():
+            try:
+                data = json.loads(prev_manifest.read_text(encoding="utf-8"))
+                prev_hashes = (data.get("upstream_sha256") or data.get("sha256") or {})
+                prev_extra = set(data.get("extra", []) or [])
+                prev_conflicts = {
+                    c["path"]
+                    for c in (data.get("conflicts", []) or [])
+                    if isinstance(c, dict) and isinstance(c.get("path"), str)
+                }
+                has_prev_manifest = True
+            except (OSError, json.JSONDecodeError):
+                prev_hashes = {}
+                prev_extra = set()
+                prev_conflicts = set()
+
+    new_rels = _scan_design(new_design)
+    new_set = set(new_rels)
+    # Snapshot the incoming upstream hashes before any conflict keeps user bytes.
+    upstream_hashes: dict[str, str] = {
+        rel: _sha256(new_design / rel) for rel in new_rels
+    }
+    extras: list[str] = []
+    conflicts: list[dict] = []
+    if prev_design is not None and prev_design.is_dir():
+        for prev_file in sorted(prev_design.rglob("*")):
+            if not prev_file.is_file():
+                continue
+            rel = prev_file.relative_to(prev_design).as_posix()
+            if rel in DESIGN_SKIP or rel.endswith(".conflict"):
+                continue
+            prev_hash = prev_hashes.get(rel)
+            cur_hash = _sha256(prev_file)
+            incoming = new_design / rel
+            if rel not in new_set:
+                user_owned = prev_hash is None or rel in prev_extra
+                if user_owned or cur_hash != prev_hash:
+                    # File-vs-directory collision: do not silently drop user
+                    # bytes or overwrite an upstream file/directory layout.
+                    if incoming.is_dir() or _has_file_ancestor(new_design, rel):
+                        raise CodegenError(
+                            "E204",
+                            f"design path type conflict for {rel!r}: local file collides "
+                            "with an incoming directory or file ancestor; resolve manually "
+                            "before re-exporting",
+                        )
+                    # user-added, or user-modified asset removed upstream:
+                    # never drop the user's bytes; keep + report.
+                    if not incoming.exists():
+                        incoming.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(prev_file, incoming)
+                    extras.append(rel)
+                    if not user_owned:
+                        conflicts.append(
+                            {"path": rel, "conflict": None, "reason": "removed-upstream"}
+                        )
+                # unmodified previously-exported source removed upstream -> drop
+                continue
+            incoming_hash = upstream_hashes.get(rel)
+            locally_added = has_prev_manifest and prev_hash is None
+            user_modified = (
+                locally_added
+                or (prev_hash is not None and cur_hash != prev_hash)
+                or (rel in prev_conflicts and incoming_hash is not None and cur_hash != incoming_hash)
+                or (has_prev_manifest and rel in prev_extra)
+            )
+            if user_modified and incoming_hash is not None and incoming_hash != cur_hash:
+                conflict_path = new_design / (rel + ".conflict")
+                conflict_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(incoming, conflict_path)  # incoming source
+                shutil.copy2(prev_file, incoming)  # keep user file intact
+                entry: dict[str, object] = {"path": rel, "conflict": rel + ".conflict"}
+                if locally_added:
+                    entry["reason"] = "add-add"
+                conflicts.append(entry)
+    return sorted(set(extras)), conflicts, upstream_hashes
+
+
+def _write_asset_manifest(
+    design_dir: Path,
+    *,
+    extras: list[str],
+    conflicts: list[dict],
+    upstream_hashes: dict[str, str] | None = None,
+    deferred_screen_errors: dict[str, str] | None = None,
+) -> Path:
+    entries = [
+        {"path": rel, "sha256": _sha256(design_dir / rel), "size": (design_dir / rel).stat().st_size}
+        for rel in _scan_design(design_dir)
+    ]
+    sha256_map = {e["path"]: e["sha256"] for e in entries}
+    upstream_map = dict(upstream_hashes) if upstream_hashes is not None else dict(sha256_map)
+    manifest: dict[str, object] = {
+        "schema": "asset-manifest/1",
+        "assets": entries,
+        "sha256": sha256_map,
+        "upstream_sha256": upstream_map,
+        "asset_count": len(entries),
+        "extra": sorted(set(extras)),
+        "conflicts": conflicts,
+    }
+    if deferred_screen_errors:
+        manifest[DEFERRED_SCREEN_ERRORS_FIELD] = dict(deferred_screen_errors)
+    manifest_path = design_dir / DESIGN_MANIFEST_NAME
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    # `.conflict` files are artifacts, not assets
+    report = {
+        "schema": "design-upgrade-report/1",
+        "extra": sorted(set(extras)),
+        "conflicts": conflicts,
+    }
+    (design_dir / DESIGN_REPORT_NAME).write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return manifest_path
+
+
 def _write_export_manifest(
     out: Path,
     *,
@@ -1536,68 +1715,1003 @@ def _copy(source: Path, destination: Path) -> None:
     shutil.copy2(source, destination)
 
 
-def _collect_image_set_assets(doc: Path) -> list[tuple[Path, dict, Path | None]]:
+def _normalize_parser_key(object_key: str) -> str:
+    """Mirror C++ parser_json.cpp key_equals_normalized()."""
+    out: list[str] = []
+    for ch in object_key:
+        if "A" <= ch <= "Z":
+            if out:
+                out.append("_")
+            out.append(ch.lower())
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _matches_parser_key(object_key: str, query: str) -> bool:
+    if object_key == query:
+        return True
+    if "_" in query:
+        parts = query.split("_")
+        camel = parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:])
+        if object_key == camel:
+            return True
+    return _normalize_parser_key(object_key) == query
+
+
+def _iter_matching_values(obj: dict, query: str) -> list[object]:
+    return [
+        val for key, val in obj.items()
+        if isinstance(key, str) and _matches_parser_key(key, query)
+    ]
+
+
+def _find_parser_value(obj: dict, query: str, default: object = None) -> object:
+    if query in obj:
+        return obj[query]
+    matches = _iter_matching_values(obj, query)
+    return matches[0] if matches else default
+
+
+def _iter_document_asset_entries(document: object) -> list[object]:
+    """Return asset entries declared at root level and inside variants[].assets."""
+    if not isinstance(document, dict):
+        return []
+    entries: list[object] = []
+    for root_assets in _iter_matching_values(document, "assets"):
+        if isinstance(root_assets, list):
+            entries.extend(root_assets)
+    for variants in _iter_matching_values(document, "variants"):
+        if isinstance(variants, list):
+            for variant in variants:
+                if not isinstance(variant, dict):
+                    continue
+                for variant_assets in _iter_matching_values(variant, "assets"):
+                    if isinstance(variant_assets, list):
+                        entries.extend(variant_assets)
+    return entries
+
+
+def _collect_image_set_assets(
+    doc: Path, *, fallback_doc_dir: Path | None = None
+) -> list[tuple[Path, dict, Path | None]]:
     """Yield (base_dir, image_set, asset_file) for inline and file-referenced
     imageSets; asset_file is None for inline entries."""
     document = json.loads(doc.read_text(encoding="utf-8"))
     doc_dir = doc.resolve().parent
     found: list[tuple[Path, dict, Path | None]] = []
-    assets = document.get("assets")
-    if not isinstance(assets, list):
-        return found
-    for entry in assets:
+    for entry in _iter_document_asset_entries(document):
         if isinstance(entry, str):
-            asset_path = (doc_dir / entry).resolve()
+            rel = entry.replace("\\", "/")
+            asset_path = (doc_dir / rel).resolve()
+            if not asset_path.is_file() and fallback_doc_dir is not None:
+                asset_path = (fallback_doc_dir / rel).resolve()
             if not asset_path.is_file():
                 continue
             try:
                 loaded = json.loads(asset_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 continue
-            if isinstance(loaded, dict) and loaded.get("type") == "imageSet":
+            if isinstance(loaded, dict) and _find_parser_value(loaded, "type") == "imageSet":
                 found.append((asset_path.parent, loaded, asset_path))
-        elif isinstance(entry, dict) and entry.get("type") == "imageSet":
+        elif isinstance(entry, dict) and _find_parser_value(entry, "type") == "imageSet":
             found.append((doc_dir, entry, None))
     return found
 
 
-def _copy_referenced_images(doc: Path, design_dir: Path) -> list[str]:
+# Recursive source-asset directories preserved into `design/` and `idf/littlefs/`.
+ASSET_DIRECTORIES = (
+    "constants",
+    "styles",
+    "templates",
+    "screens",
+    "flows",
+    "images",
+    "fonts",
+)
+
+# Locked font baselines (02 §3.3). If a resolved font has one of these names,
+# its SHA-256 must match, else fail-fast.
+LOCKED_FONT_BASELINES = {
+    "Telex-Regular.ttf": "4a5868766918974d0c56d53f4c8e70eac271dc47fd47584033d2305469a1635d",
+    "NotoSansSC-Regular.subset.ttf": "0f8774d017db6788a6375d8ad08eb639df6e074f330e740f77fc33acbd01992e",
+}
+
+
+def _system_fonts_dir(repo: Path) -> Path:
+    return repo / "system" / "brookesia_system_super" / "resource" / "fonts"
+
+
+def _resolve_font_file(src: str, search_dirs: list[Path], *, font: str) -> Path:
+    """Resolve a font `src` to a real file. Fail-fast with path hints.
+
+    `src` must be a relative path without `..`; it is resolved inside the
+    ordered search dirs (doc.parent -> system fonts -> explicit user path).
+    Symlinks escaping a search dir are rejected (source containment).
+    """
+    # Reject Windows-style absolute sources before POSIX normalization:
+    # PurePosixPath treats "C:/..." as relative and "//server/share" as just
+    # one leading slash, so they could otherwise escape the search dirs on a
+    # Windows host. Both drive-letter (C:\...) and UNC (\\server\share\...)
+    # forms must be rejected explicitly.
+    if re.match(r"^[A-Za-z]:", src) or src.startswith(("\\\\", "//")):
+        raise CodegenError(
+            "E210",
+            f"font {font!r} source {src!r} is a Windows absolute path "
+            "(drive-letter or UNC); only relative paths inside a font search "
+            "directory are accepted",
+        )
+    posix = src.replace("\\", "/")
+    candidate = PurePosixPath(posix)
+    if "\x00" in posix or candidate.is_absolute() or ".." in candidate.parts:
+        raise CodegenError(
+            "E210",
+            f"font {font!r} source {src!r} must be a relative path without '..' "
+            "inside a font search directory (absolute paths and traversal are rejected)",
+        )
+    tried: list[str] = []
+    for directory in search_dirs:
+        resolved_dir = directory.resolve()
+        for variant in (posix, candidate.name):
+            probe = (directory / variant)
+            tried.append(str(probe))
+            if not probe.is_file():
+                continue
+            resolved = probe.resolve()
+            try:
+                resolved.relative_to(resolved_dir)
+            except ValueError:
+                raise CodegenError(
+                    "E210",
+                    f"font {font!r} source {src!r} escapes font search directory "
+                    f"{directory} via symlink: {resolved}",
+                ) from None
+            return resolved
+    raise CodegenError(
+        "E210",
+        f"font {font!r} source {src!r} not found; searched:\n  " + "\n  ".join(tried)
+        + "\n(font resolution order: doc.parent -> "
+        "system/brookesia_system_super/resource/fonts/ -> explicit user path)",
+    )
+
+
+def _font_set_paths(
+    doc_dir: Path, repo: Path, font_set: Path | None
+) -> tuple[Path | None, list[Path]]:
+    """Locate fontSet.json and build the ordered font search dirs."""
+    font_set_path: Path | None = None
+    if font_set is not None:
+        font_set_path = Path(font_set)
+    elif (doc_dir / "fontSet.json").is_file():
+        font_set_path = doc_dir / "fontSet.json"
+    search_dirs = [doc_dir, repo / "system" / "brookesia_system_super" / "resource" / "fonts"]
+    if font_set_path is not None:
+        search_dirs.insert(0, font_set_path.parent)
+        if font_set_path.parent not in search_dirs:
+            search_dirs.append(font_set_path.parent)
+    # explicit user path last
+    if font_set is not None and Path(font_set).parent not in search_dirs:
+        search_dirs.append(Path(font_set).parent)
+    return font_set_path, search_dirs
+
+
+def _validate_and_copy_fonts(
+    font_set_path: Path | None, search_dirs: list[Path], design_dir: Path, littlefs_dir: Path | None
+) -> list[dict]:
+    """Validate kind=file fonts resolve; copy fontSet + TTF into outputs.
+
+    Returns asset entries for `asset-manifest.json`. Fail-fast on missing font.
+    """
+    copied: list[dict] = []
+    if font_set_path is None or not font_set_path.is_file():
+        return copied
+    try:
+        payload = json.loads(font_set_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CodegenError("E210", f"invalid fontSet.json at {font_set_path}: {exc}") from exc
+    fonts = payload.get("fonts", []) if isinstance(payload, dict) else []
+    # copy fontSet.json itself
+    _copy(font_set_path, design_dir / "fontSet.json")
+    if littlefs_dir is not None:
+        _copy(font_set_path, littlefs_dir / "fontSet.json")
+    for font in fonts:
+        if not isinstance(font, dict):
+            continue
+        if font.get("kind", "file") != "file":
+            continue  # imageFont etc. handled elsewhere
+        src = font.get("src")
+        if not isinstance(src, str) or not src:
+            raise CodegenError("E210", f"file font {font.get('id')!r} missing 'src'")
+        resolved = _resolve_font_file(src, search_dirs, font=str(font.get("id", "?")))
+        locked = LOCKED_FONT_BASELINES.get(resolved.name)
+        if locked is not None:
+            actual = _sha256(resolved)
+            if actual != locked:
+                raise CodegenError(
+                    "E210",
+                    f"font {resolved.name!r} hash mismatch; locked baseline {locked}, got {actual} "
+                    f"(path {resolved})",
+                )
+        # copy preserving fontSet-relative name AND flat basename;
+        # destination must stay inside the output tree (symlink-safe)
+        posix = src.replace("\\", "/")
+        for dest_root in (design_dir, littlefs_dir):
+            if dest_root is None:
+                continue
+            resolved_root = dest_root.resolve()
+            for dest_name in {posix, resolved.name}:
+                dest = dest_root / dest_name
+                resolved_dest = dest.resolve()
+                try:
+                    resolved_dest.relative_to(resolved_root)
+                except ValueError:
+                    raise CodegenError(
+                        "E210",
+                        f"font {font.get('id')!r} destination escapes output tree: {dest}",
+                    ) from None
+                if resolved_dest == resolved.resolve():
+                    continue
+                _copy(resolved, dest)
+        for dest_root in (design_dir, littlefs_dir):
+            if dest_root is None:
+                continue
+            for dest_name in {posix, resolved.name}:
+                p = dest_root / dest_name
+                if p.is_file():
+                    copied.append({
+                        "path": p.name,
+                        "sha256": _sha256(p),
+                        "size": p.stat().st_size,
+                        "_dest_root": str(dest_root),
+                        "_dest_rel": p.name,
+                    })
+    return copied
+
+
+_DESIGN_TOOL_METADATA = {
+    "root.json",
+    "interactions.json",
+    "recording.json",
+    "studio.meta.json",
+    DESIGN_MANIFEST_NAME,
+    DESIGN_REPORT_NAME,
+}
+
+
+def _ensure_within_roots(
+    path: Path, roots: list[Path] | None, label: str, *, kind: str = "asset"
+) -> None:
+    if roots is None:
+        return
+    resolved = path.resolve()
+    if not any(resolved.is_relative_to(root.resolve()) for root in roots):
+        raise CodegenError(
+            "E304",
+            f"{kind} escapes allowed runtime root: {label!r} ({resolved})",
+        )
+
+
+def _design_relpath(
+    source: Path,
+    doc_dir: Path,
+    *,
+    confinement_roots: list[Path] | None = None,
+    label: str | None = None,
+    kind: str = "asset",
+) -> Path:
+    """Return a deterministic relative path inside ``design/`` for ``source``.
+
+    Files inside ``doc_dir`` keep their relative layout. In direct export mode
+    (``confinement_roots is None``), shared files outside ``doc_dir`` are
+    mapped deterministically under ``_external/up<N>/...`` so the exported
+    ``design/`` tree stays self-contained and re-exportable. In confined mode
+    (ZIP import), files outside ``confinement_roots`` fail-fast with ``E304``.
+    """
+    resolved = source.resolve()
+    resolved_doc_dir = doc_dir.resolve()
+    _ensure_within_roots(resolved, confinement_roots, label or str(source), kind=kind)
+    try:
+        return resolved.relative_to(resolved_doc_dir)
+    except ValueError:
+        pass
+    try:
+        rel_str = os.path.relpath(resolved, resolved_doc_dir).replace("\\", "/")
+    except ValueError:
+        digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:12]
+        return Path("_external") / "abs" / digest / resolved.name
+    parts = PurePosixPath(rel_str).parts
+    up_count = 0
+    while up_count < len(parts) and parts[up_count] == "..":
+        up_count += 1
+    tail = [part for part in parts[up_count:] if part not in ("", ".")]
+    if not tail:
+        tail = [resolved.name]
+    return Path("_external") / f"up{up_count}" / Path(*tail)
+
+
+def _is_doc_sidecar_also_screen_sidecar(path: Path, screen_id: str) -> bool:
+    """Return True if ``annotations.py`` also applies ``<doc>.aot.json`` to ``screen_id``."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    return doc_sidecar_applies_as_screen_override(data, screen_id)
+
+
+def _merge_sidecar_dict(target: dict, source: dict) -> None:
+    for key, value in source.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge_sidecar_dict(target[key], value)
+        else:
+            target[key] = copy.deepcopy(value)
+
+
+def _stage_document_sidecar(
+    doc: Path,
+    doc_dir: Path,
+    design_dir: Path,
+) -> dict[str, str]:
+    """Stage document-level sidecar into ``design/root.aot.json``.
+
+    When ``<doc>.aot.json`` has logical filename ``root.aot.json`` (e.g.
+    ``root.json`` or ``root.screen``), copy it verbatim and return any
+    deferred screen diagnostics carried in the source ``asset-manifest.json``
+    so ``annotations.py`` preserves its exact classification and single-file
+    override rules.
+
+    Otherwise (e.g. ``dashboard.json`` renamed to ``design/root.json``),
+    normalize ``<doc>.aot.json`` into document-wrapper form so its flat keys
+    never leak onto a screen named ``root`` across environments or local
+    ``--force`` edits, and merge any valid sibling ``root.aot.json`` into
+    ``screens["root"]`` (respecting ``doc_sidecar_applies_as_screen_override``
+    when both filenames link to the same physical file). If an independent
+    sibling ``root.aot.json`` is malformed, return a deferred diagnostic map
+    to be stored in ``design/asset-manifest.json`` rather than mutating
+    ``design/root.aot.json`` or introducing a new reserved asset filename.
+    """
+    doc_sidecar = doc.with_suffix(".aot.json")
+    root_sidecar = doc_dir / "root.aot.json"
+    if doc_sidecar.name == "root.aot.json":
+        if doc_sidecar.is_file():
+            _copy(doc_sidecar, design_dir / "root.aot.json")
+        return load_deferred_screen_errors(doc_dir)
+
+    has_doc_sidecar = doc_sidecar.is_file()
+    has_root_sidecar = root_sidecar.is_file()
+    if not has_doc_sidecar and not has_root_sidecar:
+        return {}
+
+    doc_data: dict | None = None
+    if has_doc_sidecar:
+        try:
+            loaded_doc = json.loads(doc_sidecar.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise CodegenError("E102", f"failed to read AOT annotations {doc_sidecar}: {error}") from error
+        if not isinstance(loaded_doc, dict):
+            raise CodegenError("E102", f"AOT annotations must be an object: {doc_sidecar}")
+        doc_data = loaded_doc
+
+    root_override: dict | None = None
+    deferred_errors: dict[str, str] = {}
+    if has_root_sidecar:
+        if doc_data is not None and root_sidecar.resolve() == doc_sidecar.resolve():
+            if doc_sidecar_applies_as_screen_override(doc_data, "root"):
+                root_override = doc_data
+        else:
+            try:
+                loaded_root = json.loads(root_sidecar.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+                deferred_errors["root"] = f"failed to read AOT annotations {root_sidecar.name}: {error}"
+            else:
+                if not isinstance(loaded_root, dict):
+                    deferred_errors["root"] = f"AOT annotations must be an object: {root_sidecar.name}"
+                else:
+                    root_override = loaded_root
+
+    if doc_data is None:
+        if root_override is not None:
+            (design_dir / "root.aot.json").write_text(
+                json.dumps({"screens": {"root": root_override}}, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        return deferred_errors
+
+    is_wrapper, extracted_screens = extract_doc_sidecar_screens(doc_data)
+    if is_wrapper and root_override is None:
+        _copy(doc_sidecar, design_dir / "root.aot.json")
+        return deferred_errors
+
+    merged: dict = {}
+    for top_key in ("preload", "i18n", "aot"):
+        if top_key in doc_data and isinstance(doc_data[top_key], dict):
+            merged[top_key] = copy.deepcopy(doc_data[top_key])
+    screens = {
+        str(key): copy.deepcopy(value)
+        for key, value in extracted_screens.items()
+    }
+    if root_override is not None:
+        root_entry = screens.setdefault("root", {})
+        if not isinstance(root_entry, dict):
+            root_entry = {}
+            screens["root"] = root_entry
+        _merge_sidecar_dict(root_entry, root_override)
+    merged["screens"] = screens
+    (design_dir / "root.aot.json").write_text(
+        json.dumps(merged, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return deferred_errors
+
+
+class _DesignStager:
+    """Track source-file identity for staged ``design/`` files to prevent collisions."""
+
+    def __init__(
+        self,
+        doc_dir: Path,
+        design_root: Path,
+        *,
+        confinement_roots: list[Path] | None = None,
+        fallback_doc_dir: Path | None = None,
+    ) -> None:
+        self.doc_dir = doc_dir.resolve()
+        self.fallback_doc_dir = fallback_doc_dir.resolve() if fallback_doc_dir is not None else None
+        self.design_root = design_root.resolve()
+        self.confinement_roots = confinement_roots
+        self.staged_sources: dict[Path, Path] = {}
+        self.staged_dirs: dict[Path, tuple[Path, Path]] = {}
+        self.source_to_rel: dict[Path, Path] = {}
+
+    def _register_staged(self, relative: Path, resolved: Path) -> None:
+        self.staged_sources[relative] = resolved
+        self.source_to_rel.setdefault(resolved, relative)
+        for anc in relative.parents:
+            if anc == Path("."):
+                break
+            self.staged_dirs.setdefault(anc, (relative, resolved))
+
+    def record_local(self, source: Path, relative: Path) -> None:
+        self._register_staged(relative, source.resolve())
+
+    def _bump_external_relpath(self, base_rel: Path, index: int) -> Path:
+        parts = list(base_rel.parts)
+        if len(parts) >= 2 and parts[0] == "_external":
+            parts[1] = f"{parts[1]}__{index}"
+            return Path(*parts)
+        return Path("_external") / f"alt__{index}" / base_rel
+
+    def _conflicts_with_local(self, relative: Path, resolved_source: Path) -> bool:
+        roots = [self.doc_dir]
+        if self.fallback_doc_dir is not None and self.fallback_doc_dir != self.doc_dir:
+            roots.append(self.fallback_doc_dir)
+        ancestors = [anc for anc in reversed(relative.parents) if anc != Path(".")]
+        for root in roots:
+            for anc in ancestors:
+                anc_path = root / anc
+                try:
+                    if anc_path.exists() and not anc_path.is_dir():
+                        return True
+                except OSError:
+                    return True
+            local_candidate = root / relative
+            try:
+                if local_candidate.is_dir():
+                    return True
+                if local_candidate.exists() and local_candidate.resolve() != resolved_source:
+                    return True
+            except OSError:
+                return True
+        return False
+
+    def _staged_conflict_reason(self, relative: Path, resolved_source: Path) -> str | None:
+        existing = self.staged_sources.get(relative)
+        if existing is not None:
+            if existing != resolved_source:
+                return f"{existing} vs {resolved_source}"
+            return None
+
+        child_entry = self.staged_dirs.get(relative)
+        if child_entry is not None:
+            child_rel, child_src = child_entry
+            return (
+                f"{child_rel.as_posix()!r} ({child_src}) conflicts with "
+                f"{relative.as_posix()!r} ({resolved_source})"
+            )
+
+        for anc in reversed(relative.parents):
+            if anc == Path("."):
+                continue
+            anc_src = self.staged_sources.get(anc)
+            if anc_src is not None:
+                return (
+                    f"{anc.as_posix()!r} ({anc_src}) conflicts with "
+                    f"{relative.as_posix()!r} ({resolved_source})"
+                )
+            if anc in self.staged_dirs:
+                continue
+            anc_path = self.design_root / anc
+            try:
+                if anc_path.exists() and not anc_path.is_dir():
+                    return f"ancestor {anc.as_posix()!r} is an existing file"
+            except OSError:
+                return f"ancestor {anc.as_posix()!r} is inaccessible"
+
+        dest_path = self.design_root / relative
+        try:
+            if dest_path.is_dir():
+                return f"destination {relative.as_posix()!r} is an existing directory"
+        except OSError:
+            return f"destination {relative.as_posix()!r} is inaccessible"
+        return None
+
+    def stage(
+        self,
+        source: Path,
+        base_doc_dir: Path,
+        *,
+        label: str,
+        kind: str = "asset",
+        preferred_rel: Path | None = None,
+    ) -> tuple[Path, Path, bool]:
+        """Stage ``source`` into ``design_root`` without overwriting a distinct file.
+
+        Returns ``(dest_path, relative_path, copied_now)``.
+        """
+        resolved = source.resolve()
+        _ensure_within_roots(resolved, self.confinement_roots, label, kind=kind)
+        if preferred_rel is None and resolved in self.source_to_rel:
+            rel = self.source_to_rel[resolved]
+            return self.design_root / rel, rel, False
+
+        is_local = _path_inside(resolved, base_doc_dir)
+        base_rel = (
+            preferred_rel
+            if preferred_rel is not None
+            else _design_relpath(
+                resolved,
+                base_doc_dir,
+                confinement_roots=self.confinement_roots,
+                label=label,
+                kind=kind,
+            )
+        )
+        rel = base_rel
+        if is_local and preferred_rel is None:
+            conflict = self._staged_conflict_reason(rel, resolved)
+            if conflict is not None:
+                raise CodegenError(
+                    "E304",
+                    f"design asset staging collision at {rel.as_posix()!r}: {conflict}",
+                )
+        else:
+            bump = 1
+            while True:
+                if (
+                    self._staged_conflict_reason(rel, resolved) is None
+                    and not self._conflicts_with_local(rel, resolved)
+                ):
+                    break
+                rel = self._bump_external_relpath(base_rel, bump)
+                bump += 1
+
+        dest = self.design_root / rel
+        if not dest.resolve().is_relative_to(self.design_root):
+            raise CodegenError("E304", f"asset destination escapes design directory: {label!r}")
+        copied_now = not (dest.is_file() and filecmp.cmp(resolved, dest, shallow=False))
+        if copied_now:
+            _copy(resolved, dest)
+        self._register_staged(rel, resolved)
+        self.source_to_rel[resolved] = rel
+        return dest, rel, copied_now
+
+
+def _iter_document_asset_lists(document: object) -> list[list]:
+    """Return mutable asset lists from root ``assets`` and ``variants[].assets``."""
+    if not isinstance(document, dict):
+        return []
+    lists: list[list] = []
+    for root_assets in _iter_matching_values(document, "assets"):
+        if isinstance(root_assets, list):
+            lists.append(root_assets)
+    for variants in _iter_matching_values(document, "variants"):
+        if isinstance(variants, list):
+            for variant in variants:
+                if not isinstance(variant, dict):
+                    continue
+                for variant_assets in _iter_matching_values(variant, "assets"):
+                    if isinstance(variant_assets, list):
+                        lists.append(variant_assets)
+    return lists
+
+
+def _stage_font_set_files(
+    payload: dict,
+    base_dir: Path,
+    doc_dir: Path,
+    design_root: Path,
+    manifest_dest: Path | None,
+    *,
+    confinement_roots: list[Path] | None = None,
+    stager: _DesignStager | None = None,
+) -> bool:
+    """Copy external font/glyph files referenced by a fontSet into ``design/``.
+
+    Returns True if any ``src`` entry in ``payload`` was rewritten.
+    """
+    rewritten = False
+    active_stager = stager or _DesignStager(
+        doc_dir, design_root, confinement_roots=confinement_roots
+    )
+
+    def handle_src(owner: dict, key: str, value: str) -> None:
+        nonlocal rewritten
+        if not value or value.startswith(("http://", "https://", "$")):
+            return
+        candidate = (base_dir / value.replace("\\", "/")).resolve()
+        _ensure_within_roots(candidate, confinement_roots, value, kind="font asset")
+        if not candidate.is_file():
+            return
+        dest, _, _ = active_stager.stage(
+            candidate, doc_dir, label=value, kind="font asset"
+        )
+        target_parent = manifest_dest.parent if manifest_dest is not None else design_root
+        resolved_from_dest = (target_parent / value.replace("\\", "/")).resolve()
+        stays_inside = resolved_from_dest.is_relative_to(design_root)
+        if Path(value).is_absolute() or not stays_inside or resolved_from_dest != dest.resolve():
+            owner[key] = os.path.relpath(dest.resolve(), target_parent.resolve()).replace("\\", "/")
+            rewritten = True
+
+    for font_list in _iter_matching_values(payload, "fonts"):
+        if not isinstance(font_list, list):
+            continue
+        for font in font_list:
+            if not isinstance(font, dict):
+                continue
+            for key, value in list(font.items()):
+                if isinstance(key, str) and _matches_parser_key(key, "src") and isinstance(value, str):
+                    handle_src(font, key, value)
+            for glyphs in _iter_matching_values(font, "glyphs"):
+                if not isinstance(glyphs, list):
+                    continue
+                for glyph in glyphs:
+                    if not isinstance(glyph, dict):
+                        continue
+                    for key, value in list(glyph.items()):
+                        if (
+                            isinstance(key, str)
+                            and _matches_parser_key(key, "src")
+                            and isinstance(value, str)
+                        ):
+                            handle_src(glyph, key, value)
+    return rewritten
+
+
+def _populate_design_tree(
+    doc: Path,
+    design_dir: Path,
+    *,
+    confinement_roots: list[Path] | None = None,
+    fallback_doc_dir: Path | None = None,
+    stager: _DesignStager | None = None,
+) -> dict[str, str]:
+    """Recursively copy source assets next to root.json into `design/`."""
+    doc_dir = doc.resolve().parent
+    design_root = design_dir.resolve()
+    active_stager = stager or _DesignStager(
+        doc_dir, design_root, confinement_roots=confinement_roots
+    )
+    _copy(doc, design_dir / "root.json")
+    active_stager.record_local(doc, Path("root.json"))
+
+    # Map document-level sidecar (<doc>.aot.json -> design/root.aot.json) while
+    # preserving sibling per-screen <screen_id>.aot.json overrides across all
+    # environments, variants, dynamic screen IDs, and --force local edits.
+    doc_sidecar = doc.with_suffix(".aot.json")
+    doc_sidecar_is_root = doc_sidecar.name == "root.aot.json"
+    deferred_screen_errors = _stage_document_sidecar(doc, doc_dir, design_dir)
+    staged_root_sidecar = design_dir / "root.aot.json"
+    if staged_root_sidecar.is_file():
+        active_stager.record_local(
+            doc_sidecar if (doc_sidecar_is_root and doc_sidecar.is_file()) else staged_root_sidecar,
+            Path("root.aot.json"),
+        )
+
+    # theme.json + sibling *.aot.json sidecars
+    doc_sidecar_resolved = doc_sidecar.resolve() if doc_sidecar.is_file() else None
+    for sibling in sorted(doc_dir.iterdir()):
+        if not sibling.is_file():
+            continue
+        name = sibling.name
+        if name in _DESIGN_TOOL_METADATA:
+            continue
+        if name == "theme.json":
+            _copy(sibling, design_dir / name)
+            active_stager.record_local(sibling, Path(name))
+            continue
+        if name.endswith(".aot.json"):
+            if not doc_sidecar_is_root and name == "root.aot.json":
+                # Handled by _stage_document_sidecar() (merged or deferred error).
+                continue
+            if name == doc_sidecar.name:
+                if not doc_sidecar_is_root and _is_doc_sidecar_also_screen_sidecar(
+                    doc_sidecar, doc.stem
+                ):
+                    _copy(sibling, design_dir / name)
+                    active_stager.record_local(sibling, Path(name))
+                continue
+            if (
+                doc_sidecar_resolved is not None
+                and sibling.resolve() == doc_sidecar_resolved
+                and not _is_doc_sidecar_also_screen_sidecar(
+                    doc_sidecar, name[: -len(".aot.json")]
+                )
+            ):
+                continue
+            _copy(sibling, design_dir / name)
+            active_stager.record_local(sibling, Path(name))
+
+    # recursive asset directories
+    for dirname in ASSET_DIRECTORIES:
+        source_dir = doc_dir / dirname
+        if source_dir.is_dir():
+            shutil.copytree(source_dir, design_dir / dirname, dirs_exist_ok=True)
+            for local_file in sorted(source_dir.rglob("*")):
+                if local_file.is_file():
+                    active_stager.record_local(local_file, local_file.relative_to(doc_dir))
+
+    # Copy any additional runtime files referenced by root.json (assets[] or
+    # variants[].assets[]), including shared project resources outside doc_dir
+    # during direct export (confined mode rejects escapes with E304).
+    try:
+        document = json.loads(doc.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        document = None
+    if not isinstance(document, dict):
+        return deferred_screen_errors
+
+    def resolve_source(ref: str) -> tuple[Path, Path]:
+        normalized = ref.replace("\\", "/")
+        candidate = (doc_dir / normalized).resolve()
+        if not candidate.is_file() and fallback_doc_dir is not None:
+            fallback = (fallback_doc_dir / normalized).resolve()
+            if fallback.is_file():
+                return fallback, fallback_doc_dir.resolve()
+        return candidate, doc_dir
+
+    def stage_referenced_file(ref: str) -> tuple[Path, Path, Path] | None:
+        if not ref or ref.startswith(("http://", "https://", "$")):
+            return None
+        source, ref_doc_dir = resolve_source(ref)
+        _ensure_within_roots(source, confinement_roots, ref)
+        if not source.is_file():
+            return None
+        probe_rel = _design_relpath(
+            source, ref_doc_dir, confinement_roots=confinement_roots, label=ref
+        )
+        if probe_rel.as_posix() in _DESIGN_TOOL_METADATA:
+            return None
+        dest, relative, _ = active_stager.stage(
+            source, ref_doc_dir, label=ref, kind="asset"
+        )
+        # Preserve sibling *.aot.json sidecar and nested fontSet files for any
+        # JSON asset regardless of file extension (matching the C++ parser).
+        try:
+            nested = json.loads(source.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            nested = None
+        if isinstance(nested, dict):
+            sidecar = source.with_suffix(".aot.json")
+            if sidecar.is_file() and sidecar.parent.resolve() != doc_dir:
+                active_stager.stage(
+                    sidecar,
+                    ref_doc_dir,
+                    label=str(sidecar),
+                    kind="asset",
+                    preferred_rel=relative.with_suffix(".aot.json"),
+                )
+            if _find_parser_value(nested, "type") == "fontSet":
+                if _stage_font_set_files(
+                    nested,
+                    source.parent,
+                    ref_doc_dir,
+                    design_root,
+                    dest,
+                    confinement_roots=confinement_roots,
+                    stager=active_stager,
+                ):
+                    dest.write_text(
+                        json.dumps(nested, indent=2, ensure_ascii=False) + "\n",
+                        encoding="utf-8",
+                    )
+        return source, relative, ref_doc_dir
+
+    doc_rewritten = False
+    for asset_list in _iter_document_asset_lists(document):
+        for index, entry in enumerate(asset_list):
+            if isinstance(entry, str):
+                staged = stage_referenced_file(entry)
+                if staged is None:
+                    continue
+                source, relative, ref_doc_dir = staged
+                if (
+                    Path(entry).is_absolute()
+                    or not _path_inside(source, ref_doc_dir)
+                    or PurePosixPath(entry.replace("\\", "/")) != PurePosixPath(relative.as_posix())
+                ):
+                    asset_list[index] = relative.as_posix()
+                    doc_rewritten = True
+            elif isinstance(entry, dict):
+                entry_type = _find_parser_value(entry, "type")
+                if entry_type == "imageSet":
+                    for image_list in _iter_matching_values(entry, "images"):
+                        if not isinstance(image_list, list):
+                            continue
+                        for image in image_list:
+                            if not isinstance(image, dict):
+                                continue
+                            for key, val in list(image.items()):
+                                if (
+                                    isinstance(key, str)
+                                    and _matches_parser_key(key, "src")
+                                    and isinstance(val, str)
+                                    and val
+                                    and not val.startswith(("http://", "https://", "$"))
+                                ):
+                                    img_src, ref_doc_dir = resolve_source(val)
+                                    _ensure_within_roots(
+                                        img_src, confinement_roots, val, kind="image asset"
+                                    )
+                                    if img_src.is_file() and (
+                                        Path(val).is_absolute() or not _path_inside(img_src, ref_doc_dir)
+                                    ):
+                                        _, img_rel, _ = active_stager.stage(
+                                            img_src,
+                                            ref_doc_dir,
+                                            label=val,
+                                            kind="image asset",
+                                        )
+                                        image[key] = img_rel.as_posix()
+                                        doc_rewritten = True
+                    continue
+                if entry_type == "fontSet":
+                    if _stage_font_set_files(
+                        entry,
+                        doc_dir,
+                        doc_dir,
+                        design_root,
+                        None,
+                        confinement_roots=confinement_roots,
+                        stager=active_stager,
+                    ):
+                        doc_rewritten = True
+                    continue
+                for field_name in ("src", "path", "asset"):
+                    matched_key = next(
+                        (
+                            k for k, v in entry.items()
+                            if isinstance(k, str)
+                            and _matches_parser_key(k, field_name)
+                            and isinstance(v, str)
+                        ),
+                        None,
+                    )
+                    if matched_key is None:
+                        continue
+                    staged = stage_referenced_file(entry[matched_key])
+                    if staged is not None:
+                        source, relative, ref_doc_dir = staged
+                        if (
+                            Path(entry[matched_key]).is_absolute()
+                            or not _path_inside(source, ref_doc_dir)
+                            or PurePosixPath(entry[matched_key].replace("\\", "/"))
+                            != PurePosixPath(relative.as_posix())
+                        ):
+                            entry[matched_key] = relative.as_posix()
+                            doc_rewritten = True
+                    break
+
+    if doc_rewritten:
+        (design_dir / "root.json").write_text(
+            json.dumps(document, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    # explicit `theme.json` next to root (covered above); fontSet handled by caller
+    return deferred_screen_errors
+
+
+def _copy_referenced_images(
+    doc: Path,
+    design_dir: Path,
+    *,
+    confinement_roots: list[Path] | None = None,
+    fallback_doc_dir: Path | None = None,
+    stager: _DesignStager | None = None,
+) -> list[str]:
     """Copy imageSet asset files and their referenced files next to
     design/root.json so the exported project stays reproducibly re-exportable.
     Returns copied relative paths."""
     copied: list[str] = []
     doc_dir = doc.resolve().parent
     design_root = design_dir.resolve()
+    active_stager = stager or _DesignStager(
+        doc_dir, design_root, confinement_roots=confinement_roots
+    )
 
-    def copy_relative(source: Path) -> None:
-        try:
-            relative = source.resolve().relative_to(doc_dir)
-        except ValueError:
-            # Sources outside the document directory cannot keep their
-            # relative shape under design/; flatten to the file name.
-            relative = Path(source.name)
-        destination = design_root / relative
-        if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
-            return
-        _copy(source, destination)
-        copied.append(relative.as_posix())
+    def copy_to_design(source: Path, label: str, base_doc_dir: Path) -> tuple[Path, Path]:
+        destination, relative, copied_now = active_stager.stage(
+            source, base_doc_dir, label=label, kind="image asset"
+        )
+        if copied_now:
+            copied.append(relative.as_posix())
+        return destination, relative
 
-    for base_dir, image_set, asset_file in _collect_image_set_assets(doc):
+    for base_dir, image_set, asset_file in _collect_image_set_assets(
+        doc, fallback_doc_dir=fallback_doc_dir
+    ):
+        ref_doc_dir = (
+            fallback_doc_dir.resolve()
+            if fallback_doc_dir is not None
+            and asset_file is not None
+            and not _path_inside(asset_file, doc_dir)
+            else doc_dir
+        )
+        manifest_dest: Path | None = None
         if asset_file is not None:
             # The imageSet file itself is a string asset of design/root.json;
             # without it a re-export cannot resolve the reference.
-            copy_relative(asset_file)
-        for image in image_set.get("images") or []:
-            if not isinstance(image, dict):
+            manifest_dest, _ = copy_to_design(asset_file, str(asset_file), ref_doc_dir)
+        rewritten_payload = copy.deepcopy(image_set) if manifest_dest is not None else image_set
+        manifest_rewritten = False
+        for image_list in _iter_matching_values(rewritten_payload, "images"):
+            if not isinstance(image_list, list):
                 continue
-            source = image.get("src")
-            if not isinstance(source, str) or not source:
-                continue
-            if source.startswith(("http://", "https://")):
-                continue
-            candidate = (base_dir / source).resolve()
-            if candidate.is_file():
-                copy_relative(candidate)
+            for image in image_list:
+                if not isinstance(image, dict):
+                    continue
+                for key, source in list(image.items()):
+                    if not (
+                        isinstance(key, str)
+                        and _matches_parser_key(key, "src")
+                        and isinstance(source, str)
+                        and source
+                    ):
+                        continue
+                    if source.startswith(("http://", "https://", "$")):
+                        continue
+                    candidate = (base_dir / source.replace("\\", "/")).resolve()
+                    img_doc_dir = ref_doc_dir
+                    if not candidate.is_file() and asset_file is None and fallback_doc_dir is not None:
+                        fallback_candidate = (fallback_doc_dir / source.replace("\\", "/")).resolve()
+                        if fallback_candidate.is_file():
+                            candidate = fallback_candidate
+                            img_doc_dir = fallback_doc_dir.resolve()
+                    _ensure_within_roots(
+                        candidate, confinement_roots, source, kind="image asset"
+                    )
+                    if not candidate.is_file():
+                        continue
+                    dest, _ = copy_to_design(candidate, source, img_doc_dir)
+                    if manifest_dest is not None:
+                        resolved_from_manifest = (
+                            manifest_dest.parent / source.replace("\\", "/")
+                        ).resolve()
+                        stays_inside = resolved_from_manifest.is_relative_to(design_root)
+                        if (
+                            Path(source).is_absolute()
+                            or not stays_inside
+                            or resolved_from_manifest != dest.resolve()
+                        ):
+                            image[key] = os.path.relpath(
+                                dest.resolve(), manifest_dest.parent.resolve()
+                            ).replace("\\", "/")
+                            manifest_rewritten = True
+        if manifest_dest is not None and manifest_rewritten:
+            manifest_dest.write_text(
+                json.dumps(rewritten_payload, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
     return copied
 
 
@@ -1975,6 +3089,9 @@ def _commit_export(
         shutil.rmtree(backup_dir, ignore_errors=True)
 
 
+_PREVIOUS_OUT_DEFAULT = object()
+
+
 def export_project(
     doc: Path,
     out: Path,
@@ -1987,6 +3104,8 @@ def export_project(
     font_set: Path | None = None,
     theme: Path | None = None,
     image_set: Path | None = None,
+    _previous_out: Path | None | object = _PREVIOUS_OUT_DEFAULT,
+    _confinement_roots: list[Path] | None = None,
 ) -> Path:
     repo = (repo or Path(__file__).resolve().parents[3]).resolve()
     doc = doc.resolve()
@@ -2002,7 +3121,13 @@ def export_project(
         )
     target = profile["target"]
     logical_doc = doc
-    if out.exists() and not force:
+    previous_root: Path | None = (
+        out if _previous_out is _PREVIOUS_OUT_DEFAULT else _previous_out
+    )
+    if _previous_out is _PREVIOUS_OUT_DEFAULT:
+        if out.exists() and not force:
+            raise CodegenError("E200", f"output already exists: {out}; pass --force to replace")
+    elif previous_root is not None and previous_root.exists() and not force:
         raise CodegenError("E200", f"output already exists: {out}; pass --force to replace")
     doc, font_set, theme, image_set, scratch, preserved = _stage_export_inputs(
         doc, out, font_set, theme, image_set
@@ -2020,11 +3145,30 @@ def export_project(
                 else:
                     child.unlink()
         out.mkdir(parents=True, exist_ok=True)
-        if (final_out / "user").is_dir():
-            shutil.copytree(final_out / "user", out / "user", dirs_exist_ok=True)
+        if previous_root is not None and (previous_root / "user").is_dir():
+            shutil.copytree(previous_root / "user", out / "user", dirs_exist_ok=True)
         (out / "design").mkdir()
-        _copy(doc, out / "design" / "root.json")
-        _copy_referenced_images(doc, out / "design")
+        fallback_doc_dir = logical_doc.parent if logical_doc.parent != doc.parent else None
+        design_stager = _DesignStager(
+            doc.resolve().parent,
+            (out / "design").resolve(),
+            confinement_roots=_confinement_roots,
+            fallback_doc_dir=fallback_doc_dir,
+        )
+        deferred_screen_errors = _populate_design_tree(
+            doc,
+            out / "design",
+            confinement_roots=_confinement_roots,
+            fallback_doc_dir=fallback_doc_dir,
+            stager=design_stager,
+        )
+        _copy_referenced_images(
+            doc,
+            out / "design",
+            confinement_roots=_confinement_roots,
+            fallback_doc_dir=fallback_doc_dir,
+            stager=design_stager,
+        )
         user = out / "user"
         user.mkdir(exist_ok=True)
         user_report = _write_user_files(user)
@@ -2048,30 +3192,100 @@ def export_project(
         if not scenario_path.is_file():
             scenario_path = doc.parent / "recording.json"
         scenario = _load_interaction_scenario(scenario_path) if scenario_path.is_file() else None
+        # Font resolution order: doc.parent -> system fonts -> explicit user path.
+        orig_doc_dir = logical_doc.parent
+        font_set_path, font_search_dirs = _font_set_paths(orig_doc_dir, repo, font_set)
+        search_dirs = [doc.parent, orig_doc_dir, _system_fonts_dir(repo)] + font_search_dirs
+        # dedupe preserving order
+        deduped: list[Path] = []
+        for directory in search_dirs:
+            if directory not in deduped:
+                deduped.append(directory)
+        # `--font-set` handed to codegen: explicit, else discovered sibling.
+        effective_font_set = font_set_path
+        if effective_font_set is None and (doc.parent / "fontSet.json").is_file():
+            effective_font_set = doc.parent / "fontSet.json"
+
+        # Validate fonts resolve (fail-fast with path hints) + copy fontSet + TTF
+        # into design/ BEFORE design finalization, codegen, and littlefs mirroring.
+        _validate_and_copy_fonts(effective_font_set, deduped, out / "design", None)
+
+        effective_env = (
+            env or "width=320,height=480,density=1.0,font_scale=1.0,language=en,theme=default"
+        )
+        effective_design_font_set = (
+            (out / "design" / "fontSet.json")
+            if (out / "design" / "fontSet.json").is_file()
+            else effective_font_set
+        )
+        effective_design_theme = (
+            Path(theme)
+            if theme
+            else ((out / "design" / "theme.json") if (out / "design" / "theme.json").is_file() else None)
+        )
+        effective_design_image_set = Path(image_set) if image_set else None
+
+        # Finalize design/ (--force preservation + conflicts) BEFORE codegen and
+        # idf/littlefs mirroring so AOT C, IR, design/, and littlefs all consume
+        # the exact same finalized design tree.
+        prev_design = (previous_root / "design") if previous_root is not None else None
+        extras, conflicts, upstream_hashes = _finalize_design(prev_design, out / "design")
+        _write_asset_manifest(
+            out / "design",
+            extras=extras,
+            conflicts=conflicts,
+            upstream_hashes=upstream_hashes,
+            deferred_screen_errors=deferred_screen_errors,
+        )
+
+        finalized_doc = out / "design" / "root.json"
         command = [
             sys.executable, "-m", "jsonui_codegen", "build",
-            "--doc", str(doc),
+            "--doc", str(finalized_doc),
             "--out", str(generated),
             "--name", app_id,
-            "--env", env or "width=320,height=480,density=1.0,font_scale=1.0,language=en,theme=default",
+            "--env", effective_env,
         ]
-        if font_set:
-            command += ["--font-set", str(font_set)]
-        elif (doc.parent / "fontSet.json").is_file():
-            command += ["--font-set", str(doc.parent / "fontSet.json")]
-        if theme:
-            command += ["--theme", str(theme)]
-        elif (doc.parent / "theme.json").is_file():
-            command += ["--theme", str(doc.parent / "theme.json")]
-        if image_set:
-            command += ["--image-set", str(image_set)]
+        if effective_design_font_set is not None:
+            command += ["--font-set", str(effective_design_font_set)]
+        if effective_design_theme is not None:
+            command += ["--theme", str(effective_design_theme)]
+        if effective_design_image_set is not None:
+            command += ["--image-set", str(effective_design_image_set)]
+        # Map staged design/ resource paths (images/fonts) relative to generated/ir.json
+        # so emit --ir always consumes the published finalized design/ rather than upstream,
+        # while keeping source provenance deterministic and free of temporary directories.
+        command += [
+            "--resource-read-root", str(out / "design"),
+            "--resource-target-root", "../design",
+            "--read-root", str(out / "design"),
+            "--source-root", str(logical_doc.parent),
+        ]
         if scratch is not None:
             command += ["--read-root", str(scratch), "--source-root", str(final_out)]
+        if _confinement_roots is not None:
+            allowed_roots = [out / "design", *_confinement_roots]
+            if image_set is not None:
+                allowed_roots.append(Path(image_set).resolve().parent)
+            if font_set is not None:
+                allowed_roots.append(Path(font_set).resolve().parent)
+            for root_dir in allowed_roots:
+                command += ["--confinement-root", str(root_dir)]
 
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(repo / "tools" / "jsonui_codegen")
-        result = subprocess.run(command, env=environment, check=False)
+        result = subprocess.run(
+            command, env=environment, capture_output=True, text=True, check=False
+        )
+        if result.stdout:
+            sys.stdout.write(result.stdout)
+        if result.stderr:
+            sys.stderr.write(result.stderr)
         if result.returncode != 0:
+            for line in (result.stderr or "").splitlines():
+                stripped = line.strip()
+                if stripped.startswith("error: E102:"):
+                    raise CodegenError("E102", stripped.removeprefix("error: E102:").strip())
             raise CodegenError("E201", f"jsonui_codegen failed with exit code {result.returncode}")
         _write(generated / "ui_handlers.c", HANDLER_SOURCE)
 
@@ -2090,11 +3304,27 @@ def export_project(
         shutil.copytree(template / "main" / "modules", idf / "main" / "modules")
         shutil.copytree(template / "main" / "private", idf / "main" / "private")
         (idf / "littlefs").mkdir(parents=True, exist_ok=True)
-        for asset in doc.parent.iterdir():
-            if asset.is_file() and asset.name not in {
-                "root.json", "root.aot.json", "interactions.json"
-            }:
-                _copy(asset, idf / "littlefs" / asset.name)
+        littlefs = idf / "littlefs"
+        # Full recursive asset copy: constants/styles/templates/screens/flows/
+        # images/fontSet + referenced TTF + theme + *.aot.json sidecars.
+        # Only top-level root.json and design metadata stay out of littlefs;
+        # explicitly referenced nested files such as views/root.json are kept.
+        design_root = (out / "design").resolve()
+        top_level_skip = DESIGN_SKIP | {"root.json"}
+
+        def _littlefs_ignore(directory: str, names: list[str]) -> set[str]:
+            ignored = {n for n in names if n.endswith(".conflict")}
+            if Path(directory).resolve() == design_root:
+                ignored.update(n for n in names if n in top_level_skip)
+            return ignored
+
+        shutil.copytree(
+            out / "design", littlefs, dirs_exist_ok=True,
+            ignore=_littlefs_ignore,
+        )
+        # `root.aot.json` IS an asset for AOT runtime; copy it through.
+        if (out / "design" / "root.aot.json").is_file():
+            _copy(out / "design" / "root.aot.json", littlefs / "root.aot.json")
 
         idf_cmake = (template / "CMakeLists.txt").read_text(encoding="utf-8")
         idf_cmake = idf_cmake.replace("example_json_aot_app", project_name)
@@ -2173,13 +3403,15 @@ def export_project(
         _write(out / "flash.sh", FLASH_SCRIPT)
         os.chmod(out / "build.sh", 0o755)
         os.chmod(out / "flash.sh", 0o755)
+        # design/ was finalized and mirrored into littlefs earlier in this
+        # function; only the provenance manifest is written at the end.
         _write_export_manifest(
             out,
             name=display_name,
             app_id=app_id,
             board=board,
             target=target,
-            doc=doc,
+            doc=finalized_doc,
             env=env or "width=320,height=480,density=1.0,font_scale=1.0,language=en,theme=default",
             has_scenario=scenario is not None,
             experimental=profile["experimental"],

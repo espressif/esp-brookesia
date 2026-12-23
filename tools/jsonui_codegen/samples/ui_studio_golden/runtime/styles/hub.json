@@ -1,0 +1,36 @@
+{
+  "type": "styleSet",
+  "styles": {
+    "hub.card": {
+      "style": {
+        "bgColor": "${constant.colors.surfaceCard}",
+        "borderColor": "${constant.colors.borderSubtle}",
+        "borderWidth": "1dp",
+        "radius": "${constant.radii.card}",
+        "padding": "14dp"
+      }
+    },
+    "hub.pillButton": {
+      "style": {
+        "bgColor": "${constant.colors.surfaceElevated}",
+        "borderColor": "${constant.colors.borderSubtle}",
+        "borderWidth": "1dp",
+        "radius": "${constant.radii.pill}",
+        "paddingLeft": "14dp",
+        "paddingRight": "14dp",
+        "paddingTop": "8dp",
+        "paddingBottom": "8dp"
+      },
+      "stateStyles": {
+        "pressed": {
+          "bgColor": "#2563EB",
+          "borderColor": "#60A5FA"
+        },
+        "checked": {
+          "bgColor": "#0284C7",
+          "borderColor": "#38BDF8"
+        }
+      }
+    }
+  }
+}
