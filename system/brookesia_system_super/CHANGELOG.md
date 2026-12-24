@@ -9,6 +9,17 @@
   LVGL chart widget and Montserrat fonts it references. The on-device dashboard
   test stays behind `BROOKESIA_EXAMPLE_SUPER_ENABLE_SMART_HOME_TEST`.
 
+## v0.8.7 - 2026-12-02
+
+### Enhancements:
+
+- feat(system): resolve the selected Launcher once at startup through `startup_launcher.hpp`, using the single core `LauncherConfig` entry without changing the Super config layout.
+
+### Bug Fixes:
+
+- fix(shell): guard Shell foreground and display routing while an explicitly selected Launcher starts first, avoiding an empty `context_` during startup.
+
+
 ## v0.8.6 - 2026-11-19
 
 ### Enhancements:

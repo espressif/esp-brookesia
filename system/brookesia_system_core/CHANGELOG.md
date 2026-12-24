@@ -1,5 +1,21 @@
 # ChangeLog
 
+## v0.8.10 - 2026-12-03
+
+### Enhancements:
+
+- feat(app): add `AppRole::{Normal, Launcher}` to the app manifest, with startup-time `LauncherConfig` selection and fallback to the built-in Shell.
+- feat(app): add a thin `LauncherProvider` plus `ILauncherUi` / `LauncherUiEvent` so a user-supplied Launcher UI can replace the fixed desktop.
+- feat(app): add the `NativeAppPage` helper (`descriptor=None` + `ScreenManager`) for LVGL native C apps coexisting with JSON UI pages.
+- feat(deps): require `brookesia_jsonui_aot` `>=0.8.1,<0.9` for `ScreenManager::size()`.
+- chore(release): publish the flexible App / Launcher framework changes as a
+  component release; code comments are English-only and the host verification
+  tooling lives under `tools/verification/`.
+
+### Bug Fixes:
+
+- fix(app): when a Launcher UI `create()` fails, `LauncherProvider::start()` now returns false, destroys the UI and clears the handler/reference; `resume()` fails when no started UI exists.
+
 ## v0.8.9 - 2026-11-27
 
 ### Enhancements:
@@ -8,6 +24,7 @@
 - feat(deps): require `brookesia_lib_utils` `>=0.8.5,<0.9`, the release that publishes `ScreenRegistry`.
 
 Registry v0.8.8 does not contain this API. Consumers that call `screen_registry()` must depend on `>=0.8.9,<0.9`.
+
 
 ## v0.8.8 - 2026-11-19
 

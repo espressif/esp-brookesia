@@ -203,27 +203,63 @@ def cache_value(build_dir: Path, key: str) -> str:
     return ""
 
 
+def needs_reconfigure(build_dir: Path, args: argparse.Namespace, wanted: list[str]) -> bool:
+    """True when the cached golden build cannot be reused for this toolchain.
+
+    Sample list and generated root alone are not enough: a reused CMakeCache
+    can still point at a different LVGL tree / lv_conf / compiler / Boost, so
+    the golden leg would silently keep consuming the previous configuration.
+    """
+    if not (build_dir / "CMakeCache.txt").is_file():
+        return True
+    cached = [item for item in cache_value(build_dir, "BROOKESIA_GOLDEN_SAMPLES").split(";") if item]
+    if cached != wanted:
+        return True
+    generated_root = args.generated_root.resolve()
+    cached_generated_root = cache_value(build_dir, "BROOKESIA_GOLDEN_GENERATED_ROOT")
+    if not cached_generated_root or Path(cached_generated_root).resolve() != generated_root:
+        return True
+
+    def matches(key: str, expected: object) -> bool:
+        value = cache_value(build_dir, key)
+        if not value:
+            return False
+        text = str(expected)
+        if "/" in text:
+            try:
+                return Path(value).resolve() == Path(text).resolve()
+            except OSError:
+                return False
+        return value == text or Path(value).name == text
+
+    for key, expected in (
+        ("CMAKE_C_COMPILER", args.cc),
+        ("CMAKE_CXX_COMPILER", args.cxx),
+        ("BROOKESIA_GOLDEN_LVGL_DIR", args.lvgl_dir),
+        ("BROOKESIA_GOLDEN_LV_CONF", args.lv_conf),
+    ):
+        if not matches(key, expected):
+            return True
+    no_system = cache_value(build_dir, "Boost_NO_SYSTEM_PATHS").upper()
+    if args.system_boost:
+        if no_system in {"ON", "1", "TRUE", "YES"}:
+            return True
+    elif not matches("BOOST_ROOT", args.boost_root):
+        return True
+    return False
+
+
 def ensure_samples(build_dir: Path, args: argparse.Namespace) -> None:
     cached = [item for item in cache_value(build_dir, "BROOKESIA_GOLDEN_SAMPLES").split(";") if item]
     wanted = sorted(dict.fromkeys(cached + list(REQUIRED_SAMPLES)))
     generated_root = args.generated_root.resolve()
-    cached_generated_root = cache_value(build_dir, "BROOKESIA_GOLDEN_GENERATED_ROOT")
-    generated_root_matches = (
-        bool(cached_generated_root)
-        and Path(cached_generated_root).resolve() == generated_root
-    )
-    need_configure = (
-        not (build_dir / "CMakeCache.txt").is_file()
-        or cached != wanted
-        or not generated_root_matches
-    )
+    need_configure = needs_reconfigure(build_dir, args, wanted)
     if need_configure:
         configure = [
             "cmake", "-S", str(ROOT / "tools" / "golden" / "host"), "-B", str(build_dir),
             "-DCMAKE_BUILD_TYPE=Release",
-            "-DCMAKE_C_COMPILER=gcc-13", "-DCMAKE_CXX_COMPILER=g++-13",
-            f"-DCMAKE_PREFIX_PATH={args.boost_root}", f"-DBOOST_ROOT={args.boost_root}",
-            "-DBoost_NO_SYSTEM_PATHS=ON",
+            f"-DCMAKE_C_COMPILER={args.cc}", f"-DCMAKE_CXX_COMPILER={args.cxx}",
+            *boost_cmake_args(args),
             f"-DBROOKESIA_GOLDEN_LVGL_DIR={args.lvgl_dir}",
             f"-DBROOKESIA_GOLDEN_LV_CONF={args.lv_conf}",
             f"-DBROOKESIA_GOLDEN_GENERATED_ROOT={generated_root}",
@@ -255,6 +291,22 @@ def boost_cmake_dirs(boost_root: str) -> list[str]:
         if match:
             flags.append(f"-D{key}={match[-1]}")
     return flags
+
+
+def boost_cmake_args(args: argparse.Namespace) -> list[str]:
+    """CMake Boost flags honouring the caller's --system-boost choice.
+
+    A reduced CI runner has only system Boost: forcing a (missing) --boost-root
+    with Boost_NO_SYSTEM_PATHS=ON makes the dependency check exit 2 before the
+    harness ever reaches the A/B comparison or dispatch legs.
+    """
+    if args.system_boost:
+        return []
+    return [
+        f"-DCMAKE_PREFIX_PATH={args.boost_root}",
+        f"-DBOOST_ROOT={args.boost_root}",
+        "-DBoost_NO_SYSTEM_PATHS=ON",
+    ]
 
 
 def export_leg(args: argparse.Namespace, report: Report, mutated_doc: dict) -> bool:
@@ -310,13 +362,14 @@ def export_leg(args: argparse.Namespace, report: Report, mutated_doc: dict) -> b
                f"text={TITLE_NEW in exported_c} colour={'0x123456' in exported_c} "
                f"assets={asset_manifest.get('asset_count')} conflicts={asset_manifest.get('conflicts')}")
 
+    boost_args = boost_cmake_args(args)
+    if not args.system_boost:
+        boost_args += [f"-DBoost_ROOT={args.boost_root}", *boost_cmake_dirs(args.boost_root)]
     configure = [
         "cmake", "-S", str(exported / "host"), "-B", str(host_build),
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_C_COMPILER=gcc-13", "-DCMAKE_CXX_COMPILER=g++-13",
-        f"-DCMAKE_PREFIX_PATH={args.boost_root}", f"-DBOOST_ROOT={args.boost_root}",
-        f"-DBoost_ROOT={args.boost_root}", "-DBoost_NO_SYSTEM_PATHS=ON",
-        *boost_cmake_dirs(args.boost_root),
+        f"-DCMAKE_C_COMPILER={args.cc}", f"-DCMAKE_CXX_COMPILER={args.cxx}",
+        *boost_args,
         f"-DBROOKESIA_GOLDEN_LVGL_DIR={args.lvgl_dir}",
         f"-DBROOKESIA_GOLDEN_LV_CONF={args.lv_conf}",
     ]
@@ -361,13 +414,14 @@ def dispatch_leg(args: argparse.Namespace, report: Report) -> bool:
         return False
     control_center = args.generated_root / "control_center"
     build_dir = args.dispatch_build_dir
+    boost_args = boost_cmake_args(args)
+    if not args.system_boost:
+        boost_args += [f"-DBoost_DIR={args.boost_dir}", f"-Dboost_json_DIR={args.boost_json_dir}"]
     configure = [
         "cmake", "-S", str(LIBRARY / "host"), "-B", str(build_dir),
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_C_COMPILER=gcc-13", "-DCMAKE_CXX_COMPILER=g++-13",
-        f"-DCMAKE_PREFIX_PATH={args.boost_root}", f"-DBOOST_ROOT={args.boost_root}",
-        f"-DBoost_DIR={args.boost_dir}", f"-Dboost_json_DIR={args.boost_json_dir}",
-        "-DBoost_NO_SYSTEM_PATHS=ON",
+        f"-DCMAKE_C_COMPILER={args.cc}", f"-DCMAKE_CXX_COMPILER={args.cxx}",
+        *boost_args,
         f"-DBROOKESIA_LIFECYCLE_LVGL_DIR={args.lvgl_dir}",
         f"-DBROOKESIA_LIFECYCLE_LV_CONF={args.lv_conf}",
         f"-DBROOKESIA_LIFECYCLE_GENERATED_DIR={control_center}",
@@ -589,6 +643,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="boost_json CMake package dir (default: <boost-root>/lib/cmake/boost_json-*)")
     parser.add_argument("--dispatch-build-dir", type=Path, default=None,
                         help="build dir for the runtime event-dispatch harness")
+    parser.add_argument("--cc", default="gcc-13")
+    parser.add_argument("--cxx", default="g++-13")
+    parser.add_argument("--system-boost", action="store_true",
+                        help="use the system Boost instead of --boost-root")
     parser.add_argument("--env", default=DEFAULT_ENV)
     parser.add_argument("--negative-control", action="store_true",
                         help="inject an undeclared 4th mutation and require the confinement check to catch it")

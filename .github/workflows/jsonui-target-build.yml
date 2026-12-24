@@ -1,0 +1,90 @@
+name: JSON UI MVP / Target build smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      board:
+        description: Target board
+        type: choice
+        required: true
+        default: esp32_p4x_function_ev
+        options:
+          - esp32_p4x_function_ev
+          - esp32_s31_korvo1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jsonui-target-build-${{ inputs.board }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: esp32_p4x_function_ev
+            idf_target: esp32p4
+            sdkconfig_defaults: 'sdkconfig.defaults;sdkconfig.defaults.esp32p4;sdkconfig.ci.board.esp32_p4x_function_ev'
+            resolution: 1024x600
+          - board: esp32_s31_korvo1
+            idf_target: esp32s31
+            sdkconfig_defaults: 'sdkconfig.defaults;sdkconfig.defaults.esp32s31;sdkconfig.ci.board.esp32_s31_korvo1'
+            resolution: 800x480
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Select requested board
+        id: select
+        run: |
+          if [ "${{ inputs.board }}" != "${{ matrix.board }}" ]; then
+            echo "selected=${{ inputs.board }}" >> "$GITHUB_OUTPUT"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "selected=${{ matrix.board }}" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build exported JSON UI AOT template example (no flash)
+        if: steps.select.outputs.skip == 'false'
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: release-v6.2
+          target: ${{ matrix.idf_target }}
+          path: .
+          command: >-
+            python3 tools/jsonui_library/check_idf_build.py
+            --idf-path "$IDF_PATH"
+            --board "${{ matrix.board }}"
+            --out "build/verification/template_idf_${{ matrix.board }}"
+      - name: Build system/Launcher example (no flash)
+        if: steps.select.outputs.skip == 'false'
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: release-v6.2
+          target: ${{ matrix.idf_target }}
+          path: examples/system/super
+          command: >-
+            idf.py gen-bmgr-config -b "${{ matrix.board }}" &&
+            idf.py -D IDF_TARGET="${{ matrix.idf_target }}"
+            -D SDKCONFIG_DEFAULTS="${{ matrix.sdkconfig_defaults }}" build
+      - name: Record build boundary
+        if: steps.select.outputs.skip == 'false'
+        run: |
+          mkdir -p build/verification
+          printf 'board=%s\nidf_target=%s\nresolution=%s\ncommit=%s\nscope=build-only; not device-run acceptance\n' \
+            "${{ matrix.board }}" "${{ matrix.idf_target }}" "${{ matrix.resolution }}" "${{ github.sha }}" \
+            | tee build/verification/target-build-boundary.txt
+      - name: Upload target build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsonui-target-${{ matrix.board }}-${{ github.sha }}
+          path: |
+            examples/system/super/build/
+            build/verification/
+          if-no-files-found: warn
+          retention-days: 14

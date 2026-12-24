@@ -1,0 +1,141 @@
+name: JSON UI MVP / Serial device evidence validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Device-applicable case to validate against a current archive
+        type: choice
+        required: true
+        options:
+          - POC-PERF-NM
+          - IT-01
+          - IT-02
+          - IT-03
+          - IT-04
+          - IT-05
+          - IT-06
+          - IT-07
+          - IT-08
+      board:
+        description: Physical board that produced the evidence
+        type: choice
+        required: true
+        options:
+          - esp32_p4x_function_ev
+          - esp32_s31_korvo1
+      target:
+        description: Matching target/resolution recorded by the firmware build
+        type: string
+        required: true
+      build_id:
+        description: Firmware build id from the evidence archive
+        type: string
+        required: true
+      device_report:
+        description: Path to a current jsonui-acceptance/1 archive directory or manifest.yaml
+        type: string
+        required: true
+      perf_input:
+        description: Optional structured performance acceptance JSON
+        type: string
+        required: false
+        default: ''
+      run_host_checks:
+        description: Also run full run_poc.py host steps after device archive verification
+        type: boolean
+        required: false
+        default: false
+      defect_ledger:
+        description: Optional jsonui-defect-ledger/1 path when run_host_checks is true
+        type: string
+        required: false
+        default: ''
+      host_artifact_manifest:
+        description: Optional jsonui-host-artifacts/1 path when run_host_checks is true
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jsonui-device-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: [self-hosted, linux, x64, jsonui-device]
+    environment: jsonui-device-validation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Verify current device archive (no flash)
+        env:
+          CASE: ${{ inputs.case }}
+          BOARD: ${{ inputs.board }}
+          TARGET: ${{ inputs.target }}
+          BUILD_ID: ${{ inputs.build_id }}
+          DEVICE_REPORT: ${{ inputs.device_report }}
+        run: |
+          python3 tools/verification/run_poc.py \
+            --verify-device-report \
+            --case "$CASE" \
+            --board "$BOARD" \
+            --target "$TARGET" \
+            --build-id "$BUILD_ID" \
+            --device-report "$DEVICE_REPORT" \
+            --fixture-manifest tools/verification/fixtures.yaml
+      - name: Verify optional performance input
+        if: inputs.perf_input != ''
+        env:
+          BUILD_ID: ${{ inputs.build_id }}
+          PERF_INPUT: ${{ inputs.perf_input }}
+        run: |
+          python3 tools/golden/check_perf_acceptance.py \
+            --input "$PERF_INPUT" \
+            --expected-commit "$(git rev-parse HEAD)" \
+            --expected-build-id "$BUILD_ID" \
+            --report build/verification/device-perf-acceptance.json
+      - name: Run optional full Host + device case check
+        if: inputs.run_host_checks == true
+        env:
+          CASE: ${{ inputs.case }}
+          BOARD: ${{ inputs.board }}
+          TARGET: ${{ inputs.target }}
+          BUILD_ID: ${{ inputs.build_id }}
+          DEVICE_REPORT: ${{ inputs.device_report }}
+          PERF_INPUT: ${{ inputs.perf_input }}
+          DEFECT_LEDGER: ${{ inputs.defect_ledger }}
+          HOST_ARTIFACT_MANIFEST: ${{ inputs.host_artifact_manifest }}
+        run: |
+          args=(
+            --case "$CASE"
+            --board "$BOARD"
+            --target "$TARGET"
+            --build-id "$BUILD_ID"
+            --device-report "$DEVICE_REPORT"
+          )
+          if [ -n "$PERF_INPUT" ]; then
+            args+=(--perf-input "$PERF_INPUT")
+          fi
+          if [ -n "$DEFECT_LEDGER" ]; then
+            args+=(--defect-ledger "$DEFECT_LEDGER")
+          fi
+          if [ -n "$HOST_ARTIFACT_MANIFEST" ]; then
+            args+=(--host-artifact-manifest "$HOST_ARTIFACT_MANIFEST")
+          fi
+          python3 tools/verification/run_poc.py "${args[@]}"
+      - name: Upload validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsonui-device-${{ inputs.case }}-${{ inputs.board }}-${{ github.sha }}
+          path: build/verification/
+          if-no-files-found: warn
+          retention-days: 30

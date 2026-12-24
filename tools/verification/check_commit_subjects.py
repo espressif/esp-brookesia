@@ -64,17 +64,77 @@ def load_allow(path: Path) -> set[str]:
     }
 
 
-def git_subjects(repo: Path, base: str, branch: str) -> list[str]:
+class HistoryUnavailable(Exception):
+    """The requested commit range cannot be walked (shallow/missing baseline)."""
+
+
+def git_subjects(
+    repo: Path, base: str, branch: str, *, require_range: bool = False,
+) -> list[str]:
+    if require_range:
+        # `git log` and `git rev-list --count` share the same shallow boundary,
+        # so comparing their counts cannot detect missing commits.  A shallow
+        # repository must be rejected outright, even when the baseline object
+        # was fetched separately and therefore resolves successfully.
+        shallow = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=repo, capture_output=True, text=True,
+        )
+        if shallow.returncode == 0 and shallow.stdout.strip() == "true":
+            raise HistoryUnavailable(
+                "repository is a shallow clone; the requested commit range "
+                "cannot be walked (fetch the full history before gating)"
+            )
     valid_base = subprocess.run(
-        ["git", "rev-parse", "--verify", "-q", base],
+        ["git", "rev-parse", "--verify", "-q", f"{base}^{{commit}}"],
         cwd=repo, capture_output=True,
     ).returncode == 0
+    if not valid_base and require_range:
+        raise HistoryUnavailable(
+            f"commit-subject baseline {base!r} is not present in this checkout "
+            "(shallow history or missing fetch)"
+        )
+    if require_range and valid_base:
+        # Only verify that the two refs share a reachable history; do NOT use a
+        # single merge base as the lower bound.  With criss-cross merges
+        # `git merge-base` returns just one of several best ancestors, and
+        # `mb..branch` would pull in commits already contained in the target
+        # branch.  The actual `base..branch` difference is the correct range.
+        merge_base = subprocess.run(
+            ["git", "merge-base", base, branch],
+            cwd=repo, capture_output=True, text=True,
+        )
+        if merge_base.returncode != 0 or not merge_base.stdout.strip():
+            raise HistoryUnavailable(
+                f"no common merge base between {base!r} and {branch!r}; "
+                "the commit range cannot be verified"
+            )
     revision = f"{base}..{branch}" if valid_base else f"-n 200 {branch}"
     result = subprocess.run(
         ["git", "log", "--format=%s"] + revision.split(),
-        cwd=repo, check=True, capture_output=True, text=True,
+        cwd=repo, check=False, capture_output=True, text=True,
     )
-    return result.stdout.splitlines()
+    if result.returncode != 0:
+        if require_range:
+            raise HistoryUnavailable(
+                "git log could not walk the requested commit range "
+                f"({result.stderr.strip() or result.returncode})"
+            )
+        raise RuntimeError(result.stderr.strip() or "git log failed")
+    subjects = result.stdout.splitlines()
+    if require_range and valid_base:
+        # A shallow checkout can silently truncate base..HEAD.  The gate must
+        # stay INCOMPLETE rather than pass after inspecting only a subset.
+        count = subprocess.run(
+            ["git", "rev-list", "--count", f"{base}..{branch}"],
+            cwd=repo, check=False, capture_output=True, text=True,
+        )
+        if count.returncode != 0 or count.stdout.strip() != str(len(subjects)):
+            raise HistoryUnavailable(
+                "available commit history is truncated; not every subject "
+                "in the requested range could be verified"
+            )
+    return subjects
 
 
 def write_allow(path: Path, subjects: list[str]) -> None:
@@ -99,6 +159,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--write-allow", action="store_true",
                         help="register every currently matched subject as historical")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument(
+        "--require-range", action="store_true",
+        help="return INCOMPLETE (2) when the baseline or full commit range is unavailable",
+    )
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -119,7 +183,13 @@ def main(argv: list[str] | None = None) -> int:
     for branch in (item.strip() for item in args.branches.split(",")):
         if not branch:
             continue
-        scanned = git_subjects(args.repo, args.base, branch)
+        try:
+            scanned = git_subjects(
+                args.repo, args.base, branch, require_range=args.require_range,
+            )
+        except HistoryUnavailable as error:
+            print(f"INCOMPLETE: {error}")
+            return 2
         new_hits: list[dict] = []
         known_hits: list[dict] = []
         for subject in scanned:

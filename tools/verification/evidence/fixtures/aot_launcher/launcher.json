@@ -1,0 +1,90 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "aot_launcher",
+      "aot": {
+        "prewarm": true,
+        "stage": {
+          "budget_us": 2000,
+          "interval_ms": 16
+        }
+      },
+      "style": {
+        "bgColor": "#0b1220"
+      },
+      "children": [
+        {
+          "type": "container",
+          "id": "aot_launcher_panel",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "mainAlign": "start",
+            "crossAlign": "center",
+            "gap": "12dp"
+          },
+          "placement": {
+            "mode": "relative",
+            "align": "center",
+            "width": "360dp",
+            "height": "wrap"
+          },
+          "style": {
+            "bgColor": "#111827",
+            "radius": "18dp",
+            "padding": "18dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "aot_launcher_title",
+              "labelProps": {
+                "text": "AOT Launcher"
+              },
+              "style": {
+                "textColor": "#f8fafc",
+                "fontSize": "20sp"
+              }
+            },
+            {
+              "type": "button",
+              "id": "aot_launcher_open",
+              "style": {
+                "bgColor": "#1d4ed8",
+                "radius": "10dp"
+              },
+              "placement": {
+                "width": "200dp",
+                "height": "44dp"
+              },
+              "events": [
+                {
+                  "type": "clicked",
+                  "action": "open_app"
+                }
+              ],
+              "children": [
+                {
+                  "type": "label",
+                  "id": "aot_launcher_open_label",
+                  "labelProps": {
+                    "text": "Open App"
+                  },
+                  "style": {
+                    "textColor": "#ffffff"
+                  },
+                  "placement": {
+                    "mode": "relative",
+                    "align": "center"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

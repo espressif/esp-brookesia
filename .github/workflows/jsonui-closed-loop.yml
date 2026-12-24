@@ -1,0 +1,163 @@
+name: JSON UI MVP / closed-loop matrix (manual)
+
+# Deliberately NOT on pull_request.  A PR-triggered run cannot be the
+# authoritative acceptance matrix: this runner has no emcc toolchain, no
+# ESP-IDF 6.x device build environment and no physical boards.  The reduced
+# run below checks that the 14-case matrix still executes and stays fail-closed;
+# the authoritative matrix (fresh WASM build, IDF build-only legs, current
+# real-board archives) is produced locally with:
+#
+#   python3 tools/verification/closed_loop.py
+#
+# The reduced run writes run-metadata.json with profile=reduced.  Never present
+# its output as release-candidate evidence.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: 'Optional comma-separated case ids (empty = all 14)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jsonui-closed-loop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          # The commit-subject gate needs the whole commit range; depth 1 would
+          # leave only HEAD and let earlier offending subjects pass unnoticed.
+          fetch-depth: 0
+
+      - name: Resolve commit-subject baseline
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            git fetch --no-tags origin master
+            BASE="origin/master"
+          fi
+          echo "SUBJECT_BASE=$BASE" >> "$GITHUB_ENV"
+
+      - name: Check out locked LVGL dependency (v9.5.0)
+        uses: actions/checkout@v4
+        with:
+          repository: lvgl/lvgl
+          ref: 85aa60d18b3d5e5588d7b247abf90198f07c8a63
+          path: .deps/lvgl
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 g++-13 libboost-all-dev libsdl2-dev \
+            libfreetype-dev cmake ninja-build
+          python3 -m pip install websockets pillow pyserial pyyaml
+
+      - name: E ownership and fail-closed contracts
+        run: python3 -m unittest discover -s tools/verification/evidence/tests -v
+
+      - name: Locked fixture baseline
+        run: >-
+          python3 tools/verification/fixture_manifest.py check
+          --manifest tools/verification/fixtures.yaml --repo .
+
+      # closed_loop.py bootstraps the host artifacts, stages the pinned WASM
+      # dump site and builds the T4 golden target itself, so no duplicate
+      # run_all_gates.py / build.sh steps are needed here.
+      - name: Run reduced 14-case closed-loop matrix
+        env:
+          CASES_INPUT: ${{ github.event.inputs.cases }}
+        run: |
+          CASE_ARGS=()
+          if [ -n "$CASES_INPUT" ]; then
+            IFS=',' read -ra IDS <<< "$CASES_INPUT"
+            for raw_id in "${IDS[@]}"; do
+              id="$(printf '%s' "$raw_id" | xargs)"
+              if [ -n "$id" ]; then
+                CASE_ARGS+=(--case "$id")
+              fi
+            done
+          fi
+          python3 tools/verification/closed_loop.py \
+            --skip-wasm-build \
+            --skip-idf \
+            --skip-device-archives \
+            --system-boost \
+            --allow-incomplete \
+            --lvgl-dir "$GITHUB_WORKSPACE/.deps/lvgl" \
+            --subject-base "$SUBJECT_BASE" \
+            --out "$GITHUB_WORKSPACE/build/verification/closed-loop-ci" \
+            "${CASE_ARGS[@]}"
+
+      - name: Assert the matrix stayed fail-closed (no FAIL cases)
+        env:
+          CASES_INPUT: ${{ github.event.inputs.cases }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          out_root = Path('build/verification/closed-loop-ci')
+          meta_path = out_root / 'run-metadata.json'
+          if not meta_path.is_file():
+              raise SystemExit('run-metadata.json missing: closed_loop did not complete')
+          meta = json.loads(meta_path.read_text(encoding='utf-8'))
+          if meta.get('profile') != 'reduced':
+              raise SystemExit('run-metadata.json must mark this as a reduced run')
+
+          raw_cases = os.environ.get('CASES_INPUT', '').strip()
+          selected = [item.strip() for item in raw_cases.split(',') if item.strip()] if raw_cases else []
+
+          if not selected:
+              summary_path = out_root / 'summary.json'
+              if not summary_path.is_file():
+                  raise SystemExit('summary.json missing: full matrix did not complete')
+              summary = json.loads(summary_path.read_text(encoding='utf-8'))
+              fails = [c['case_id'] for c in summary['cases'] if c['result'] == 'FAIL']
+              print('result =', summary['result'], '| release_candidate =', summary['release_candidate'])
+              print('counts =', summary['counts'])
+              if fails or summary['counts']['fail'] != 0:
+                  raise SystemExit(f'FAIL present in reduced matrix: {fails}')
+          else:
+              if meta.get('cases') != selected:
+                  raise SystemExit(f"run-metadata.json cases {meta.get('cases')} != requested {selected}")
+              fails = []
+              for case_id in selected:
+                  matches = sorted((out_root / case_id).glob('*/*/*/report.json'))
+                  if len(matches) != 1:
+                      raise SystemExit(f'expected 1 report.json for {case_id}, found {len(matches)}')
+                  report = json.loads(matches[0].read_text(encoding='utf-8'))
+                  if report.get('case_id') != case_id:
+                      raise SystemExit(f"report case_id mismatch for {case_id}: {report.get('case_id')}")
+                  print(f"{case_id}: {report['result']} ({matches[0]})")
+                  if report['result'] == 'FAIL':
+                      fails.append(case_id)
+              if fails:
+                  raise SystemExit(f'FAIL present in selected reduced cases: {fails}')
+          print('reduced matrix is fail-closed: INCOMPLETE allowed, FAIL forbidden')
+          PY
+
+      - name: Upload closed-loop evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsonui-closed-loop-${{ github.sha }}
+          path: |
+            build/verification/closed-loop-ci/
+            build/logs/
+          if-no-files-found: warn
+          retention-days: 14

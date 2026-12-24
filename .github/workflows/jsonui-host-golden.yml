@@ -1,0 +1,88 @@
+name: JSON UI MVP / Host and WASM golden
+
+on:
+  pull_request:
+    paths:
+      - 'tools/jsonui_codegen/**'
+      - 'tools/jsonui_library/**'
+      - 'tools/golden/**'
+      - 'tools/verification/**'
+      - 'tools/wasm/**'
+      - 'system/brookesia_system_core/**'
+      - 'gui/brookesia_gui_interface/**'
+      - 'gui/brookesia_gui_lvgl/**'
+      - 'gui/brookesia_jsonui_aot/**'
+      - 'hal/**'
+      - 'service/**'
+      - 'utils/**'
+      - '.github/workflows/jsonui-host-golden.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jsonui-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          # The commit-subject gate must be able to walk the whole PR range.
+          # Default depth 1 leaves only the synthetic PR merge commit, so an
+          # earlier commit with a violating subject would never be inspected.
+          fetch-depth: 0
+      - name: Resolve commit-subject baseline
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            git fetch --no-tags origin master
+            BASE="origin/master"
+          fi
+          echo "SUBJECT_BASE=$BASE" >> "$GITHUB_ENV"
+      - name: Check out locked LVGL dependency (v9.5.0)
+        uses: actions/checkout@v4
+        with:
+          repository: lvgl/lvgl
+          ref: 85aa60d18b3d5e5588d7b247abf90198f07c8a63
+          path: .deps/lvgl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 g++-13 libboost-all-dev libsdl2-dev libfreetype-dev cmake ninja-build
+          python3 -m pip install websockets pillow
+      - name: E ownership and fail-closed contracts
+        run: python3 -m unittest discover -s tools/verification/evidence/tests -v
+      - name: Stage prebuilt WASM dump site
+        run: bash tools/wasm/build.sh --stage-dump
+      - name: Build and run Host gates
+        run: >-
+          python3 tools/golden/run_all_gates.py --system-boost
+          --lvgl-dir "$GITHUB_WORKSPACE/.deps/lvgl"
+          --lv-conf "$GITHUB_WORKSPACE/tools/golden/host/lv_conf.h"
+          --subject-base "$SUBJECT_BASE"
+      - name: Host runtime/AOT/WASM tree and pixel parity
+        run: >-
+          python3 tools/wasm/check_three_way.py
+          --host-build "$GITHUB_WORKSPACE/build/golden/host2"
+          --generated-root "$GITHUB_WORKSPACE/build/generated"
+          --wasm-dir "$GITHUB_WORKSPACE/build/wasm/web"
+      - name: Upload Host/WASM evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsonui-host-wasm-${{ github.sha }}
+          path: |
+            build/golden/out/
+            build/verification/
+            build/logs/
+          if-no-files-found: warn
+          retention-days: 14

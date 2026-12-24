@@ -1,0 +1,49 @@
+{
+  "schema": "jsonui-branch-ownership/1",
+  "note": "Ownership of the four stacked MR branches after the 2026-12-03 cleanup. Historical reconstruction snapshot removed; no branch tips are frozen here because they change on every rebuild.",
+  "base_ref": "feat/smart-home-ui",
+  "base_commit": "9941ef5b0",
+  "cleanup": {
+    "date": "2026-12-03",
+    "removed_from_commits": [
+      "docs/jsonui_platform_development/**",
+      "docs/MULTICA_AI_STATUS.md",
+      "app/brookesia_app_mode_b_launcher/**",
+      "examples/system/native_lvgl_app/**"
+    ],
+    "migrated": {
+      "docs/jsonui_platform_development/fixtures.yaml": "tools/verification/fixtures.yaml",
+      "docs/jsonui_platform_development/branch_manifest.json": "tools/verification/branch_manifest.json",
+      "app/brookesia_app_mode_b_launcher/host-evidence/*": "tools/verification/launcher_alignment/"
+    },
+    "notes": "launcher_alignment carries the minimum host verification sources it compiles (app.hpp/macro_configs.h/app.cpp/utils.hpp); it is a host test fixture, not an ESP-IDF application component.",
+    "backup_ref_prefix": "backup/pre-cleanup-20261203-"
+  },
+  "branches": {
+    "feat/jsonui-app-launcher": {
+      "order": "F2",
+      "target": "feat/smart-home-ui",
+      "domain": "App/Launcher framework"
+    },
+    "feat/jsonui-ui-toolchain": {
+      "order": "F3",
+      "target": "feat/jsonui-app-launcher",
+      "domain": "UI toolchain"
+    },
+    "feat/jsonui-data-templates": {
+      "order": "F4",
+      "target": "feat/jsonui-ui-toolchain",
+      "domain": "data / templates"
+    },
+    "feat/jsonui-acceptance": {
+      "order": "F5",
+      "target": "feat/jsonui-data-templates",
+      "domain": "integration acceptance"
+    }
+  },
+  "tip_resolution": "run `git rev-parse <branch>` for the current tip",
+  "mr_order": "F2 -> feat/smart-home-ui; F3 -> F2; F4 -> F3; F5 -> F4",
+  "retired": {
+    "feat/jsonui-platform-base": "F1 retired; SmartHome app supplied by MR #136"
+  }
+}

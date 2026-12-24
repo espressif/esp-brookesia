@@ -22,6 +22,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <type_traits>
 
 #include "lvgl.h"
 
@@ -478,6 +479,143 @@ void runtime_image_reference()
     std::filesystem::remove_all(directory);
 }
 
+
+/* DR-01: existing subject set/get value + type consistency parity (AOT).
+ * Reuses jsonui_subject_*; no new unified interface.  A mismatched set/register
+ * must be observably rejected and must preserve the original key type/value.
+ * The helper accepts the current void API only to report the Must as FAIL;
+ * when the owner changes these calls to return bool, false is the required
+ * rejection result and this same test becomes the acceptance check. */
+template <typename Callable>
+bool reports_rejection(Callable &&call)
+{
+    using Result = std::invoke_result_t<Callable>;
+    if constexpr (std::is_void_v<Result>) {
+        call();
+        return false;
+    } else {
+        return call() == false;
+    }
+}
+
+template <typename Callable>
+bool reports_success(Callable &&call)
+{
+    using Result = std::invoke_result_t<Callable>;
+    if constexpr (std::is_void_v<Result>) {
+        call();
+        return false;
+    } else {
+        return call() == true;
+    }
+}
+
+void aot_subject_value_type_parity()
+{
+    jsonui_subject_reset();
+
+    /* int subject */
+    check(reports_success([&]() -> bool { return jsonui_subject_register_int("parity_int", 0); }), "int register returns success");
+    check(reports_success([&]() -> bool { return jsonui_subject_set_int("parity_int", 42); }), "int set returns success");
+    check(jsonui_subject_get_int("parity_int") == 42, "int set/get value consistent");
+    check(jsonui_subject_get_string("parity_int")[0] == '\0', "int key read as string yields empty (type isolated)");
+    check(jsonui_subject_has("parity_int"), "int key present");
+
+    /* string subject */
+    check(reports_success([&]() -> bool { return jsonui_subject_register_string("parity_str", ""); }), "string register returns success");
+    check(reports_success([&]() -> bool { return jsonui_subject_set_string("parity_str", "hello"); }), "string set returns success");
+    check(std::string(jsonui_subject_get_string("parity_str")) == "hello", "string set/get value consistent");
+    check(jsonui_subject_get_int("parity_str") == 0, "string key read as int yields 0 (type isolated)");
+
+    /* Type-conflicting set: observable rejection + original type/value intact. */
+    jsonui_subject_register_int("conflict_set_int", 42);
+    const bool set_int_rejected = reports_rejection([&]() -> bool {
+        return jsonui_subject_set_string("conflict_set_int", "not-an-int");
+    });
+    check(set_int_rejected, "Must fail-fast: string set on int key is observably rejected");
+    check(jsonui_subject_get_int("conflict_set_int") == 42, "type-conflict set on int key leaves int value intact");
+    check(jsonui_subject_get_string("conflict_set_int")[0] == '\0', "type-conflict set on int key does not become string");
+
+    jsonui_subject_register_string("conflict_set_str", "hello");
+    const bool set_str_rejected = reports_rejection([&]() -> bool {
+        return jsonui_subject_set_int("conflict_set_str", 999);
+    });
+    check(set_str_rejected, "Must fail-fast: int set on string key is observably rejected");
+    check(std::string(jsonui_subject_get_string("conflict_set_str")) == "hello", "type-conflict set on string key leaves string value intact");
+    check(jsonui_subject_get_int("conflict_set_str") == 0, "type-conflict set on string key does not become int");
+
+    /* Type-conflicting register must also reject rather than reinitialize. */
+    jsonui_subject_register_int("conflict_reg_int", 42);
+    const bool register_int_rejected = reports_rejection([&]() -> bool {
+        return jsonui_subject_register_string("conflict_reg_int", "not-an-int");
+    });
+    check(register_int_rejected, "Must fail-fast: string register on int key is observably rejected");
+    check(jsonui_subject_get_int("conflict_reg_int") == 42, "type-conflict register on int key leaves int value intact");
+    check(jsonui_subject_get_string("conflict_reg_int")[0] == '\0', "type-conflict register on int key does not become string");
+
+    jsonui_subject_register_string("conflict_reg_str", "hello");
+    const bool register_str_rejected = reports_rejection([&]() -> bool {
+        return jsonui_subject_register_int("conflict_reg_str", 999);
+    });
+    check(register_str_rejected, "Must fail-fast: int register on string key is observably rejected");
+    check(std::string(jsonui_subject_get_string("conflict_reg_str")) == "hello", "type-conflict register on string key leaves string value intact");
+    check(jsonui_subject_get_int("conflict_reg_str") == 0, "type-conflict register on string key does not become int");
+
+    /* Invalid keys are rejected without creating a subject. */
+    check(reports_rejection([&]() -> bool { return jsonui_subject_set_int(nullptr, 1); }), "NULL int set is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_set_int("", 1); }), "empty int set is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_set_string(nullptr, "x"); }), "NULL string set is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_set_string("", "x"); }), "empty string set is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_register_int(nullptr, 1); }), "NULL int register is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_register_int("", 1); }), "empty int register is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_register_string(nullptr, "x"); }), "NULL string register is rejected");
+    check(reports_rejection([&]() -> bool { return jsonui_subject_register_string("", "x"); }), "empty string register is rejected");
+
+    /* set on a valid unknown key keeps the existing auto-create semantics. */
+    check(reports_success([&]() -> bool { return jsonui_subject_set_int("auto_int", 7); }), "int set auto-creates unknown key");
+    check(jsonui_subject_get_int("auto_int") == 7, "auto-created int key stores value");
+    check(reports_success([&]() -> bool { return jsonui_subject_set_string("auto_str", "ok"); }), "string set auto-creates unknown key");
+    check(std::string(jsonui_subject_get_string("auto_str")) == "ok", "auto-created string key stores value");
+
+    /* unknown key */
+    check(jsonui_subject_get_int("nope") == 0, "unknown int key reads 0");
+    check(jsonui_subject_get_string("nope")[0] == '\0', "unknown string key reads empty");
+    check(!jsonui_subject_has("nope"), "unknown key not present");
+
+    jsonui_subject_reset();
+    check(!jsonui_subject_has("parity_int") && !jsonui_subject_has("parity_str"), "reset clears subjects");
+}
+
+void aot_subject_rejection_preserves_write_state()
+{
+    jsonui_subject_reset();
+    lv_obj_t *screen = lv_display_get_screen_active(lv_display_get_default());
+
+    /* A rejected mismatch on an unwritten key must not mark it written. */
+    lv_obj_t *unwritten = lv_button_create(screen);
+    jsonui_subject_register_int("write_state_unwritten", 0);
+    jsonui_bind_click_area(unwritten, "write_state_unwritten");
+    lv_obj_set_ext_click_area(unwritten, 18);
+    (void)jsonui_subject_set_string("write_state_unwritten", "wrong");
+    (void)jsonui_subject_set_int("write_state_unwritten", 0);
+    check(click_pad(unwritten) == 0, "rejected set preserves unwritten state (explicit zero still notifies)");
+    lv_obj_delete(unwritten);
+
+    /* A rejected register on a written key must not mark it unwritten. */
+    lv_obj_t *written = lv_button_create(screen);
+    jsonui_subject_register_int("write_state_written", 0);
+    jsonui_bind_click_area(written, "write_state_written");
+    (void)jsonui_subject_set_int("write_state_written", 20);
+    check(click_pad(written) == 20, "written subject notifies binding");
+    lv_obj_set_ext_click_area(written, 18);
+    (void)jsonui_subject_register_string("write_state_written", "wrong");
+    (void)jsonui_subject_set_int("write_state_written", 20);
+    check(click_pad(written) == 18, "rejected register preserves written state (same value does not renotify)");
+    lv_obj_delete(written);
+
+    jsonui_subject_reset();
+}
+
 } // namespace
 
 int main()
@@ -489,6 +627,8 @@ int main()
     runtime_step();
     runtime_static_step();
     runtime_image_reference();
+    aot_subject_value_type_parity();
+    aot_subject_rejection_preserves_write_state();
 
     std::printf(g_failures == 0 ? "ALL PASS\n" : "%d FAILURES\n", g_failures);
     return g_failures == 0 ? 0 : 1;
