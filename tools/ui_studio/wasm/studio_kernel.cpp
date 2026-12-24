@@ -87,6 +87,8 @@ struct KernelState {
     std::optional<gui::DocumentId> active_doc_id;
     std::string active_root_path;
     std::string active_screen_path;
+    std::vector<std::string> registered_package_font_ids;
+    std::string active_font_set_signature;
     std::string active_flow_id;
     uint64_t completed_display_frames = 0;
     std::vector<CollectedNodeMeta> screen_nodes;
@@ -483,6 +485,135 @@ void collect_visual_nodes(
     }
 }
 
+constexpr const char *kStudioSystemFontsDir = "/brookesia/fs/littlefs/system/fonts";
+constexpr const char *kStudioFallbackZhFontSet = R"json({
+    "type": "fontSet",
+    "fonts": [
+        {
+            "id": "zh_CN",
+            "kind": "file",
+            "src": "NotoSansSC-Regular.subset.ttf",
+            "languages": ["en", "zh_CN"]
+        }
+    ]
+})json";
+
+// Synchronize package sibling `fontSet.json` with the runtime font registry so
+// WASM preview follows the exact same font contract as `jsonui_codegen` AOT:
+//   - Packages referencing `${font.default}` receive a sibling `fontSet.json`
+//     binding `"default" -> Telex-Regular.ttf` (FreeType).
+//   - Packages without `"default"` keep `"default"` unregistered and use
+//     built-in LVGL Montserrat (10..36) matching AOT firmware `sdkconfig`.
+//   - User-supplied sibling fonts resolve against the package directory first,
+//     falling back to `/brookesia/fs/littlefs/system/fonts`.
+// Caller must hold `gui::lvgl::lock_thread()`.
+bool sync_package_font_set_locked(KernelState &s, const std::string &root_json_path)
+{
+    if (!s.runtime) {
+        return false;
+    }
+
+    for (const auto &id : s.registered_package_font_ids) {
+        (void)s.runtime->unregister_font(id);
+    }
+    s.registered_package_font_ids.clear();
+    (void)s.runtime->unregister_font("default");
+
+    bool registered_zh = false;
+    std::string next_signature;
+
+    std::error_code ec;
+    const std::filesystem::path doc_dir = std::filesystem::path(root_json_path).parent_path();
+    const std::filesystem::path fontset_path = doc_dir / "fontSet.json";
+    if (std::filesystem::is_regular_file(fontset_path, ec)) {
+        std::ifstream ifs(fontset_path);
+        if (ifs.is_open()) {
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            boost::system::error_code parse_ec;
+            const auto parsed = boost::json::parse(oss.str(), parse_ec);
+            if (!parse_ec && parsed.is_object()) {
+                const auto &obj = parsed.as_object();
+                const auto *type_val = obj.if_contains("type");
+                const auto *fonts_val = obj.if_contains("fonts");
+                if (type_val && type_val->is_string() && type_val->as_string() == "fontSet" &&
+                        fonts_val && fonts_val->is_array()) {
+                    for (const auto &item : fonts_val->as_array()) {
+                        if (!item.is_object()) {
+                            continue;
+                        }
+                        const auto &entry = item.as_object();
+                        const auto *id_val = entry.if_contains("id");
+                        if (!id_val || !id_val->is_string()) {
+                            continue;
+                        }
+                        const std::string id(id_val->as_string().c_str(), id_val->as_string().size());
+                        if (id.empty()) {
+                            continue;
+                        }
+                        std::string kind = "file";
+                        if (const auto *kind_val = entry.if_contains("kind")) {
+                            if (!kind_val->is_string()) {
+                                continue;
+                            }
+                            kind.assign(kind_val->as_string().c_str(), kind_val->as_string().size());
+                            if (kind != "file" && kind != "imageFont") {
+                                continue;
+                            }
+                        }
+                        boost::json::object single_set;
+                        single_set["type"] = "fontSet";
+                        single_set["fonts"] = boost::json::array{entry};
+                        if (kind == "imageFont") {
+                            // Bitmap font glyph paths are resolved against the project directory.
+                            auto res = s.runtime->register_font_json(
+                                boost::json::serialize(single_set), doc_dir.string());
+                            if (res) {
+                                s.registered_package_font_ids.push_back(id);
+                                next_signature += id + "=imageFont:" + boost::json::serialize(entry) + ";";
+                                if (id == "zh_CN") {
+                                    registered_zh = true;
+                                }
+                            }
+                            continue;
+                        }
+                        const auto *src_val = entry.if_contains("src");
+                        if (!src_val || !src_val->is_string()) {
+                            continue;
+                        }
+                        const std::string src(src_val->as_string().c_str(), src_val->as_string().size());
+                        if (src.empty()) {
+                            continue;
+                        }
+                        const std::filesystem::path src_path(src);
+                        const bool safe_relative = !src_path.is_absolute() && src.find("..") == std::string::npos;
+                        std::error_code file_ec;
+                        const bool in_doc_dir =
+                            safe_relative && std::filesystem::is_regular_file(doc_dir / src_path, file_ec);
+                        const std::string base_dir = in_doc_dir ? doc_dir.string() : std::string(kStudioSystemFontsDir);
+                        auto res = s.runtime->register_font_json(boost::json::serialize(single_set), base_dir);
+                        if (res) {
+                            s.registered_package_font_ids.push_back(id);
+                            next_signature += id + "=" + base_dir + "/" + src + ";";
+                            if (id == "zh_CN") {
+                                registered_zh = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (!registered_zh) {
+        (void)s.runtime->register_font_json(kStudioFallbackZhFontSet, kStudioSystemFontsDir);
+    }
+
+    const bool changed = next_signature != s.active_font_set_signature;
+    s.active_font_set_signature = std::move(next_signature);
+    return changed;
+}
+
 } // namespace
 
 namespace studio {
@@ -601,16 +732,26 @@ int studio_wasm_init(int width_px, int height_px, float density)
     lv_display_add_event_cb(display_source.display(), record_completed_display_frame, LV_EVENT_FLUSH_FINISH, nullptr);
     gui::lvgl::unlock_thread();
 
+    (void)DisplayHelper::call_function_sync(
+        DisplayHelper::FunctionId::SetBacklightBrightness,
+        0.0,
+        100.0,
+        service::helper::Timeout(DISPLAY_SERVICE_TIMEOUT_MS)
+    );
+
     s.runtime = std::make_unique<gui::Runtime>(std::make_unique<gui::lvgl::Backend>());
 
-    // Register preloaded system fonts (default + zh_CN)
-    if (std::filesystem::exists("/brookesia/fs/littlefs/system/fonts/index.json")) {
+    // Register only the preloaded CJK system font (${font.zh_CN}) so nodes that
+    // explicitly reference ${font.zh_CN} render Chinese via FreeType, while unstyled
+    // nodes (no style.font) fall back to LVGL's built-in Montserrat bitmap fonts —
+    // matching Native C AOT jsonui_font_get("", size) on real ESP32 devices.
+    // (Do NOT register "default" -> Telex-Regular.ttf globally, or runtime_style.cpp
+    // will hijack every unstyled node away from LVGL built-in Montserrat.)
+    if (std::filesystem::exists("/brookesia/fs/littlefs/system/fonts/NotoSansSC-Regular.subset.ttf")) {
         gui::lvgl::lock_thread();
-        auto font_res = s.runtime->register_font_file("/brookesia/fs/littlefs/system/fonts/index.json");
-        if (font_res) {
-            (void)s.runtime->set_default_font_for_language("en", "default");
-            (void)s.runtime->set_default_font_for_language("zh_CN", "zh_CN");
-        }
+        s.registered_package_font_ids.clear();
+        s.active_font_set_signature.clear();
+        (void)s.runtime->register_font_json(kStudioFallbackZhFontSet, kStudioSystemFontsDir);
         gui::lvgl::unlock_thread();
     }
 
@@ -659,6 +800,7 @@ int studio_wasm_load_package_file(const char *root_json_path)
         s.active_doc_id.reset();
     }
 
+    (void)sync_package_font_set_locked(s, root_json_path);
     auto loaded = s.runtime->load_file(root_json_path, env);
     gui::lvgl::unlock_thread();
 
@@ -760,7 +902,26 @@ int studio_wasm_update_package()
 
     gui::lvgl::lock_thread();
     s.event_connections.clear();
-    auto updated = s.runtime->update(*s.active_doc_id, s.active_root_path, env);
+    const bool default_font_changed = sync_package_font_set_locked(s, s.active_root_path);
+    std::expected<void, std::string> updated{};
+    if (default_font_changed) {
+        (void)s.runtime->unload(*s.active_doc_id);
+        s.active_doc_id.reset();
+        auto reloaded = s.runtime->load_file(s.active_root_path, env);
+        if (!reloaded) {
+            updated = std::unexpected(reloaded.error());
+        } else {
+            s.active_doc_id = *reloaded;
+            if (!s.active_screen_path.empty()) {
+                auto mounted = s.runtime->mount_screen(*s.active_doc_id, s.active_screen_path);
+                if (!mounted) {
+                    updated = std::unexpected(mounted.error());
+                }
+            }
+        }
+    } else {
+        updated = s.runtime->update(*s.active_doc_id, s.active_root_path, env);
+    }
     gui::lvgl::unlock_thread();
     if (!updated) {
         set_error("Runtime update failed: " + updated.error());

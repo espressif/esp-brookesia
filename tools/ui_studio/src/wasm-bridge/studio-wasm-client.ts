@@ -1,4 +1,8 @@
-import { listAllBindingsInBundle } from '../ir/bundle-ops.ts';
+import {
+  buildAutoFontSetForBundle,
+  listAllBindingsInBundle,
+  mergeMissingBuiltinFonts,
+} from '../ir/bundle-ops.ts';
 import { checkedBundleEntries, serializePackageJson } from '../ir/package-archive.ts';
 import type {
   JsonUiAnimation,
@@ -209,7 +213,26 @@ const PROJECT_FS_ROOT = '/brookesia/fs/littlefs/studio/project';
 function prepareMemfsFiles(bundle: JsonUiPackageBundle): [string, string | Uint8Array][] {
   const { files, binaryAssets } = checkedBundleEntries(bundle);
   const prepared: [string, string | Uint8Array][] = [...binaryAssets];
-  for (const [path, content] of files) prepared.push([path, serializePackageJson(path, content)]);
+  const serializedFiles: [string, string][] = [];
+  for (const [path, content] of files) {
+    serializedFiles.push([path, serializePackageJson(path, content)]);
+  }
+  const autoFontSet = buildAutoFontSetForBundle(bundle);
+  const emitFontSet = autoFontSet && !Object.hasOwn(bundle.files, 'fontSet.json');
+  if (emitFontSet) {
+    checkedBundleEntries(bundle, ['fontSet.json']);
+  }
+  for (const [path, serialized] of serializedFiles) {
+    if (path === 'fontSet.json' && autoFontSet) {
+      const merged = mergeMissingBuiltinFonts(bundle.files[path], autoFontSet);
+      prepared.push([path, serializePackageJson(path, merged)]);
+    } else {
+      prepared.push([path, serialized]);
+    }
+  }
+  if (emitFontSet) {
+    prepared.push(['fontSet.json', `${JSON.stringify(autoFontSet, null, 2)}\n`]);
+  }
   return prepared;
 }
 
