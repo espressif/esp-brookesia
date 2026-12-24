@@ -1,6 +1,14 @@
 import { tr } from '../i18n/index.ts';
 import { createClimateHubBenchmarkBundle } from './benchmark-climate-hub.ts';
-import type { JsonUiPackageBundle, StudioSidecarMeta } from './types.ts';
+import {
+  SMART_HOME_BOARD_PRESETS,
+  createSmartHomeLauncherBundle,
+} from './smart-home-launcher-template.ts';
+import type {
+  ExportTargetBoardId,
+  JsonUiPackageBundle,
+  StudioSidecarMeta,
+} from './types.ts';
 
 export interface StarterTemplatePreset {
   id: string;
@@ -9,6 +17,7 @@ export interface StarterTemplatePreset {
   resolutionLabel: string;
   description: string;
   highlights: string[];
+  defaultTargetBoard?: ExportTargetBoardId;
   create: () => { bundle: JsonUiPackageBundle; meta: StudioSidecarMeta };
 }
 
@@ -1066,5 +1075,65 @@ export const STARTER_TEMPLATES: StarterTemplatePreset[] = [
       ];
     },
     create: createDesktopHubBundle,
+  },
+  {
+    id: 'smart_home_launcher',
+    get name() {
+      return tr('智能家居中控 Launcher', 'Smart Home Launcher');
+    },
+    get badge() {
+      return 'ESP32-P4 • 17 Cards';
+    },
+    get resolutionLabel() {
+      return tr(
+        `${SMART_HOME_BOARD_PRESETS.esp32_p4x_function_ev.width}×${SMART_HOME_BOARD_PRESETS.esp32_p4x_function_ev.height} 横屏`,
+        `${SMART_HOME_BOARD_PRESETS.esp32_p4x_function_ev.width}×${SMART_HOME_BOARD_PRESETS.esp32_p4x_function_ev.height} Landscape`,
+      );
+    },
+    get description() {
+      return tr(
+        '7 屏侧边导航 + 17 套产品化智能家居卡片模板（灯光/空调/窗帘/安防/门铃/家电/电池等），可直接对接 AOT jsonui_codegen 导出 ESP32-P4 固件。',
+        '7-screen sidebar launcher with 17 productized smart home card templates (lights, climate, security, doorbell, appliances, battery, etc.), ready for AOT jsonui_codegen ESP32-P4 export.',
+      );
+    },
+    get highlights() {
+      return [
+        tr('1024×600 ESP32-P4 桌面级布局', '1024×600 ESP32-P4 panel layout'),
+        tr('17 套卡片模板 + 可拖拽进度条', '17 card templates + draggable progressBars'),
+        tr('7 屏预热导航 + Wi-Fi 设置', '7 prewarmed screens + Wi-Fi settings'),
+      ];
+    },
+    defaultTargetBoard: 'esp32_p4x_function_ev',
+    create: () => createSmartHomeLauncherBundle({ board: 'esp32_p4x_function_ev' }),
+  },
+  {
+    id: 'smart_home_launcher_s31',
+    get name() {
+      return tr('智能家居中控 Launcher（ESP32-S31）', 'Smart Home Launcher (ESP32-S31)');
+    },
+    get badge() {
+      return 'ESP32-S31 • 17 Cards';
+    },
+    get resolutionLabel() {
+      return tr(
+        `${SMART_HOME_BOARD_PRESETS.esp32_s31_korvo1.width}×${SMART_HOME_BOARD_PRESETS.esp32_s31_korvo1.height} 横屏`,
+        `${SMART_HOME_BOARD_PRESETS.esp32_s31_korvo1.width}×${SMART_HOME_BOARD_PRESETS.esp32_s31_korvo1.height} Landscape`,
+      );
+    },
+    get description() {
+      return tr(
+        '基于同一套 7 屏 / 17 卡片模板按 800×480 等比自适应缩放，专为 ESP32-S31-Korvo-1 打造，可直接导出 AOT LVGL Native C 固件。',
+        'Proportionally scaled 800×480 edition of the 7-screen / 17-card smart home launcher tailored for ESP32-S31-Korvo-1 AOT Native C export.',
+      );
+    },
+    get highlights() {
+      return [
+        tr('800×480 ESP32-S31-Korvo-1 适配', '800×480 ESP32-S31-Korvo-1 layout'),
+        tr('17 套卡片模板 + 可拖拽进度条', '17 card templates + draggable progressBars'),
+        tr('7 屏预热导航 + Wi-Fi 设置', '7 prewarmed screens + Wi-Fi settings'),
+      ];
+    },
+    defaultTargetBoard: 'esp32_s31_korvo1',
+    create: () => createSmartHomeLauncherBundle({ board: 'esp32_s31_korvo1' }),
   },
 ];

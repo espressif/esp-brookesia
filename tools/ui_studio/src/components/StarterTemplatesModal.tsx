@@ -345,7 +345,10 @@ export function StarterTemplatesModal({
         <div className='starter-grid'>
           {STARTER_TEMPLATES.map((tpl) => {
             const isCircle = tpl.id === 'smart_watch';
-            const isWide = tpl.id === 'desktop_hub';
+            const isWide =
+              tpl.id === 'desktop_hub' ||
+              tpl.id === 'smart_home_launcher' ||
+              tpl.id === 'smart_home_launcher_s31';
             return (
               <button
                 key={tpl.id}

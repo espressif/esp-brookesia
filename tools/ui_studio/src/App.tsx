@@ -235,12 +235,14 @@ import {
   type LocalFsServerStatus,
   type ProjectDelta,
 } from './ir/local-directory-workspace.ts';
-import type {
-  JsonUiAnimation,
-  JsonUiNode,
-  JsonUiPackageBundle,
-  StudioSidecarMeta,
-  WasmResolvedFrame,
+import {
+  DEFAULT_EXPORT_TARGET_BOARD,
+  type ExportTargetBoardId,
+  type JsonUiAnimation,
+  type JsonUiNode,
+  type JsonUiPackageBundle,
+  type StudioSidecarMeta,
+  type WasmResolvedFrame,
 } from './ir/types.ts';
 import {
   encodeRgbaToPng,
@@ -805,6 +807,15 @@ type WorkspaceSwitchOptions = {
   onCommit?: () => void | Promise<void>;
 };
 
+function computeAutoFitZoom(cw: number, ch: number, vp: HTMLElement | null): number {
+  if (!vp || cw <= 0 || ch <= 0 || vp.clientWidth <= 0 || vp.clientHeight <= 0) return 1;
+  const availW = Math.max(240, vp.clientWidth - 96);
+  const availH = Math.max(240, vp.clientHeight - 116);
+  if (cw <= availW && ch <= availH) return 1;
+  const rawScale = Math.min(availW / cw, availH / ch);
+  return Math.max(0.5, Math.min(1, Math.floor(rawScale * 20) / 20));
+}
+
 export function App() {
   const [status, setStatus] = useState<LocalFsServerStatus | null>(null);
   useEffect(() => {
@@ -1109,9 +1120,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     kind: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
-  const [exportTargetBoard, setExportTargetBoard] = useState<
-    'esp32_p4x_function_ev' | 'esp32_s31_korvo1' | 'esp32_s3_korvo2_v3'
-  >('esp32_p4x_function_ev');
+  const exportTargetBoard: ExportTargetBoardId =
+    sidecarMeta.targetBoard ?? DEFAULT_EXPORT_TARGET_BOARD;
   const [aotCopyStatus, setAotCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [starterModalOpen, setStarterModalOpen] = useState(false);
   const [starterModalIntent, setStarterModalIntent] = useState<'default' | 'guided' | 'blank'>(
@@ -2523,7 +2533,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
             `Switched to ${cleanW}×${cleanH}${shape === 'circle' ? ' Round' : ''} (shared by all screens in this project)`,
           ),
         );
-        setViewport({ panX: 0, panY: 0, zoom: 1 });
+        setViewport({
+          panX: 0,
+          panY: 0,
+          zoom: computeAutoFitZoom(cleanW, cleanH, viewportRef.current),
+        });
       } catch (error) {
         if (isCurrent()) setKernelError(error instanceof Error ? error.message : String(error));
       } finally {
@@ -7371,6 +7385,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
         setKernelError('');
         setImportError('');
         setImportModalOpen(false);
+        const autoZoom = computeAutoFitZoom(
+          resolvedMeta.canvasResolution.width,
+          resolvedMeta.canvasResolution.height,
+          viewportRef.current,
+        );
+        setViewport({ panX: 0, panY: 0, zoom: autoZoom });
+        setAotCopyStatus('idle');
         const afterActivation = options.onCommit?.();
         if (!boundWorkspaceRef.current) {
           saveWorkspaceSnapshot(resolvedProjectName, imported, resolvedMeta, firstId, {
@@ -8073,7 +8094,11 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     }
     const { bundle: nextBundle, meta: nextMeta } = preset.create();
     const displayName = saveLocation?.projectName?.trim() || preset.name;
-    const fullMeta = { ...nextMeta, projectName: displayName };
+    const fullMeta: StudioSidecarMeta = {
+      ...nextMeta,
+      projectName: displayName,
+      ...(preset.defaultTargetBoard ? { targetBoard: preset.defaultTargetBoard } : {}),
+    };
 
     try {
       if (
@@ -8097,7 +8122,13 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
     dismissStartChooser();
     resetOnboardingProgress();
     setMode('design');
-    setViewport({ panX: 0, panY: 0, zoom: 1 });
+    setAotCopyStatus('idle');
+    const initialZoom = computeAutoFitZoom(
+      nextMeta.canvasResolution.width,
+      nextMeta.canvasResolution.height,
+      viewportRef.current,
+    );
+    setViewport({ panX: 0, panY: 0, zoom: initialZoom });
     if (options?.guided) {
       setSelectedPaths(['/home/welcome_card']);
       layerSelectionAnchorRef.current = '/home/welcome_card';
@@ -12786,12 +12817,8 @@ function WorkspaceApp({ localFsStatus }: { localFsStatus: LocalFsServerStatus })
                         className='prop-select'
                         value={exportTargetBoard}
                         onChange={(e) => {
-                          setExportTargetBoard(
-                            e.target.value as
-                              | 'esp32_p4x_function_ev'
-                              | 'esp32_s31_korvo1'
-                              | 'esp32_s3_korvo2_v3',
-                          );
+                          const nextBoard = e.target.value as ExportTargetBoardId;
+                          setSidecarMeta((prev) => ({ ...prev, targetBoard: nextBoard }));
                           setAotCopyStatus('idle');
                         }}
                       >

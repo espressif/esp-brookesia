@@ -44,6 +44,8 @@ Once the top bar shows the **Directory** badge and folder name, edits auto-save 
 
 On your first run with a portable bundle, you can also click **Build Your First UI** in the quickstart banner to choose a save folder and start from the welcome card template.
 
+Beyond the blank canvas, **Templates** includes ready-to-preview starter projects such as **Smart Home Launcher** (ESP32-P4 `1024×600` and ESP32-S31 `800×480`, featuring 7 prewarmed screens via `root.aot.json`, 17 productized card templates, and touch-draggable `progressBar` widgets via `rangeProps.draggable`), Smart Climate Hub, Circular Watch Face, and Landscape Desktop Hub.
+
 ### 2. Add a Label and Button
 
 1. Select the `home` screen root in the left **Layers** tree.
