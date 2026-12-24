@@ -15,3 +15,8 @@
 hal/brookesia_hal_linux/scripts/install_linux_deps.sh
 
 examples/system/perf_eval/build_perf_eval.sh
+
+tools/ui_studio/bin/brookesia-ui-studio-mcp.mjs
+tools/ui_studio/bin/brookesia-ui-studio.mjs
+tools/ui_studio/bin/start-studio.command
+tools/ui_studio/bin/start-studio.sh

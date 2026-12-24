@@ -1,0 +1,59 @@
+{
+  "type": "viewTemplate",
+  "id": "metric_tile",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "hub.card"
+    ],
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "start",
+      "gap": "6dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "match",
+      "height": "86dp",
+      "flexGrow": 1
+    },
+    "children": [
+      {
+        "type": "label",
+        "id": "caption",
+        "labelProps": {
+          "text": "指标"
+        },
+        "style": {
+          "font": "${font.zh_CN}",
+          "fontSize": 14,
+          "textColor": "${constant.colors.textSecondary}"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "wrap",
+          "height": "wrap"
+        }
+      },
+      {
+        "type": "label",
+        "id": "value",
+        "labelProps": {
+          "text": "--"
+        },
+        "style": {
+          "font": "${font.zh_CN}",
+          "fontSize": 22,
+          "textColor": "${constant.colors.textPrimary}"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "wrap",
+          "height": "wrap"
+        }
+      }
+    ]
+  }
+}

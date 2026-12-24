@@ -103,6 +103,9 @@ def get_md_links(folder: str) -> List:
     links = []
 
     for path in (idf_path / folder).rglob('*.md'):
+        rel_parts = path.relative_to(idf_path).parts
+        if any(part in {'.cache', 'node_modules'} for part in rel_parts):
+            continue
         with path.open(encoding='utf8') as f:
             content = f.read()
 

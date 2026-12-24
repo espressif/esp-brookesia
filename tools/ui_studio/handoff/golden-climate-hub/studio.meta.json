@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "0.1.0",
+  "canvasResolution": {
+    "width": 480,
+    "height": 480,
+    "density": 1
+  },
+  "viewport": {
+    "panX": 0,
+    "panY": 0,
+    "zoom": 1
+  },
+  "guides": [],
+  "nodes": {
+    "/climate_hub/hero_climate_card": {
+      "displayName": "主温控仪表卡 (Hero Card)",
+      "notes": "Maps 1:1 to LVGL container + arc + flex controls"
+    },
+    "/climate_hub/metrics_row": {
+      "displayName": "环境指标组 (3x templateRef)"
+    }
+  }
+}

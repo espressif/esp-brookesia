@@ -22,6 +22,9 @@ exclude: |
     | runtime/brookesia_runtime_js/qjs_core/.*
     | runtime/brookesia_runtime_js/quickjs-ng/.*
     | service/emulation/brookesia_emulation_nes/src/nofrendo/.*
+    | tools/ui_studio/handoff/.*\.zip
+    | tools/ui_studio/pnpm-lock\.yaml
+    | tools/ui_studio/wasm/lv_conf\.h
   )
 repos:
   - repo: https://github.com/igrr/astyle_py.git

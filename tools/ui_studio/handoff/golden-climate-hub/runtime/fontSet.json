@@ -1,0 +1,14 @@
+{
+  "type": "fontSet",
+  "fonts": [
+    {
+      "id": "zh_CN",
+      "kind": "file",
+      "src": "NotoSansSC-Regular.subset.ttf",
+      "languages": [
+        "en",
+        "zh_CN"
+      ]
+    }
+  ]
+}

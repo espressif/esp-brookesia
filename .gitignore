@@ -59,6 +59,8 @@ build
 build_*/
 build-*/
 **/bin/
+!tools/ui_studio/bin/
+!tools/ui_studio/bin/**
 _build
 build_esp*/
 build_linux*/
