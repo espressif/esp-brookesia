@@ -1727,6 +1727,20 @@ typedef struct {
     lv_part_t part;
 } jsonui_arc_gradient_t;
 
+static lv_color_t jsonui_mix_color(uint32_t start_rgb, uint32_t end_rgb, int32_t position, int32_t max_position)
+{
+    if (max_position <= 0) {
+        return lv_color_hex(start_rgb);
+    }
+    const uint32_t inv = (uint32_t)(max_position - position);
+    const uint32_t pos = (uint32_t)position;
+    const uint32_t den = (uint32_t)max_position;
+    const uint32_t r = (((start_rgb >> 16) & 0xFFu) * inv + ((end_rgb >> 16) & 0xFFu) * pos) / den;
+    const uint32_t g = (((start_rgb >> 8) & 0xFFu) * inv + ((end_rgb >> 8) & 0xFFu) * pos) / den;
+    const uint32_t b = ((start_rgb & 0xFFu) * inv + (end_rgb & 0xFFu) * pos) / den;
+    return lv_color_hex((r << 16) | (g << 8) | b);
+}
+
 static void jsonui_arc_gradient_draw(lv_event_t *event)
 {
     jsonui_arc_gradient_t *gradient = (jsonui_arc_gradient_t *)lv_event_get_user_data(event);
@@ -1760,10 +1774,7 @@ static void jsonui_arc_gradient_draw(lv_event_t *event)
         lv_draw_arc_dsc_t segment = source;
         segment.start_angle = source.start_angle + (span * index) / segments;
         segment.end_angle = source.start_angle + (span * (index + 1)) / segments;
-        segment.color = lv_color_mix(
-                            lv_color_hex(gradient->start_rgb), lv_color_hex(gradient->end_rgb),
-                            (uint8_t)((index * 255) / (segments - 1))
-                        );
+        segment.color = jsonui_mix_color(gradient->start_rgb, gradient->end_rgb, index, segments - 1);
         lv_draw_arc(source.base.layer, &segment);
     }
 }
@@ -1784,7 +1795,7 @@ void jsonui_arc_gradient_add(
     gradient->start_rgb = start_rgb;
     gradient->end_rgb = end_rgb;
     gradient->segments = segments;
-    gradient->part = (lv_part_t)part;
+    gradient->part = (lv_part_t)jsonui_selector(part, 0);
     if (registry != NULL) {
         jsonui_registry_add_alloc(registry, gradient);
     }

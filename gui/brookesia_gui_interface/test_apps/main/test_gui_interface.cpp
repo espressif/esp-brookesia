@@ -2286,3 +2286,66 @@ BROOKESIA_TEST_CASE(
     TEST_ASSERT_EQUAL_STRING("#123456", std::get<Style>(*state).text_color->c_str());
     TEST_ASSERT_TRUE(runtime.unload(loaded.value()));
 }
+
+BROOKESIA_TEST_CASE(
+    test_gui_interface_runtime_switch_radius_distinguishes_inherited_and_explicit_zero,
+    "GUI runtime leaves switch radius unset unless explicitly configured",
+    "[gui][interface][runtime][style][switch]"
+)
+{
+    constexpr std::string_view SWITCH_RADIUS_JSON = R"({
+        "version": "0.1.1",
+        "assets": [
+            {
+                "type": "viewScreen",
+                "id": "switch_screen",
+                "children": [
+                    {
+                        "type": "switch",
+                        "id": "default_radius"
+                    },
+                    {
+                        "type": "switch",
+                        "id": "zero_radius",
+                        "style": { "radius": "0dp" }
+                    },
+                    {
+                        "type": "switch",
+                        "id": "custom_radius",
+                        "style": { "radius": "12dp" }
+                    }
+                ]
+            }
+        ]
+    })";
+
+    auto backend = std::make_unique<MockBackend>();
+    auto *backend_ptr = backend.get();
+    Runtime runtime(std::move(backend));
+    auto loaded = runtime.load_json(
+                      "test/switch_radius.json", SWITCH_RADIUS_JSON, "test", Environment{}
+                  );
+    TEST_ASSERT_TRUE(loaded.has_value());
+
+    const auto *default_style = backend_ptr->style_for_handle(
+                                    backend_ptr->handle_for_path("/switch_screen/default_radius")
+                                );
+    TEST_ASSERT_NOT_NULL(default_style);
+    TEST_ASSERT_FALSE(default_style->style.radius.has_value());
+
+    const auto *zero_style = backend_ptr->style_for_handle(
+                                 backend_ptr->handle_for_path("/switch_screen/zero_radius")
+                             );
+    TEST_ASSERT_NOT_NULL(zero_style);
+    TEST_ASSERT_TRUE(zero_style->style.radius.has_value());
+    TEST_ASSERT_EQUAL_INT32(0, *zero_style->style.radius);
+
+    const auto *custom_style = backend_ptr->style_for_handle(
+                                   backend_ptr->handle_for_path("/switch_screen/custom_radius")
+                               );
+    TEST_ASSERT_NOT_NULL(custom_style);
+    TEST_ASSERT_TRUE(custom_style->style.radius.has_value());
+    TEST_ASSERT_EQUAL_INT32(12, *custom_style->style.radius);
+
+    TEST_ASSERT_TRUE(runtime.unload(loaded.value()));
+}

@@ -465,6 +465,10 @@ static void validate_node(
         errors.push_back("Node '" + node.id + "' has non-positive step");
     }
 
+    if (node.range_props.draggable && node.type != NodeType::ProgressBar) {
+        errors.push_back("Node '" + node.id + "' sets rangeProps.draggable on a non-progressBar node");
+    }
+
     if (node.dropdown_props.selected_index < 0 ||
             (!node.dropdown_props.options.empty() &&
              node.dropdown_props.selected_index >= static_cast<int32_t>(node.dropdown_props.options.size()))) {

@@ -555,6 +555,83 @@ void sync_range_snap(Record &record, const RangeProps &props)
     payload.ctx->step = payload.step;
 }
 
+static void on_bar_drag_event(lv_event_t *event)
+{
+    lv_obj_t *bar = lv_event_get_target_obj(event);
+    lv_indev_t *indev = lv_indev_active();
+    if (bar == nullptr || indev == nullptr) {
+        return;
+    }
+    lv_point_t pt {};
+    lv_indev_get_point(indev, &pt);
+    lv_area_t coords {};
+    lv_obj_get_coords(bar, &coords);
+    const int32_t w = lv_area_get_width(&coords);
+    const int32_t h = lv_area_get_height(&coords);
+    const lv_bar_orientation_t orientation = lv_bar_get_orientation(bar);
+    const bool horizontal = orientation == LV_BAR_ORIENTATION_HORIZONTAL ||
+                            (orientation == LV_BAR_ORIENTATION_AUTO && w >= h);
+    const int32_t axis_len = horizontal ? w : h;
+    if (axis_len <= 1) {
+        // A single-pixel axis has no travel distance to normalize against.
+        return;
+    }
+    int32_t rel = 0;
+    if (horizontal) {
+        const bool rtl = lv_obj_get_style_base_dir(bar, LV_PART_MAIN) == LV_BASE_DIR_RTL;
+        rel = rtl ? coords.x2 - pt.x : pt.x - coords.x1;
+    } else {
+        // LVGL draws horizontal bars left-to-right and vertical bars bottom-to-top.
+        rel = coords.y2 - pt.y;
+    }
+    const int32_t max_rel = axis_len - 1;
+    if (rel < 0) {
+        rel = 0;
+    } else if (rel > max_rel) {
+        rel = max_rel;
+    }
+    const int32_t mn = lv_bar_get_min_value(bar);
+    const int32_t mx = lv_bar_get_max_value(bar);
+    if (mx <= mn) {
+        return;
+    }
+    const int32_t val =
+        mn + static_cast<int32_t>((static_cast<int64_t>(rel) * (mx - mn) + max_rel / 2) / max_rel);
+    if (val != lv_bar_get_value(bar)) {
+        lv_bar_set_value(bar, val, LV_ANIM_OFF);
+        lv_obj_send_event(bar, LV_EVENT_VALUE_CHANGED, nullptr);
+    }
+}
+
+void sync_bar_draggable(Record &record, const Node &node)
+{
+    if (record.object == nullptr || !lv_obj_is_valid(record.object)) {
+        return;
+    }
+    if (!record.range_payload) {
+        record.range_payload = std::make_unique<Record::RangePayload>();
+    }
+    auto &payload = *record.range_payload;
+    if (node.range_props.draggable) {
+        lv_obj_add_flag(record.object, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(record.object, LV_OBJ_FLAG_SCROLLABLE);
+        if (!payload.draggable_registered) {
+            lv_obj_add_event_cb(record.object, on_bar_drag_event, LV_EVENT_PRESSING, nullptr);
+            lv_obj_add_event_cb(record.object, on_bar_drag_event, LV_EVENT_CLICKED, nullptr);
+            payload.draggable_registered = true;
+        }
+    } else if (payload.draggable_registered) {
+        lv_obj_remove_event_cb(record.object, on_bar_drag_event);
+        payload.draggable_registered = false;
+        if (!node.common_props.clickable) {
+            lv_obj_remove_flag(record.object, LV_OBJ_FLAG_CLICKABLE);
+        }
+        if (node.common_props.scrollable) {
+            lv_obj_add_flag(record.object, LV_OBJ_FLAG_SCROLLABLE);
+        }
+    }
+}
+
 } // namespace props_detail
 
 void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApplyMask mask)
@@ -701,6 +778,11 @@ void apply_props(BackendImpl &impl, Record &record, const Node &node, PropsApply
         if (has_mask(mask, PropsApplyMask::RangeRange)) {
             lv_bar_set_range(record.object, node.range_props.min, node.range_props.max);
             sync_range_snap(record, node.range_props);
+        }
+        if (has_mask(mask, PropsApplyMask::RangeRange) ||
+                has_mask(mask, PropsApplyMask::CommonClickable) ||
+                has_mask(mask, PropsApplyMask::CommonScrollable)) {
+            sync_bar_draggable(record, node);
         }
         if (has_mask(mask, PropsApplyMask::RangeValue)) {
             lv_bar_set_value(record.object, node.range_props.value, LV_ANIM_OFF);

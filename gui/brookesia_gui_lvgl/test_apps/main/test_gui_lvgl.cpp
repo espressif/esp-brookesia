@@ -141,6 +141,27 @@ bool dispatch_native_object(lvgl::Backend &backend, BackendHandle handle, int &c
     return true;
 }
 
+struct TestPointerState {
+    lv_point_t point {};
+    bool pressed = false;
+};
+
+void read_test_pointer(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    auto *state = static_cast<TestPointerState *>(lv_indev_get_user_data(indev));
+    data->point = state->point;
+    data->state = state->pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+void click_test_pointer(lv_indev_t *indev, TestPointerState &state, int32_t x, int32_t y)
+{
+    state.point = lv_point_t{x, y};
+    state.pressed = true;
+    lv_indev_read(indev);
+    state.pressed = false;
+    lv_indev_read(indev);
+}
+
 } // namespace
 #endif
 
@@ -1017,6 +1038,99 @@ BROOKESIA_TEST_CASE(
     backend.destroy_node(older);
     TEST_ASSERT_FALSE(lvgl::keyboard_layout_storage_retains(older_map));
     TEST_ASSERT_FALSE(lvgl::keyboard_layout_storage_retains(later_map));
+#else
+    TEST_IGNORE_MESSAGE("LVGL backend execution requires a provisioned lvgl target");
+#endif
+}
+
+BROOKESIA_TEST_CASE(
+    test_gui_lvgl_draggable_bar_endpoint_mapping,
+    "GUI LVGL draggable progressBar maps first and last pixels across horizontal, RTL and vertical axes",
+    "[gui][lvgl][bar][draggable]"
+)
+{
+#if BROOKESIA_GUI_LVGL_TEST_APPS_HAS_BACKEND
+    ensure_test_display();
+
+    lvgl::Backend backend;
+    auto screen = create_test_screen(backend, "bar_drag_screen");
+
+    auto create_bar = [&](const char *id, int32_t x, int32_t y, int32_t width, int32_t height, bool draggable) {
+        Node node{
+            .type = NodeType::ProgressBar,
+            .id = id,
+        };
+        node.range_props = RangeProps{
+            .value = 50,
+            .min = 0,
+            .max = 100,
+            .step = 1,
+            .draggable = draggable,
+        };
+        node.placement.mode = PlacementMode::Absolute;
+        node.placement.width = Dimension{.mode = SizeMode::Fixed, .value = width};
+        node.placement.height = Dimension{.mode = SizeMode::Fixed, .value = height};
+        node.placement.x = x;
+        node.placement.y = y;
+        const std::string path = "/bar_drag_screen/" + std::string(id);
+        auto handle = backend.create_node(node, screen, "/bar_drag_screen/", path);
+        backend.apply_props(handle, node);
+        backend.apply_layout(handle, node.layout);
+        backend.apply_placement(handle, node.placement);
+        backend.apply_style(handle, ResolvedStyle{});
+        return handle;
+    };
+
+    auto horizontal = create_bar("horizontal", 10, 10, 40, 20, true);
+    auto rtl = create_bar("rtl", 70, 10, 40, 20, true);
+    auto vertical = create_bar("vertical", 130, 10, 20, 60, true);
+    auto readonly = create_bar("readonly", 170, 10, 40, 20, false);
+
+    TEST_ASSERT_TRUE(backend.mount_screen(screen, MountTarget{}));
+    auto *horizontal_object = static_cast<lv_obj_t *>(backend.get_native_object(horizontal));
+    auto *rtl_object = static_cast<lv_obj_t *>(backend.get_native_object(rtl));
+    auto *vertical_object = static_cast<lv_obj_t *>(backend.get_native_object(vertical));
+    auto *readonly_object = static_cast<lv_obj_t *>(backend.get_native_object(readonly));
+    TEST_ASSERT_NOT_NULL(horizontal_object);
+    TEST_ASSERT_NOT_NULL(rtl_object);
+    TEST_ASSERT_NOT_NULL(vertical_object);
+    TEST_ASSERT_NOT_NULL(readonly_object);
+    lv_obj_set_style_base_dir(rtl_object, LV_BASE_DIR_RTL, LV_PART_MAIN);
+
+    auto *indev = lv_indev_create();
+    TEST_ASSERT_NOT_NULL(indev);
+    TestPointerState pointer;
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_display(indev, lv_display_get_default());
+    lv_indev_set_user_data(indev, &pointer);
+    lv_indev_set_read_cb(indev, read_test_pointer);
+
+    lv_area_t coords {};
+    lv_obj_get_coords(horizontal_object, &coords);
+    const int32_t mid_y = (coords.y1 + coords.y2) / 2;
+    click_test_pointer(indev, pointer, coords.x1, mid_y);
+    TEST_ASSERT_EQUAL_INT32(0, lv_bar_get_value(horizontal_object));
+    click_test_pointer(indev, pointer, coords.x2, mid_y);
+    TEST_ASSERT_EQUAL_INT32(100, lv_bar_get_value(horizontal_object));
+
+    lv_obj_get_coords(rtl_object, &coords);
+    click_test_pointer(indev, pointer, coords.x2, (coords.y1 + coords.y2) / 2);
+    TEST_ASSERT_EQUAL_INT32(0, lv_bar_get_value(rtl_object));
+    click_test_pointer(indev, pointer, coords.x1, (coords.y1 + coords.y2) / 2);
+    TEST_ASSERT_EQUAL_INT32(100, lv_bar_get_value(rtl_object));
+
+    lv_obj_get_coords(vertical_object, &coords);
+    const int32_t mid_x = (coords.x1 + coords.x2) / 2;
+    click_test_pointer(indev, pointer, mid_x, coords.y2);
+    TEST_ASSERT_EQUAL_INT32(0, lv_bar_get_value(vertical_object));
+    click_test_pointer(indev, pointer, mid_x, coords.y1);
+    TEST_ASSERT_EQUAL_INT32(100, lv_bar_get_value(vertical_object));
+
+    lv_obj_get_coords(readonly_object, &coords);
+    click_test_pointer(indev, pointer, coords.x2, (coords.y1 + coords.y2) / 2);
+    TEST_ASSERT_EQUAL_INT32(50, lv_bar_get_value(readonly_object));
+
+    lv_indev_delete(indev);
 #else
     TEST_IGNORE_MESSAGE("LVGL backend execution requires a provisioned lvgl target");
 #endif

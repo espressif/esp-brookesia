@@ -718,6 +718,54 @@ def _emit_transform(emitter, var: str, node: dict[str, Any], record: bool = True
         emitter.transform_refresh.append((var, node))
 
 
+def render_bar_drag_event_cb(signature: str) -> list[str]:
+    """Render the draggable ProgressBar LVGL event callback body."""
+    return [
+        signature,
+        "{",
+        "    lv_obj_t *bar = lv_event_get_target_obj(e);",
+        "    lv_indev_t *indev = lv_indev_active();",
+        "    if (!bar || !indev) {",
+        "        return;",
+        "    }",
+        "    lv_point_t pt;",
+        "    lv_indev_get_point(indev, &pt);",
+        "    lv_area_t coords;",
+        "    lv_obj_get_coords(bar, &coords);",
+        "    int32_t w = lv_area_get_width(&coords);",
+        "    int32_t h = lv_area_get_height(&coords);",
+        "    lv_bar_orientation_t orientation = lv_bar_get_orientation(bar);",
+        "    bool horizontal = orientation == LV_BAR_ORIENTATION_HORIZONTAL ||",
+        "                      (orientation == LV_BAR_ORIENTATION_AUTO && w >= h);",
+        "    int32_t axis_len = horizontal ? w : h;",
+        "    if (axis_len <= 1) {",
+        "        return;",
+        "    }",
+        "    int32_t rel;",
+        "    if (horizontal) {",
+        "        bool rtl = lv_obj_get_style_base_dir(bar, LV_PART_MAIN) == LV_BASE_DIR_RTL;",
+        "        rel = rtl ? coords.x2 - pt.x : pt.x - coords.x1;",
+        "    } else {",
+        "        rel = coords.y2 - pt.y;",
+        "    }",
+        "    int32_t max_rel = axis_len - 1;",
+        "    if (rel < 0) rel = 0;",
+        "    if (rel > max_rel) rel = max_rel;",
+        "    int32_t mn = lv_bar_get_min_value(bar);",
+        "    int32_t mx = lv_bar_get_max_value(bar);",
+        "    if (mx <= mn) {",
+        "        return;",
+        "    }",
+        "    int32_t val = mn + (int32_t)(((int64_t)rel * (mx - mn) + max_rel / 2) / max_rel);",
+        "    if (val != lv_bar_get_value(bar)) {",
+        "        lv_bar_set_value(bar, val, LV_ANIM_OFF);",
+        "        lv_obj_send_event(bar, LV_EVENT_VALUE_CHANGED, NULL);",
+        "    }",
+        "}",
+        "",
+    ]
+
+
 def emit_node(
     emitter, node: dict[str, Any], parent_var: str, is_root: bool = False,
     emit_children: bool = True, inside_button: bool = False,
@@ -749,8 +797,14 @@ def emit_node(
         emitter.emit(f"    lv_obj_set_style_radius({var}, LV_RADIUS_CIRCLE, LV_PART_MAIN);")
         emitter.emit(f"    lv_obj_set_style_radius({var}, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);")
         emitter.emit(f"    lv_obj_set_style_bg_opa({var}, LV_OPA_TRANSP, LV_PART_INDICATOR);")
-        emitter.emit(f"    lv_obj_set_style_bg_color({var}, lv_color_hex(0x2563EB), (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);")
-        emitter.emit(f"    lv_obj_set_style_bg_opa({var}, LV_OPA_COVER, (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);")
+        emitter.emit(
+            f"    lv_obj_set_style_bg_color({var}, lv_color_hex(0x2563EB), "
+            f"(lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);"
+        )
+        emitter.emit(
+            f"    lv_obj_set_style_bg_opa({var}, LV_OPA_COVER, "
+            f"(lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);"
+        )
         emitter.emit(f"    lv_obj_set_style_radius({var}, LV_RADIUS_CIRCLE, LV_PART_KNOB);")
         emitter.emit(f"    lv_obj_set_style_bg_color({var}, lv_color_hex(0xFFFFFF), LV_PART_KNOB);")
         emitter.emit(f"    lv_obj_set_style_bg_opa({var}, LV_OPA_COVER, LV_PART_KNOB);")
@@ -768,39 +822,9 @@ def emit_node(
         )
         if not getattr(emitter, "split_pages", False) and not getattr(emitter, "_bar_drag_helper_emitted", False):
             setattr(emitter, "_bar_drag_helper_emitted", True)
-            emitter.file_scope.extend([
-                "static void jsonui_bar_drag_event_cb(lv_event_t *e)",
-                "{",
-                "    lv_obj_t *bar = lv_event_get_target_obj(e);",
-                "    lv_indev_t *indev = lv_indev_active();",
-                "    if (!bar || !indev) {",
-                "        return;",
-                "    }",
-                "    lv_point_t pt;",
-                "    lv_indev_get_point(indev, &pt);",
-                "    lv_area_t coords;",
-                "    lv_obj_get_coords(bar, &coords);",
-                "    int32_t w = lv_area_get_width(&coords);",
-                "    if (w <= 0) {",
-                "        return;",
-                "    }",
-                "    int32_t rel = pt.x - coords.x1;",
-                "    if (rel < 0) {",
-                "        rel = 0;",
-                "    }",
-                "    if (rel > w) {",
-                "        rel = w;",
-                "    }",
-                "    int32_t mn = lv_bar_get_min_value(bar);",
-                "    int32_t mx = lv_bar_get_max_value(bar);",
-                "    int32_t val = mn + (int32_t)(((int64_t)rel * (mx - mn) + w / 2) / w);",
-                "    if (val != lv_bar_get_value(bar)) {",
-                "        lv_bar_set_value(bar, val, LV_ANIM_OFF);",
-                "        lv_obj_send_event(bar, LV_EVENT_VALUE_CHANGED, NULL);",
-                "    }",
-                "}",
-                "",
-            ])
+            emitter.file_scope.extend(
+                render_bar_drag_event_cb("static void jsonui_bar_drag_event_cb(lv_event_t *e)")
+            )
         emitter.emit(f"    lv_obj_add_flag({var}, LV_OBJ_FLAG_CLICKABLE);")
         emitter.emit(f"    lv_obj_remove_flag({var}, LV_OBJ_FLAG_SCROLLABLE);")
         emitter.emit(f"    lv_obj_add_event_cb({var}, {bar_drag_cb}, LV_EVENT_PRESSING, NULL);")
