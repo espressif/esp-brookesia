@@ -1694,6 +1694,7 @@ class ExportStagingTest(unittest.TestCase):
     def test_ensure_lvgl_montserrat_fonts_injects_studio_font_table(self) -> None:
         from jsonui_codegen.export_project import (
             REQUIRED_LVGL_FONT_DEFAULTS,
+            REQUIRED_LVGL_TEXT_DEFAULTS,
             _ensure_lvgl_montserrat_fonts,
         )
 
@@ -1702,8 +1703,9 @@ class ExportStagingTest(unittest.TestCase):
             sdkconfig.write_text("CONFIG_LV_CONF_MINIMAL=y\n", encoding="utf-8")
             _ensure_lvgl_montserrat_fonts(sdkconfig)
             first_pass = sdkconfig.read_text(encoding="utf-8")
-            for entry in REQUIRED_LVGL_FONT_DEFAULTS:
+            for entry in (*REQUIRED_LVGL_TEXT_DEFAULTS, *REQUIRED_LVGL_FONT_DEFAULTS):
                 self.assertIn(entry, first_pass)
+            self.assertIn("CONFIG_LV_TXT_ENC_UTF8=y", first_pass)
             # Idempotent on second run
             _ensure_lvgl_montserrat_fonts(sdkconfig)
             self.assertEqual(sdkconfig.read_text(encoding="utf-8"), first_pass)
