@@ -1,0 +1,382 @@
+{
+  "type": "viewTemplate",
+  "id": "card_lock",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.emeraldBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "340dp",
+      "height": "250dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "lock_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "lock_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 4,
+                          "y": 9
+                        },
+                        {
+                          "x": 16,
+                          "y": 9
+                        },
+                        {
+                          "x": 16,
+                          "y": 17
+                        },
+                        {
+                          "x": 4,
+                          "y": 17
+                        },
+                        {
+                          "x": 4,
+                          "y": 9
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.emerald}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "lock_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 7,
+                          "y": 9
+                        },
+                        {
+                          "x": 7,
+                          "y": 5
+                        },
+                        {
+                          "x": 10,
+                          "y": 3
+                        },
+                        {
+                          "x": 13,
+                          "y": 5
+                        },
+                        {
+                          "x": 13,
+                          "y": 9
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.emerald}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "lock_ico_s3",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 10,
+                          "y": 12
+                        },
+                        {
+                          "x": 10,
+                          "y": 14
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.emerald}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Front Door Lock"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "Auto-Lock On • Bat 94%"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "state_pill",
+            "styleRefs": [
+              "launcher.pill"
+            ],
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "26dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "state_lbl",
+                "labelProps": {
+                  "text": "Locked"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "sensor_strip",
+        "style": {
+          "bgColor": "${constant.colors.sunkenSoft}",
+          "borderColor": "${constant.colors.border}",
+          "borderWidth": "1dp",
+          "radius": "12dp",
+          "paddingLeft": "12dp",
+          "paddingRight": "12dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "door_lbl",
+            "labelProps": {
+              "text": "Door Contact"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.textSecondary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          },
+          {
+            "type": "label",
+            "id": "door_val",
+            "labelProps": {
+              "text": "Closed • Sealed"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.emeraldText}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "id": "toggle_lock_btn",
+        "style": {
+          "bgColor": "${constant.colors.darkPill}",
+          "borderWidth": "0dp",
+          "radius": "14dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "44dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "toggle_lock_lbl",
+            "labelProps": {
+              "text": "Tap to Unlock"
+            },
+            "style": {
+              "fontSize": 14,
+              "textColor": "#FFFFFF"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -153,6 +153,7 @@ def emit_base_style(emitter, var: str, node: dict[str, Any]) -> None:
     emitter.emit("    {")
     emitter.emit("        uint64_t style_start;")
     emitter.emit("        jsonui_profile_begin_style(&style_start);")
+    emitter.emit(f"    jsonui_style_defaults({var});")
 
     colors = emitter.style_tables["color"]
     nums = emitter.style_tables["num"]

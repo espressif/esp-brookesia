@@ -1,0 +1,21 @@
+{
+  "type": "styleSet",
+  "styles": {
+    "launcher.card": {
+      "bgColor": "${constant.colors.card}",
+      "borderColor": "${constant.colors.border}",
+      "borderWidth": "1dp",
+      "radius": "${constant.radius.card}",
+      "padding": "16dp"
+    },
+    "launcher.pill": {
+      "bgColor": "${constant.colors.sunken}",
+      "borderWidth": "0dp",
+      "radius": "${constant.radius.pill}",
+      "paddingTop": "4dp",
+      "paddingBottom": "4dp",
+      "paddingLeft": "10dp",
+      "paddingRight": "10dp"
+    }
+  }
+}

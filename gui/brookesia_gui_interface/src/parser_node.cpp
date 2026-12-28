@@ -1209,7 +1209,11 @@ std::expected<SparseNode, std::string> parse_view_node(
         if (!step) {
             return std::unexpected(step.error());
         }
-        node.range_props = RangeProps{.value = *value, .min = *min, .max = *max, .step = *step};
+        auto draggable = parse_bool_field(range_props_object, "draggable", false);
+        if (!draggable) {
+            return std::unexpected(draggable.error());
+        }
+        node.range_props = RangeProps{.value = *value, .min = *min, .max = *max, .step = *step, .draggable = *draggable};
     }
 
     const auto *toggle_props_value = find_child_value(object, "toggle_props");

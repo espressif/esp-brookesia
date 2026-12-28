@@ -1,0 +1,3494 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    {
+      "type": "viewScreen",
+      "id": "smart_home_dashboard",
+      "layout": {
+        "type": "flex",
+        "flexFlow": "column",
+        "gap": "8dp"
+      },
+      "placement": {
+        "mode": "flow",
+        "width": "1024dp",
+        "height": "600dp"
+      },
+      "style": {
+        "bgColor": "#E5E5EA",
+        "padding": "16dp",
+        "paddingLeft": "24dp",
+        "paddingRight": "24dp"
+      },
+      "children": [
+        {
+          "type": "container",
+          "id": "screen_overview",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "gap": "12dp"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "100%",
+            "flexGrow": 1,
+            "height": "496dp"
+          },
+          "style": {
+            "bgColor": "#E5E5EA",
+            "borderWidth": "0dp",
+            "padding": "0dp"
+          },
+          "children": [
+            {
+              "type": "container",
+              "id": "chips_row",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "48dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "button",
+                  "id": "chip_weather",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "chip_weather_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "chip_weather_label",
+                      "labelProps": {
+                        "text": "24.5C / 52%"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "chip_energy",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "chip_energy_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "chip_energy_label",
+                      "labelProps": {
+                        "text": "0.67 EUR"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "chip_alerts",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "chip_alerts_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "chip_alerts_label",
+                      "labelProps": {
+                        "text": "2 alerts"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "lbl_time",
+                  "labelProps": {
+                    "text": "14:30"
+                  },
+                  "style": {
+                    "textColor": "#1C1C1E",
+                    "fontSize": "24sp"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "catnav_row",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "48dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "button",
+                  "id": "cat_lights",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "cat_lights_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "cat_lights_label",
+                      "labelProps": {
+                        "text": "Lights"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "cat_climate",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "cat_climate_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "cat_climate_label",
+                      "labelProps": {
+                        "text": "Climate"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "cat_media",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "cat_media_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "cat_media_label",
+                      "labelProps": {
+                        "text": "Media"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "cat_security",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "cat_security_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "cat_security_label",
+                      "labelProps": {
+                        "text": "Security"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "cat_energy",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "cat_energy_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "cat_energy_label",
+                      "labelProps": {
+                        "text": "Energy"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "cat_scenes",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "radius": "999dp",
+                    "padding": "6dp 12dp",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "cat_scenes_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "cat_scenes_label",
+                      "labelProps": {
+                        "text": "Scenes"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "14sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "wrap",
+                    "height": "48dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "home_bento_row",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "176dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "home_weather_card",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "384dp",
+                    "height": "176dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "20dp",
+                    "paddingLeft": "16dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "home_weather_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "56dp",
+                        "height": "56dp"
+                      },
+                      "style": {
+                        "bgColor": "#FEF3C7",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "home_weather_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#FF9F0A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "home_weather_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "home_weather_temp",
+                          "labelProps": {
+                            "text": "—"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "40sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "home_weather_sub",
+                          "labelProps": {
+                            "text": "—"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "home_levels_box",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "8dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "flexGrow": 1,
+                    "height": "176dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "home_levels_title",
+                      "labelProps": {
+                        "text": "Levels"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "sum_row_a",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "96dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "room_card_lights",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "8dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "96dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "paddingLeft": "16dp",
+                    "paddingRight": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "room_card_lights_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "48dp",
+                        "height": "48dp"
+                      },
+                      "style": {
+                        "bgColor": "#FF9F0A",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_lights_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_lights_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_lights_name",
+                          "labelProps": {
+                            "text": "Lights"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "20sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "room_card_lights_sub",
+                          "labelProps": {
+                            "text": "Light · Switch"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_lights_temp",
+                      "labelProps": {
+                        "text": "64%"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "40sp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_lights_spacer",
+                      "placement": {
+                        "mode": "flow",
+                        "flexGrow": 1,
+                        "height": "96dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_lights_sub_light_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_lights_sub_lights_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "room_card_climate",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "8dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "96dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "paddingLeft": "16dp",
+                    "paddingRight": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "room_card_climate_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "48dp",
+                        "height": "48dp"
+                      },
+                      "style": {
+                        "bgColor": "#007AFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_climate_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_climate_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_climate_name",
+                          "labelProps": {
+                            "text": "Climate"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "20sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "room_card_climate_sub",
+                          "labelProps": {
+                            "text": "Thermostat · Fan · Shade"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_climate_temp",
+                      "labelProps": {
+                        "text": "23.4°"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "40sp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_climate_spacer",
+                      "placement": {
+                        "mode": "flow",
+                        "flexGrow": 1,
+                        "height": "96dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_climate_sub_climate_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_climate_sub_fan_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_climate_sub_cover_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "sum_row_b",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "96dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "room_card_sensors",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "8dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "96dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "paddingLeft": "16dp",
+                    "paddingRight": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "room_card_sensors_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "48dp",
+                        "height": "48dp"
+                      },
+                      "style": {
+                        "bgColor": "#32ADE6",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_sensors_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_sensors_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_sensors_name",
+                          "labelProps": {
+                            "text": "Sensors"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "20sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "room_card_sensors_sub",
+                          "labelProps": {
+                            "text": "Temperature · Air · Light"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_sensors_temp",
+                      "labelProps": {
+                        "text": "52%"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "40sp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_sensors_spacer",
+                      "placement": {
+                        "mode": "flow",
+                        "flexGrow": 1,
+                        "height": "96dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_sensors_sub_temp_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_sensors_sub_hum_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_sensors_sub_living_air_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_sensors_sub_air_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_sensors_sub_lux_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "room_card_mediasec",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "8dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "96dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "paddingLeft": "16dp",
+                    "paddingRight": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "room_card_mediasec_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "48dp",
+                        "height": "48dp"
+                      },
+                      "style": {
+                        "bgColor": "#FF375F",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_mediasec_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_mediasec_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_mediasec_name",
+                          "labelProps": {
+                            "text": "Media · Security"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "20sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "room_card_mediasec_sub",
+                          "labelProps": {
+                            "text": "Speaker · Alarm"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_mediasec_temp",
+                      "labelProps": {
+                        "text": "Armed"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "40sp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_mediasec_spacer",
+                      "placement": {
+                        "mode": "flow",
+                        "flexGrow": 1,
+                        "height": "96dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_mediasec_sub_media_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_mediasec_sub_alarm_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "sum_row_c",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "96dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "room_card_energy",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "8dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "96dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "paddingLeft": "16dp",
+                    "paddingRight": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "room_card_energy_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "48dp",
+                        "height": "48dp"
+                      },
+                      "style": {
+                        "bgColor": "#34C759",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_energy_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_energy_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_energy_name",
+                          "labelProps": {
+                            "text": "Energy"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "20sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "room_card_energy_sub",
+                          "labelProps": {
+                            "text": "Meter · Panel"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_energy_temp",
+                      "labelProps": {
+                        "text": "64 kWh"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "40sp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_energy_spacer",
+                      "placement": {
+                        "mode": "flow",
+                        "flexGrow": 1,
+                        "height": "96dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_energy_sub_energy_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_energy_sub_battery_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "room_card_scenes",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "8dp",
+                    "crossAlign": "center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "96dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "paddingLeft": "16dp",
+                    "paddingRight": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "room_card_scenes_badge",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "48dp",
+                        "height": "48dp"
+                      },
+                      "style": {
+                        "bgColor": "#AF52DE",
+                        "borderWidth": "0dp",
+                        "padding": "0dp",
+                        "radius": "999dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_scenes_icon",
+                          "labelProps": {
+                            "text": ""
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "24sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_scenes_texts",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "4dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "wrap",
+                        "height": "wrap"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "room_card_scenes_name",
+                          "labelProps": {
+                            "text": "Scenes"
+                          },
+                          "style": {
+                            "textColor": "#1C1C1E",
+                            "fontSize": "20sp"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "id": "room_card_scenes_sub",
+                          "labelProps": {
+                            "text": "4 scene modes"
+                          },
+                          "style": {
+                            "textColor": "#8E8E93",
+                            "fontSize": "12sp"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_scenes_temp",
+                      "labelProps": {
+                        "text": "4 modes"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "40sp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "room_card_scenes_spacer",
+                      "placement": {
+                        "mode": "flow",
+                        "flexGrow": 1,
+                        "height": "96dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_scenes_sub_play_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "room_card_scenes_sub_moon_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "screen_devices",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "gap": "8dp"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "100%",
+            "flexGrow": 1,
+            "height": "496dp"
+          },
+          "style": {
+            "bgColor": "#E5E5EA",
+            "borderWidth": "0dp",
+            "padding": "0dp"
+          },
+          "children": [
+            {
+              "type": "container",
+              "id": "devices_header",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp",
+                "crossAlign": "center"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "56dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "lbl_devices_title",
+                  "labelProps": {
+                    "text": "Devices"
+                  },
+                  "style": {
+                    "textColor": "#1C1C1E",
+                    "fontSize": "24sp"
+                  }
+                },
+                {
+                  "type": "container",
+                  "id": "tab_spacer",
+                  "placement": {
+                    "mode": "flow",
+                    "flexGrow": 1,
+                    "height": "56dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "tab_menu",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "999dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "44dp",
+                    "height": "44dp"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "page_lights",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "flexGrow": 1,
+                "height": "432dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "row_a",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp",
+                    "mainAlign": "Center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "200dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "slot_light",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_all_lights",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "lights_strip",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "8dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "192dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "lights_strip_title",
+                      "labelProps": {
+                        "text": "Brightness"
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "page_climate",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "flexGrow": 1,
+                "height": "432dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "row_a",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "200dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "slot_climate",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_fan",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "480dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_cover",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "graph_box",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "8dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "192dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "graph_title",
+                      "labelProps": {
+                        "text": "Temperature history"
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "page_sensors",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "flexGrow": 1,
+                "height": "432dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "row_a",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "200dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "slot_temp",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_hum",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_living_air",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_air_quality",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "row_b",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "200dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "slot_lux",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "env_strip",
+                      "layout": {
+                        "type": "flex",
+                        "flexFlow": "column",
+                        "gap": "8dp"
+                      },
+                      "placement": {
+                        "mode": "flow",
+                        "width": "728dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#FFFFFF",
+                        "borderWidth": "0dp",
+                        "padding": "16dp",
+                        "radius": "20dp"
+                      },
+                      "children": [
+                        {
+                          "type": "label",
+                          "id": "env_strip_title",
+                          "labelProps": {
+                            "text": "Environment"
+                          },
+                          "style": {
+                            "textColor": "#48484A",
+                            "fontSize": "16sp"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "page_mediasec",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "flexGrow": 1,
+                "height": "432dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "row_a",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp",
+                    "mainAlign": "Center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "200dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "slot_media",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_security",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "mediasec_strip",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "8dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "192dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "mediasec_strip_title",
+                      "labelProps": {
+                        "text": "Status"
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "page_energy",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "flexGrow": 1,
+                "height": "432dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "row_a",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "row",
+                    "gap": "16dp",
+                    "mainAlign": "Center"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "200dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  },
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "slot_energy",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    },
+                    {
+                      "type": "container",
+                      "id": "slot_battery",
+                      "placement": {
+                        "mode": "flow",
+                        "width": "232dp",
+                        "height": "200dp"
+                      },
+                      "style": {
+                        "bgColor": "#E5E5EA",
+                        "borderWidth": "0dp",
+                        "padding": "0dp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "energy_strip",
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "8dp"
+                  },
+                  "placement": {
+                    "mode": "flow",
+                    "width": "100%",
+                    "height": "192dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "16dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "energy_strip_title",
+                      "labelProps": {
+                        "text": "Today"
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "16sp"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "screen_scenes",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "gap": "16dp"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "100%",
+            "flexGrow": 1,
+            "height": "496dp"
+          },
+          "style": {
+            "bgColor": "#E5E5EA",
+            "borderWidth": "0dp",
+            "padding": "0dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "lbl_scenes_title",
+              "labelProps": {
+                "text": "Scenes"
+              },
+              "style": {
+                "textColor": "#1C1C1E",
+                "fontSize": "22sp"
+              }
+            },
+            {
+              "type": "container",
+              "id": "row_sc_a",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "124dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "button",
+                  "id": "scene_tile_home",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "padding": "0dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "scene_tile_home_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "24sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_home_label",
+                      "labelProps": {
+                        "text": "Home"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "22sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_home_sub",
+                      "labelProps": {
+                        "text": "Welcome home"
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "12sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "124dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "scene_tile_away",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "padding": "0dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "scene_tile_away_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "24sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_away_label",
+                      "labelProps": {
+                        "text": "Away"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "22sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_away_sub",
+                      "labelProps": {
+                        "text": "Arm and lock"
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "12sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "124dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "row_sc_b",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "124dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "button",
+                  "id": "scene_tile_movie",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "padding": "0dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "scene_tile_movie_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "24sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_movie_label",
+                      "labelProps": {
+                        "text": "Movie"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "22sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_movie_sub",
+                      "labelProps": {
+                        "text": "Lights down"
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "12sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "124dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "scene_tile_sleep",
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "borderColor": "#D1D1D6",
+                    "padding": "0dp",
+                    "radius": "20dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "scene_tile_sleep_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#48484A",
+                        "fontSize": "24sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_sleep_label",
+                      "labelProps": {
+                        "text": "Sleep"
+                      },
+                      "style": {
+                        "textColor": "#1C1C1E",
+                        "fontSize": "22sp"
+                      }
+                    },
+                    {
+                      "type": "label",
+                      "id": "scene_tile_sleep_sub",
+                      "labelProps": {
+                        "text": "Night mode"
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "12sp"
+                      }
+                    }
+                  ],
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "124dp"
+                  },
+                  "layout": {
+                    "type": "flex",
+                    "flexFlow": "column",
+                    "gap": "4dp",
+                    "mainAlign": "center",
+                    "crossAlign": "center"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "row_sc_c",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "132dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "slot_scene_wide",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "480dp",
+                    "height": "132dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "screen_settings",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "gap": "12dp"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "100%",
+            "flexGrow": 1,
+            "height": "496dp"
+          },
+          "style": {
+            "bgColor": "#E5E5EA",
+            "borderWidth": "0dp",
+            "padding": "0dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "lbl_settings_title",
+              "labelProps": {
+                "text": "Settings"
+              },
+              "style": {
+                "textColor": "#1C1C1E",
+                "fontSize": "22sp"
+              }
+            },
+            {
+              "type": "container",
+              "id": "settings_battery",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "borderColor": "#D1D1D6",
+                "paddingLeft": "16dp",
+                "paddingRight": "16dp",
+                "radius": "16dp"
+              },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "settings_battery_icon",
+                  "labelProps": {
+                    "text": ""
+                  },
+                  "style": {
+                    "textColor": "#48484A",
+                    "fontSize": "20sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_battery_label",
+                  "labelProps": {
+                    "text": "Panel Battery"
+                  },
+                  "style": {
+                    "textColor": "#1C1C1E",
+                    "fontSize": "22sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_battery_sub",
+                  "labelProps": {
+                    "text": "Battery panel"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "12sp"
+                  }
+                },
+                {
+                  "type": "container",
+                  "id": "settings_battery_spacer",
+                  "placement": {
+                    "mode": "flow",
+                    "flexGrow": 1,
+                    "height": "72dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_battery_chev",
+                  "labelProps": {
+                    "text": ">"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "20sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "container",
+              "id": "settings_lights",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "borderColor": "#D1D1D6",
+                "paddingLeft": "16dp",
+                "paddingRight": "16dp",
+                "radius": "16dp"
+              },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "settings_lights_icon",
+                  "labelProps": {
+                    "text": ""
+                  },
+                  "style": {
+                    "textColor": "#48484A",
+                    "fontSize": "20sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_lights_label",
+                  "labelProps": {
+                    "text": "All Lights"
+                  },
+                  "style": {
+                    "textColor": "#1C1C1E",
+                    "fontSize": "22sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_lights_sub",
+                  "labelProps": {
+                    "text": "Living room switch"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "12sp"
+                  }
+                },
+                {
+                  "type": "container",
+                  "id": "settings_lights_spacer",
+                  "placement": {
+                    "mode": "flow",
+                    "flexGrow": 1,
+                    "height": "72dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_lights_chev",
+                  "labelProps": {
+                    "text": ">"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "20sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "container",
+              "id": "settings_climate",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "borderColor": "#D1D1D6",
+                "paddingLeft": "16dp",
+                "paddingRight": "16dp",
+                "radius": "16dp"
+              },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "settings_climate_icon",
+                  "labelProps": {
+                    "text": ""
+                  },
+                  "style": {
+                    "textColor": "#48484A",
+                    "fontSize": "20sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_climate_label",
+                  "labelProps": {
+                    "text": "Living Climate"
+                  },
+                  "style": {
+                    "textColor": "#1C1C1E",
+                    "fontSize": "22sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_climate_sub",
+                  "labelProps": {
+                    "text": "Air conditioner"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "12sp"
+                  }
+                },
+                {
+                  "type": "container",
+                  "id": "settings_climate_spacer",
+                  "placement": {
+                    "mode": "flow",
+                    "flexGrow": 1,
+                    "height": "72dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_climate_chev",
+                  "labelProps": {
+                    "text": ">"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "20sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "container",
+              "id": "settings_person",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "borderColor": "#D1D1D6",
+                "paddingLeft": "16dp",
+                "paddingRight": "16dp",
+                "radius": "16dp"
+              },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "settings_person_icon",
+                  "labelProps": {
+                    "text": ""
+                  },
+                  "style": {
+                    "textColor": "#48484A",
+                    "fontSize": "20sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_person_label",
+                  "labelProps": {
+                    "text": "Thomas"
+                  },
+                  "style": {
+                    "textColor": "#1C1C1E",
+                    "fontSize": "22sp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_person_sub",
+                  "labelProps": {
+                    "text": "Person"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "12sp"
+                  }
+                },
+                {
+                  "type": "container",
+                  "id": "settings_person_spacer",
+                  "placement": {
+                    "mode": "flow",
+                    "flexGrow": 1,
+                    "height": "72dp"
+                  },
+                  "style": {
+                    "bgColor": "#FFFFFF",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                },
+                {
+                  "type": "label",
+                  "id": "settings_person_chev",
+                  "labelProps": {
+                    "text": ">"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "20sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "12dp",
+                "crossAlign": "center"
+              }
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "screen_me",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "column",
+            "gap": "16dp"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "100%",
+            "flexGrow": 1,
+            "height": "496dp"
+          },
+          "style": {
+            "bgColor": "#E5E5EA",
+            "borderWidth": "0dp",
+            "padding": "0dp"
+          },
+          "children": [
+            {
+              "type": "label",
+              "id": "lbl_me_title",
+              "labelProps": {
+                "text": "Me"
+              },
+              "style": {
+                "textColor": "#1C1C1E",
+                "fontSize": "22sp"
+              }
+            },
+            {
+              "type": "container",
+              "id": "row_me_a",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "row",
+                "gap": "16dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "176dp"
+              },
+              "style": {
+                "bgColor": "#E5E5EA",
+                "borderWidth": "0dp",
+                "padding": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "slot_person",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "232dp",
+                    "height": "176dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                },
+                {
+                  "type": "container",
+                  "id": "slot_battery",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "232dp",
+                    "height": "176dp"
+                  },
+                  "style": {
+                    "bgColor": "#E5E5EA",
+                    "borderWidth": "0dp",
+                    "padding": "0dp"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "me_gauge_box",
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "8dp"
+              },
+              "placement": {
+                "mode": "flow",
+                "width": "100%",
+                "height": "210dp"
+              },
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "padding": "16dp",
+                "radius": "20dp"
+              },
+              "children": [
+                {
+                  "type": "label",
+                  "id": "me_gauge_title",
+                  "labelProps": {
+                    "text": "Light level"
+                  },
+                  "style": {
+                    "textColor": "#48484A",
+                    "fontSize": "16sp"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "label",
+              "id": "lbl_me_note",
+              "labelProps": {
+                "text": "Presence and panel health at a glance"
+              },
+              "style": {
+                "textColor": "#8E8E93",
+                "fontSize": "12sp"
+              }
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "bottom_nav",
+          "layout": {
+            "type": "flex",
+            "flexFlow": "row",
+            "gap": "12dp",
+            "crossAlign": "center"
+          },
+          "placement": {
+            "mode": "flow",
+            "width": "100%",
+            "height": "72dp"
+          },
+          "style": {
+            "bgColor": "#FFFFFF",
+            "borderWidth": "0dp",
+            "padding": "0dp",
+            "radius": "20dp"
+          },
+          "children": [
+            {
+              "type": "button",
+              "id": "nav_home",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "padding": "0dp",
+                "radius": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "nav_home_iconwrap",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "44dp",
+                    "height": "44dp"
+                  },
+                  "style": {
+                    "bgColor": "#F2F2F7",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "999dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "nav_home_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "id": "nav_home_label",
+                  "labelProps": {
+                    "text": "Home"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "13sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "flexGrow": 1,
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "4dp",
+                "mainAlign": "center",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "button",
+              "id": "nav_devices",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "padding": "0dp",
+                "radius": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "nav_devices_iconwrap",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "44dp",
+                    "height": "44dp"
+                  },
+                  "style": {
+                    "bgColor": "#F2F2F7",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "999dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "nav_devices_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "id": "nav_devices_label",
+                  "labelProps": {
+                    "text": "Devices"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "13sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "flexGrow": 1,
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "4dp",
+                "mainAlign": "center",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "button",
+              "id": "nav_scene",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "padding": "0dp",
+                "radius": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "nav_scene_iconwrap",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "44dp",
+                    "height": "44dp"
+                  },
+                  "style": {
+                    "bgColor": "#F2F2F7",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "999dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "nav_scene_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "id": "nav_scene_label",
+                  "labelProps": {
+                    "text": "Scene"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "13sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "flexGrow": 1,
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "4dp",
+                "mainAlign": "center",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "button",
+              "id": "nav_settings",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "padding": "0dp",
+                "radius": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "nav_settings_iconwrap",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "44dp",
+                    "height": "44dp"
+                  },
+                  "style": {
+                    "bgColor": "#F2F2F7",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "999dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "nav_settings_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "id": "nav_settings_label",
+                  "labelProps": {
+                    "text": "Settings"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "13sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "flexGrow": 1,
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "4dp",
+                "mainAlign": "center",
+                "crossAlign": "center"
+              }
+            },
+            {
+              "type": "button",
+              "id": "nav_me",
+              "style": {
+                "bgColor": "#FFFFFF",
+                "borderWidth": "0dp",
+                "padding": "0dp",
+                "radius": "0dp"
+              },
+              "children": [
+                {
+                  "type": "container",
+                  "id": "nav_me_iconwrap",
+                  "placement": {
+                    "mode": "flow",
+                    "width": "44dp",
+                    "height": "44dp"
+                  },
+                  "style": {
+                    "bgColor": "#F2F2F7",
+                    "borderWidth": "0dp",
+                    "padding": "0dp",
+                    "radius": "999dp"
+                  },
+                  "children": [
+                    {
+                      "type": "label",
+                      "id": "nav_me_icon",
+                      "labelProps": {
+                        "text": ""
+                      },
+                      "style": {
+                        "textColor": "#8E8E93",
+                        "fontSize": "20sp"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "id": "nav_me_label",
+                  "labelProps": {
+                    "text": "Me"
+                  },
+                  "style": {
+                    "textColor": "#8E8E93",
+                    "fontSize": "13sp"
+                  }
+                }
+              ],
+              "placement": {
+                "mode": "flow",
+                "flexGrow": 1,
+                "height": "72dp"
+              },
+              "layout": {
+                "type": "flex",
+                "flexFlow": "column",
+                "gap": "4dp",
+                "mainAlign": "center",
+                "crossAlign": "center"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

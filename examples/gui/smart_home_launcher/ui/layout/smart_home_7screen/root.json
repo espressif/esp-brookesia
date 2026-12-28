@@ -1,0 +1,32 @@
+{
+  "version": "0.1.1",
+  "assets": [
+    "constants/default.json",
+    "styles/launcher.json",
+    "templates/card_battery.json",
+    "templates/card_light.json",
+    "templates/card_climate.json",
+    "templates/card_sensor.json",
+    "templates/card_scene.json",
+    "templates/card_doorbell.json",
+    "templates/card_lock.json",
+    "templates/card_alarm.json",
+    "templates/card_energy.json",
+    "templates/card_weather_forecast.json",
+    "templates/card_person.json",
+    "templates/card_room.json",
+    "templates/card_media_player.json",
+    "templates/card_thermostat_pro.json",
+    "templates/card_air_purifier.json",
+    "templates/card_vacuum.json",
+    "templates/card_washer.json",
+    "screens/smart_home_dashboard.json",
+    "screens/rooms_hub.json",
+    "screens/climate_air_hub.json",
+    "screens/security_doorbell.json",
+    "screens/appliances_media.json",
+    "screens/minimalist_cards.json",
+    "screens/system_settings.json",
+    "flows/main.json"
+  ]
+}

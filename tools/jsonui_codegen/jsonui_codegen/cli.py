@@ -289,6 +289,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             emitter = Emitter(
                 _doc_name(args), ir, rules, target_dir, force=args.force,
                 doc_path=args.doc, allowed_asset_roots=allowed_roots,
+                split_pages=bool(getattr(args, "split_pages", False)),
             )
             for path in emitter.write():
                 print(f"generated: {path}")
@@ -307,6 +308,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     emitter = Emitter(
         _doc_name(args), ir, rules, out_dir, force=args.force,
         doc_path=asset_base, allowed_asset_roots=allowed_roots,
+        split_pages=bool(getattr(args, "split_pages", False)),
     )
     written = emitter.write()
     if args.ir is None:
@@ -325,6 +327,7 @@ def cmd_emit(args: argparse.Namespace) -> int:
         args.out,
         force=args.force,
         doc_path=args.ir,
+        split_pages=bool(getattr(args, "split_pages", False)),
     )
     for path in emitter.write():
         print(f"generated: {path}")
@@ -394,6 +397,8 @@ def cmd_export(args: argparse.Namespace) -> int:
         font_set=Path(args.font_set) if args.font_set else None,
         theme=Path(args.theme) if args.theme else None,
         image_set=Path(args.image_set) if args.image_set else None,
+        hooks_template=Path(args.hooks_template) if args.hooks_template else None,
+        skip_littlefs_json=bool(args.skip_littlefs_json),
     )
     print(f"exported project: {output}")
     return 0
@@ -523,6 +528,11 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--rules")
     build_parser.add_argument("--name", help="document name used for symbols/files")
     build_parser.add_argument("--force", action="store_true", help="overwrite ui_handlers.c/h")
+    build_parser.add_argument(
+        "--split-pages",
+        action="store_true",
+        help="emit one C translation unit per screen plus shared pages_common.{h,c}",
+    )
     build_parser.add_argument("--theme")
     build_parser.add_argument("--font-set")
     build_parser.add_argument("--image-set")
@@ -539,6 +549,11 @@ def build_parser() -> argparse.ArgumentParser:
     emit_parser.add_argument("--rules")
     emit_parser.add_argument("--name")
     emit_parser.add_argument("--force", action="store_true")
+    emit_parser.add_argument(
+        "--split-pages",
+        action="store_true",
+        help="emit one C translation unit per screen plus shared pages_common.{h,c}",
+    )
     emit_parser.set_defaults(func=cmd_emit)
 
     verify_parser = sub.add_parser("verify", help="validate ir.json")
@@ -616,6 +631,15 @@ def build_parser() -> argparse.ArgumentParser:
     export_parser.add_argument("--font-set")
     export_parser.add_argument("--theme")
     export_parser.add_argument("--image-set")
+    export_parser.add_argument(
+        "--hooks-template",
+        help="seed user/app_hooks.cpp from a custom C++ hooks template file on initial export",
+    )
+    export_parser.add_argument(
+        "--skip-littlefs-json",
+        action="store_true",
+        help="skip copying design-time JSON files into idf/littlefs for pure AOT Native C builds",
+    )
     export_parser.add_argument(
         "--force", action="store_true", help="regenerate output while preserving user/"
     )

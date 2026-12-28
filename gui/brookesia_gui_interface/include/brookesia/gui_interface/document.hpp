@@ -133,6 +133,7 @@ struct RangeProps {
     int32_t min = 0;
     int32_t max = 100;
     int32_t step = 1;
+    bool draggable = false;
 };
 
 struct ToggleProps {
@@ -595,7 +596,7 @@ BROOKESIA_DESCRIBE_STRUCT(
 )
 BROOKESIA_DESCRIBE_STRUCT(FrameViewProps, (), (auto_register_output, output_name, color_format))
 BROOKESIA_DESCRIBE_STRUCT(TextInputProps, (), (text, placeholder, password, multiline, max_length))
-BROOKESIA_DESCRIBE_STRUCT(RangeProps, (), (value, min, max, step))
+BROOKESIA_DESCRIBE_STRUCT(RangeProps, (), (value, min, max, step, draggable))
 BROOKESIA_DESCRIBE_STRUCT(ToggleProps, (), (checked))
 BROOKESIA_DESCRIBE_STRUCT(DropdownProps, (), (options, selected_index))
 BROOKESIA_DESCRIBE_STRUCT(TableCell, (), (row, column, text))

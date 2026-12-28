@@ -1,0 +1,519 @@
+{
+  "type": "viewTemplate",
+  "id": "card_air_purifier",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "borderColor": "${constant.colors.emeraldBorder}"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "column",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "stretch",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "430dp",
+      "height": "240dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "header_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "10dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "42dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "icon_badge",
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "radius": "999dp",
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "40dp",
+              "height": "40dp"
+            },
+            "children": [
+              {
+                "type": "container",
+                "id": "pur_ico",
+                "style": {
+                  "borderWidth": "0dp",
+                  "padding": "0dp"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "20dp",
+                  "height": "20dp"
+                },
+                "children": [
+                  {
+                    "type": "line",
+                    "id": "pur_ico_s1",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 3,
+                          "y": 6
+                        },
+                        {
+                          "x": 13,
+                          "y": 6
+                        },
+                        {
+                          "x": 15,
+                          "y": 4
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.emerald}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "pur_ico_s2",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 3,
+                          "y": 10
+                        },
+                        {
+                          "x": 17,
+                          "y": 10
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.emerald}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  },
+                  {
+                    "type": "line",
+                    "id": "pur_ico_s3",
+                    "lineProps": {
+                      "points": [
+                        {
+                          "x": 3,
+                          "y": 14
+                        },
+                        {
+                          "x": 12,
+                          "y": 14
+                        },
+                        {
+                          "x": 14,
+                          "y": 16
+                        }
+                      ]
+                    },
+                    "style": {
+                      "lineColor": "${constant.colors.emerald}",
+                      "lineWidth": "2dp"
+                    },
+                    "placement": {
+                      "mode": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "width": "20dp",
+                      "height": "20dp"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "title_col",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "column",
+              "mainAlign": "center",
+              "crossAlign": "start",
+              "gap": "2dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "title",
+                "labelProps": {
+                  "text": "Air Purifier Pro"
+                },
+                "style": {
+                  "fontSize": 16,
+                  "textColor": "${constant.colors.textPrimary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "subtitle",
+                "labelProps": {
+                  "text": "PM2.5 16 ug • CO2 420 ppm • 26 dB"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textMuted}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "aqi_pill",
+            "styleRefs": [
+              "launcher.pill"
+            ],
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "26dp"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "aqi_lbl",
+                "labelProps": {
+                  "text": "Fresh"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "hepa_box",
+        "style": {
+          "bgColor": "${constant.colors.sunkenSoft}",
+          "borderColor": "${constant.colors.border}",
+          "borderWidth": "1dp",
+          "radius": "12dp",
+          "padding": "12dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "stretch",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "wrap"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "hepa_row",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "spaceBetween",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "wrap"
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "hepa_lbl",
+                "labelProps": {
+                  "text": "HEPA H13 Filter Life"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              },
+              {
+                "type": "label",
+                "id": "hepa_pct",
+                "labelProps": {
+                  "text": "92%"
+                },
+                "style": {
+                  "fontSize": 14,
+                  "textColor": "${constant.colors.emeraldText}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "progressBar",
+            "id": "hepa_bar",
+            "rangeProps": {
+              "min": 0,
+              "max": 100,
+              "value": 92,
+              "step": 1,
+              "draggable": true
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "match",
+              "height": "10dp"
+            },
+            "style": {
+              "bgColor": "${constant.colors.emeraldSoft}",
+              "radius": "5dp",
+              "borderWidth": "0dp"
+            },
+            "partStyles": {
+              "indicator": {
+                "style": {
+                  "bgColor": "${constant.colors.emerald}",
+                  "radius": "5dp"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "mode_row",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "spaceBetween",
+          "crossAlign": "center",
+          "gap": "8dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "match",
+          "height": "32dp"
+        },
+        "children": [
+          {
+            "type": "button",
+            "id": "pur_sleep",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "pur_sleep_lbl",
+                "labelProps": {
+                  "text": "Sleep"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "pur_auto",
+            "style": {
+              "bgColor": "${constant.colors.emerald}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "pur_auto_lbl",
+                "labelProps": {
+                  "text": "Auto"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "#FFFFFF"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "pur_turbo",
+            "style": {
+              "bgColor": "${constant.colors.sunken}",
+              "borderWidth": "0dp",
+              "radius": "999dp",
+              "padding": "0dp"
+            },
+            "layout": {
+              "type": "flex",
+              "flexFlow": "row",
+              "mainAlign": "center",
+              "crossAlign": "center"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "30dp",
+              "flexGrow": 1
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "pur_turbo_lbl",
+                "labelProps": {
+                  "text": "Turbo"
+                },
+                "style": {
+                  "fontSize": 12,
+                  "textColor": "${constant.colors.textSecondary}"
+                },
+                "placement": {
+                  "mode": "flow",
+                  "width": "wrap",
+                  "height": "wrap"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+menu "Smart Home Launcher"
+    config SMART_HOME_LAUNCHER_7SCREEN_AOT
+        bool "Use 7-screen 17-card JSON-UI AOT layout with interactive app_hooks"
+        default y
+        help
+            Build and mount the 7-screen 17-card JSON-UI AOT layout generated from
+            ui/layout/smart_home_7screen/root.json together with user/app_hooks.cpp
+            (interactive cards, Wi-Fi/SNTP settings, NVS persistence, and backend
+            adapter). Disable to build the legacy single-screen PanelLauncherHost.
+endmenu

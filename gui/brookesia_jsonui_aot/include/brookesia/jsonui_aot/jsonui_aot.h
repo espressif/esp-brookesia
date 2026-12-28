@@ -38,6 +38,12 @@ typedef bool (*jsonui_image_lazy_loader_t)(const char *id);
 void jsonui_font_set_lazy_loader(jsonui_font_lazy_loader_t loader);
 void jsonui_image_set_lazy_loader(jsonui_image_lazy_loader_t loader);
 
+/* Optional size -> font resolver for layout text that carries no font id.
+ * When installed, jsonui_font_get() asks it before falling back to the
+ * built-in Montserrat ladder; returning NULL keeps the built-in behaviour. */
+typedef const lv_font_t *(*jsonui_font_resolver_t)(int32_t size);
+void jsonui_font_set_default_resolver(jsonui_font_resolver_t resolver);
+
 typedef enum jsonui_i18n_target {
     JSONUI_I18N_LABEL = 0,
     JSONUI_I18N_CHECKBOX = 1,

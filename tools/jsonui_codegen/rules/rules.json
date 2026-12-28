@@ -133,13 +133,15 @@
         "rangeProps.value",
         "rangeProps.min",
         "rangeProps.max",
-        "rangeProps.step"
+        "rangeProps.step",
+        "rangeProps.draggable"
       ],
       "irProps": {
         "min": "integer",
         "max": "integer",
         "value": "integer",
-        "step": "integer"
+        "step": "integer",
+        "draggable": "boolean"
       }
     },
     "Spinner": {

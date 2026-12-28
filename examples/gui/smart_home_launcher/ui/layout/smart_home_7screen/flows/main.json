@@ -1,0 +1,324 @@
+{
+  "type": "screenFlow",
+  "id": "main",
+  "screens": [
+    "smart_home_dashboard",
+    "rooms_hub",
+    "climate_air_hub",
+    "security_doorbell",
+    "appliances_media",
+    "minimalist_cards",
+    "system_settings"
+  ],
+  "initial": "smart_home_dashboard",
+  "transitions": [
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "open_cards_gallery_btn",
+      "to": "minimalist_cards"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "back_home_btn",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "home_to_rooms",
+      "to": "rooms_hub"
+    },
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "home_to_climate",
+      "to": "climate_air_hub"
+    },
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "home_to_security",
+      "to": "security_doorbell"
+    },
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "home_to_appliances",
+      "to": "appliances_media"
+    },
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "open_cards_gallery_nav",
+      "to": "minimalist_cards"
+    },
+    {
+      "from": [
+        "smart_home_dashboard"
+      ],
+      "action": "home_to_settings",
+      "to": "system_settings"
+    },
+    {
+      "from": [
+        "rooms_hub"
+      ],
+      "action": "rooms_to_home",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "rooms_hub"
+      ],
+      "action": "rooms_to_climate",
+      "to": "climate_air_hub"
+    },
+    {
+      "from": [
+        "rooms_hub"
+      ],
+      "action": "rooms_to_security",
+      "to": "security_doorbell"
+    },
+    {
+      "from": [
+        "rooms_hub"
+      ],
+      "action": "rooms_to_appliances",
+      "to": "appliances_media"
+    },
+    {
+      "from": [
+        "rooms_hub"
+      ],
+      "action": "rooms_to_cards",
+      "to": "minimalist_cards"
+    },
+    {
+      "from": [
+        "rooms_hub"
+      ],
+      "action": "rooms_to_settings",
+      "to": "system_settings"
+    },
+    {
+      "from": [
+        "climate_air_hub"
+      ],
+      "action": "clim_to_home",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "climate_air_hub"
+      ],
+      "action": "clim_to_rooms",
+      "to": "rooms_hub"
+    },
+    {
+      "from": [
+        "climate_air_hub"
+      ],
+      "action": "clim_to_security",
+      "to": "security_doorbell"
+    },
+    {
+      "from": [
+        "climate_air_hub"
+      ],
+      "action": "clim_to_appliances",
+      "to": "appliances_media"
+    },
+    {
+      "from": [
+        "climate_air_hub"
+      ],
+      "action": "clim_to_cards",
+      "to": "minimalist_cards"
+    },
+    {
+      "from": [
+        "climate_air_hub"
+      ],
+      "action": "clim_to_settings",
+      "to": "system_settings"
+    },
+    {
+      "from": [
+        "security_doorbell"
+      ],
+      "action": "sec_to_home",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "security_doorbell"
+      ],
+      "action": "sec_to_rooms",
+      "to": "rooms_hub"
+    },
+    {
+      "from": [
+        "security_doorbell"
+      ],
+      "action": "sec_to_climate",
+      "to": "climate_air_hub"
+    },
+    {
+      "from": [
+        "security_doorbell"
+      ],
+      "action": "sec_to_appliances",
+      "to": "appliances_media"
+    },
+    {
+      "from": [
+        "security_doorbell"
+      ],
+      "action": "sec_to_cards",
+      "to": "minimalist_cards"
+    },
+    {
+      "from": [
+        "security_doorbell"
+      ],
+      "action": "sec_to_settings",
+      "to": "system_settings"
+    },
+    {
+      "from": [
+        "appliances_media"
+      ],
+      "action": "dev_to_home",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "appliances_media"
+      ],
+      "action": "dev_to_rooms",
+      "to": "rooms_hub"
+    },
+    {
+      "from": [
+        "appliances_media"
+      ],
+      "action": "dev_to_climate",
+      "to": "climate_air_hub"
+    },
+    {
+      "from": [
+        "appliances_media"
+      ],
+      "action": "dev_to_security",
+      "to": "security_doorbell"
+    },
+    {
+      "from": [
+        "appliances_media"
+      ],
+      "action": "dev_to_cards",
+      "to": "minimalist_cards"
+    },
+    {
+      "from": [
+        "appliances_media"
+      ],
+      "action": "dev_to_settings",
+      "to": "system_settings"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "back_home_nav",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "cards_to_rooms",
+      "to": "rooms_hub"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "cards_to_climate",
+      "to": "climate_air_hub"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "cards_to_security",
+      "to": "security_doorbell"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "cards_to_appliances",
+      "to": "appliances_media"
+    },
+    {
+      "from": [
+        "minimalist_cards"
+      ],
+      "action": "cards_to_settings",
+      "to": "system_settings"
+    },
+    {
+      "from": [
+        "system_settings"
+      ],
+      "action": "set_to_home",
+      "to": "smart_home_dashboard"
+    },
+    {
+      "from": [
+        "system_settings"
+      ],
+      "action": "set_to_rooms",
+      "to": "rooms_hub"
+    },
+    {
+      "from": [
+        "system_settings"
+      ],
+      "action": "set_to_climate",
+      "to": "climate_air_hub"
+    },
+    {
+      "from": [
+        "system_settings"
+      ],
+      "action": "set_to_security",
+      "to": "security_doorbell"
+    },
+    {
+      "from": [
+        "system_settings"
+      ],
+      "action": "set_to_appliances",
+      "to": "appliances_media"
+    },
+    {
+      "from": [
+        "system_settings"
+      ],
+      "action": "set_to_cards",
+      "to": "minimalist_cards"
+    }
+  ]
+}

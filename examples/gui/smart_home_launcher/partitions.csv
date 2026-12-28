@@ -1,0 +1,5 @@
+# ESP-Brookesia smart home launcher partition table
+nvs,      data, nvs,     0x11000, 0x6000,
+phy_init, data, phy,     0x17000, 0x1000,
+factory,  app,  factory, 0x20000, 0x900000,
+coredump, data, coredump,0x920000,0x10000,

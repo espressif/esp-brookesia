@@ -181,10 +181,16 @@ typedef struct jsonui_font_entry {
 
 static jsonui_font_entry_t *s_fonts;
 static jsonui_font_lazy_loader_t s_font_lazy_loader;
+static jsonui_font_resolver_t s_font_resolver;
 
 void jsonui_font_set_lazy_loader(jsonui_font_lazy_loader_t loader)
 {
     s_font_lazy_loader = loader;
+}
+
+void jsonui_font_set_default_resolver(jsonui_font_resolver_t resolver)
+{
+    s_font_resolver = resolver;
 }
 
 static const lv_font_t *default_font_for_size(int32_t size)
@@ -381,12 +387,19 @@ const lv_font_t *jsonui_font_get(const char *id, int32_t size)
         }
     }
     jsonui_profile_add_font(profile_now_us() - start);
+    if (s_font_resolver != NULL) {
+        const lv_font_t *resolved = s_font_resolver(size);
+        if (resolved != NULL) {
+            return resolved;
+        }
+    }
     return default_font_for_size(size);
 }
 
 void jsonui_font_reset(void)
 {
     s_font_lazy_loader = NULL;
+    s_font_resolver = NULL;
     jsonui_font_entry_t *entry = s_fonts;
     while (entry != NULL) {
         jsonui_font_entry_t *next = entry->next;

@@ -1,0 +1,244 @@
+{
+  "type": "viewTemplate",
+  "id": "card_person",
+  "node": {
+    "type": "container",
+    "styleRefs": [
+      "launcher.card"
+    ],
+    "style": {
+      "paddingTop": "12dp",
+      "paddingBottom": "12dp",
+      "paddingLeft": "14dp",
+      "paddingRight": "14dp"
+    },
+    "layout": {
+      "type": "flex",
+      "flexFlow": "row",
+      "mainAlign": "spaceBetween",
+      "crossAlign": "center",
+      "gap": "10dp"
+    },
+    "placement": {
+      "mode": "flow",
+      "width": "280dp",
+      "height": "78dp"
+    },
+    "children": [
+      {
+        "type": "container",
+        "id": "icon_badge",
+        "style": {
+          "bgColor": "${constant.colors.emeraldSoft}",
+          "radius": "999dp",
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "40dp",
+          "height": "40dp"
+        },
+        "children": [
+          {
+            "type": "container",
+            "id": "person_ico",
+            "style": {
+              "borderWidth": "0dp",
+              "padding": "0dp"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "20dp",
+              "height": "20dp"
+            },
+            "children": [
+              {
+                "type": "line",
+                "id": "person_ico_s1",
+                "lineProps": {
+                  "points": [
+                    {
+                      "x": 8,
+                      "y": 4
+                    },
+                    {
+                      "x": 12,
+                      "y": 4
+                    },
+                    {
+                      "x": 13,
+                      "y": 6
+                    },
+                    {
+                      "x": 12,
+                      "y": 9
+                    },
+                    {
+                      "x": 8,
+                      "y": 9
+                    },
+                    {
+                      "x": 7,
+                      "y": 6
+                    },
+                    {
+                      "x": 8,
+                      "y": 4
+                    }
+                  ]
+                },
+                "style": {
+                  "lineColor": "${constant.colors.emerald}",
+                  "lineWidth": "2dp"
+                },
+                "placement": {
+                  "mode": "absolute",
+                  "x": 0,
+                  "y": 0,
+                  "width": "20dp",
+                  "height": "20dp"
+                }
+              },
+              {
+                "type": "line",
+                "id": "person_ico_s2",
+                "lineProps": {
+                  "points": [
+                    {
+                      "x": 4,
+                      "y": 17
+                    },
+                    {
+                      "x": 6,
+                      "y": 12
+                    },
+                    {
+                      "x": 14,
+                      "y": 12
+                    },
+                    {
+                      "x": 16,
+                      "y": 17
+                    }
+                  ]
+                },
+                "style": {
+                  "lineColor": "${constant.colors.emerald}",
+                  "lineWidth": "2dp"
+                },
+                "placement": {
+                  "mode": "absolute",
+                  "x": 0,
+                  "y": 0,
+                  "width": "20dp",
+                  "height": "20dp"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "title_col",
+        "style": {
+          "borderWidth": "0dp",
+          "padding": "0dp"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "column",
+          "mainAlign": "center",
+          "crossAlign": "start",
+          "gap": "2dp"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "wrap",
+          "height": "wrap",
+          "flexGrow": 1
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "name",
+            "labelProps": {
+              "text": "Alex"
+            },
+            "style": {
+              "fontSize": 15,
+              "textColor": "${constant.colors.textPrimary}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          },
+          {
+            "type": "label",
+            "id": "meta",
+            "labelProps": {
+              "text": "Arrived • 18:20"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.textMuted}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      },
+      {
+        "type": "container",
+        "id": "presence_pill",
+        "styleRefs": [
+          "launcher.pill"
+        ],
+        "style": {
+          "bgColor": "${constant.colors.emeraldSoft}"
+        },
+        "layout": {
+          "type": "flex",
+          "flexFlow": "row",
+          "mainAlign": "center",
+          "crossAlign": "center"
+        },
+        "placement": {
+          "mode": "flow",
+          "width": "wrap",
+          "height": "26dp"
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "presence_lbl",
+            "labelProps": {
+              "text": "Home"
+            },
+            "style": {
+              "fontSize": 12,
+              "textColor": "${constant.colors.emeraldText}"
+            },
+            "placement": {
+              "mode": "flow",
+              "width": "wrap",
+              "height": "wrap"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

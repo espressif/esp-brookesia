@@ -353,7 +353,9 @@ void ScreenManager::hide_entry(Entry &entry)
         return;
     }
     if (entry.object != nullptr && lv_obj_is_valid(entry.object)) {
-        lv_obj_add_flag(entry.object, LV_OBJ_FLAG_HIDDEN);
+        if (!lv_obj_has_flag(entry.object, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(entry.object, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 }
 
@@ -362,6 +364,11 @@ bool ScreenManager::show_local(std::string_view id)
     Entry *entry = find(id);
     if (entry == nullptr) {
         return false;
+    }
+
+    if (active_id_ == id && entry->created && entry->object != nullptr &&
+            lv_obj_is_valid(entry->object) && !lv_obj_has_flag(entry->object, LV_OBJ_FLAG_HIDDEN)) {
+        return true;
     }
 
     uint32_t start = 0;
@@ -382,7 +389,6 @@ bool ScreenManager::show_local(std::string_view id)
         entry->descriptor.show();
     } else if (entry->object != nullptr && lv_obj_is_valid(entry->object)) {
         lv_obj_remove_flag(entry->object, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(entry->object);
     }
 
     active_id_ = std::string(id);
@@ -505,6 +511,9 @@ bool ScreenManager::prewarm_local(std::string_view id, lv_obj_t *parent)
         }
     }
     ensure_created(id, parent);
+    if (entry->object != nullptr && lv_obj_is_valid(entry->object)) {
+        lv_obj_update_layout(entry->object);
+    }
     hide_entry(*entry);
     return entry->object != nullptr || entry->created;
 }
