@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brookesia-gui-import"
+version = "0.1.0"
+description = "Import GUI designer projects and exported LVGL C (SquareLine Studio, NXP GUI Guider, LVGL Pro/generic) into runnable ESP-Brookesia projects"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Espressif Systems (Shanghai) Co., Ltd." }]
+
+[project.scripts]
+brookesia-gui-import = "brookesia_gui_import.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+brookesia_gui_import = ["templates/*"]

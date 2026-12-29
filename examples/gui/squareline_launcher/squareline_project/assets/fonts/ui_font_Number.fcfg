@@ -1,0 +1,16 @@
+{
+  "codename": "Number",
+  "ttf_path": "/assets/fonts/DejaVuSansCondensed-Oblique.ttf",
+  "bin_path": "/assets/fonts\\ui_font_Number.bin",
+  "c_path": "/assets/fonts\\ui_font_Number.c",
+  "cfg_path": "/assets/fonts\\ui_font_Number.fcfg",
+  "size": 66,
+  "bpp": 4,
+  "letters": 0,
+  "ranges": [
+    "0x20-0x7f"
+  ],
+  "symbols": "1234567890:°",
+  "customparams": "--no-compress --no-prefilter",
+  "uploaded": false
+}

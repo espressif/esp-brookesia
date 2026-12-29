@@ -1,0 +1,50 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#define BROOKESIA_LOG_TAG "GuiImportLauncher"
+
+#include "boost/thread.hpp"
+#include "brookesia/lib_utils/check.hpp"
+#include "brookesia/lib_utils/log.hpp"
+#include "brookesia/lib_utils/thread_config.hpp"
+#include "esp_lv_adapter.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl/display.hpp"
+#include "lvgl/general_services.hpp"
+#include "__HOME_HEADER__"
+#include "gui_bindings.h"
+
+using namespace esp_brookesia;
+
+extern "C" void app_main(void)
+{
+    auto setup_task = []() {
+        BROOKESIA_CHECK_FALSE_EXIT(
+            GeneralServices::get_instance().init(), "Failed to initialize general services"
+        );
+
+        auto &display = Display::get_instance();
+        BROOKESIA_CHECK_FALSE_EXIT(display.start({}), "Failed to start display");
+
+        /* The exported designer UI takes over the display: its init installs
+         * the theme, creates every screen and loads the home screen. */
+        esp_lv_adapter_lock(-1);
+        __INIT_CALL__;
+        gui_bindings_init();
+        esp_lv_adapter_unlock();
+
+        BROOKESIA_LOGI(GUI_UI_STARTED_LOG);
+        while (true) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+    };
+    {
+        BROOKESIA_THREAD_CONFIG_GUARD({
+            .stack_size = 40 * 1024,
+        });
+        boost::thread(setup_task).detach();
+    }
+}

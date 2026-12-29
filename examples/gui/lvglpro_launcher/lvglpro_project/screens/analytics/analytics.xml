@@ -1,0 +1,68 @@
+<screen>
+	<view flex_flow="column" style_pad_all="#screen_pad" style_pad_row="#card_gap" scrollable="false">
+		<style name="screen_dark" />
+
+		<lv_obj name="header" width="100%" height="50" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between" style_flex_cross_place="center">
+			<lv_obj width="content" height="content" style_bg_opa="0%" style_pad_all="0" style_pad_gap="12" flex_flow="row" style_flex_cross_place="center">
+				<lv_button name="btn_back" width="42" height="42">
+					<lv_label name="back_icon" text="&lt;" />
+					<event_cb callback="go_home_cb" trigger="clicked" />
+				</lv_button>
+				<lv_obj width="content" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+					<lv_label text="Analytics" style_text_color="0xF8FAFC" />
+					<lv_label text="Climate &amp; energy monitor" style_text_color="0x94A3B8" />
+				</lv_obj>
+			</lv_obj>
+			<lv_obj width="content" height="32" style_radius="16" style_bg_color="0x0F2E2A" style_border_width="1" style_border_color="0x1F5C4D" style_pad_all="8" flex_flow="row" style_flex_cross_place="center">
+				<lv_label text="Live telemetry" style_text_color="0x86EFAC" />
+			</lv_obj>
+		</lv_obj>
+
+		<lv_obj name="chart_card" width="100%" height="0" flex_grow="1" flex_flow="column">
+			<style name="card" />
+			<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between">
+				<lv_label text="ENERGY &amp; CLIMATE" style_text_color="0x22D3EE" />
+				<lv_obj width="content" height="content" style_bg_opa="0%" style_pad_all="0" style_pad_gap="12" flex_flow="row">
+					<lv_label text="Humidity" style_text_color="0x22D3EE" />
+					<lv_label text="Air quality" style_text_color="0x8B5CF6" />
+				</lv_obj>
+			</lv_obj>
+			<lv_chart name="climate_chart" width="100%" height="0" flex_grow="1" type="line" point_count="12" >
+			<lv_chart-axis axis="primary_y" min_value="0" max_value="100" />
+		</lv_chart>
+			<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between">
+				<lv_label text="Last 12 hours" style_text_color="0x94A3B8" />
+				<lv_label text="Peak 63% / 49" style_text_color="0xF59E0B" />
+			</lv_obj>
+		</lv_obj>
+
+		<lv_obj name="bottom_row" width="100%" height="170" style_bg_opa="0%" style_pad_all="0" style_pad_gap="12" flex_flow="row">
+			<lv_obj name="card_targets" width="46%" height="100%" flex_flow="column" style_pad_gap="6">
+				<style name="card" />
+				<lv_label text="COMFORT TARGETS" style_text_color="0x22D3EE" />
+				<lv_obj name="temp_group" width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+					<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between">
+						<lv_label text="Temp setpoint" style_text_color="0xF8FAFC" />
+						<lv_label name="temp_setpoint_value" bind_text="subject_temp" bind_text-fmt="%d C" style_text_color="0xF59E0B" />
+					</lv_obj>
+					<lv_slider name="temp_slider" width="100%" height="8" min_value="16" max_value="32" bind_value="subject_temp" />
+				</lv_obj>
+				<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between" style_flex_cross_place="center">
+					<lv_label text="Fan boost" style_text_color="0xF8FAFC" />
+					<lv_switch name="fan_boost_switch" bind_checked="subject_boost" />
+				</lv_obj>
+				<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between" style_flex_cross_place="center">
+					<lv_label text="Eco mode" style_text_color="0xF8FAFC" />
+					<lv_switch name="eco_switch" bind_checked="subject_eco" />
+				</lv_obj>
+				<lv_label text="Changes apply live to dashboard" style_text_color="0x94A3B8" />
+			</lv_obj>
+
+			<lv_obj name="card_device" width="0" flex_grow="1" height="100%" flex_flow="column">
+				<style name="card" />
+				<lv_label text="DEVICE SNAPSHOT" style_text_color="0x22D3EE" />
+				<lv_table name="device_table" width="100%" height="0" flex_grow="1" />
+			</lv_obj>
+		</lv_obj>
+	</view>
+</screen>

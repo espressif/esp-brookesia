@@ -1,0 +1,119 @@
+<screen>
+	<view flex_flow="column" style_pad_all="#screen_pad" style_pad_row="#card_gap" scrollable="false">
+		<style name="screen_dark" />
+
+		<lv_obj name="header" width="100%" height="50" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between" style_flex_cross_place="center">
+			<lv_obj name="brand" width="content" height="50" style_bg_opa="0%" style_pad_all="0" style_pad_gap="12" flex_flow="row" style_flex_cross_place="center">
+				<lv_image name="logo" src="img_logo" width="46" height="46" />
+				<lv_obj width="content" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+					<lv_label name="title" text="AURORA HOME" style_text_color="0xF8FAFC" />
+					<lv_label name="subtitle" text="Smart Environment Dashboard" style_text_color="0x94A3B8" />
+				</lv_obj>
+			</lv_obj>
+			<lv_obj name="online_badge" width="content" height="34" style_radius="17" style_bg_color="0x0F2E2A" style_border_width="1" style_border_color="0x1F5C4D" style_pad_all="8" style_pad_gap="8" flex_flow="row" style_flex_cross_place="center">
+				<lv_obj width="8" height="8" style_radius="4" style_bg_color="0x22C55E" style_border_width="0" />
+				<lv_label name="online_text" text="All systems online" style_text_color="0x86EFAC" />
+			</lv_obj>
+		</lv_obj>
+
+		<lv_obj name="hero_cards" width="100%" height="146" style_bg_opa="0%" style_pad_all="0" style_pad_gap="12" flex_flow="row">
+			<lv_obj name="card_climate" width="34%" height="100%" style_pad_gap="12" flex_flow="row" style_flex_cross_place="center">
+				<style name="card" />
+				<lv_arc name="temp_arc" width="96" height="96" min_value="16" max_value="32" bind_value="subject_temp" bg_start_angle="135" bg_end_angle="45" style_arc_width="9" style_arc_color="0x243350" style_arc_color-indicator="0xF59E0B" style_arc_width-indicator="9" style_bg_color-knob="0xF59E0B">
+					<lv_label name="temp_value" bind_text="subject_temp" bind_text-fmt="%d C" align="center" style_text_color="0xF8FAFC" />
+				</lv_arc>
+				<lv_obj width="content" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+					<lv_label text="CLIMATE" style_text_color="0xF59E0B" />
+					<lv_label text="Living Room" style_text_color="0xF8FAFC" />
+					<lv_label text="Humidity 58%" style_text_color="0x94A3B8" />
+				</lv_obj>
+			</lv_obj>
+
+			<lv_obj name="card_air" width="0" flex_grow="1" height="100%" flex_flow="column" style_flex_main_place="space_between">
+				<style name="card" />
+				<lv_label text="AIR QUALITY" style_text_color="0x22D3EE" />
+				<lv_label name="aqi_value" bind_text="subject_air" bind_text-fmt="AQI %d" style_text_color="0xF8FAFC" />
+				<lv_label text="PM2.5 12 ug/m3 - Good" style_text_color="0x94A3B8" />
+				<lv_bar name="air_bar" width="100%" height="9" min_value="0" max_value="100" bind_value="subject_air" style_bg_color-indicator="0x22C55E" />
+			</lv_obj>
+
+			<lv_obj name="card_energy" width="0" flex_grow="1" height="100%" flex_flow="column">
+				<style name="card" />
+				<lv_label text="ENERGY TODAY" style_text_color="0x8B5CF6" />
+				<lv_label text="1.8 kW" style_text_color="0xF8FAFC" />
+				<lv_chart name="energy_chart" width="100%" height="46" type="line" point_count="8" >
+			<lv_chart-axis axis="primary_y" min_value="0" max_value="40" />
+		</lv_chart>
+				<lv_label text="12.4 kWh total" style_text_color="0x94A3B8" />
+			</lv_obj>
+		</lv_obj>
+
+		<lv_obj name="lower_row" width="100%" height="0" flex_grow="1" style_bg_opa="0%" style_pad_all="0" style_pad_gap="12" flex_flow="row">
+			<lv_obj name="card_controls" width="48%" height="100%" flex_flow="column" style_pad_gap="6">
+				<style name="card" />
+				<lv_label text="QUICK CONTROLS" style_text_color="0x22D3EE" />
+				<lv_obj name="brightness_group" width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+					<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between">
+						<lv_label text="Brightness" style_text_color="0xF8FAFC" />
+						<lv_label name="brightness_value" bind_text="subject_brightness" bind_text-fmt="%d%%" style_text_color="0x22D3EE" />
+					</lv_obj>
+					<lv_slider name="brightness_slider" width="100%" height="8" min_value="10" max_value="100" bind_value="subject_brightness" />
+				</lv_obj>
+				<lv_obj name="volume_group" width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+					<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between">
+						<lv_label text="Volume" style_text_color="0xF8FAFC" />
+						<lv_label name="volume_value" bind_text="subject_volume" bind_text-fmt="%d%%" style_text_color="0x8B5CF6" />
+					</lv_obj>
+					<lv_slider name="volume_slider" width="100%" height="8" min_value="0" max_value="100" bind_value="subject_volume" />
+				</lv_obj>
+				<lv_obj name="toggle_row" width="100%" height="34" style_bg_opa="0%" style_pad_all="0" style_pad_gap="8" flex_flow="row">
+					<lv_button name="btn_lights" checkable="true" width="0" flex_grow="1" height="100%">
+					<lv_label text="Lights" />
+						<subject_toggle_event subject="subject_lights" trigger="clicked" />
+					</lv_button>
+					<lv_button name="btn_eco" checkable="true" width="0" flex_grow="1" height="100%">
+					<lv_label text="Eco Mode" />
+						<subject_toggle_event subject="subject_eco" trigger="clicked" />
+					</lv_button>
+				</lv_obj>
+			</lv_obj>
+
+			<lv_obj name="card_scenes" width="0" flex_grow="1" height="100%" flex_flow="column" style_pad_gap="6">
+				<style name="card" />
+				<lv_obj width="100%" height="content" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between">
+					<lv_label text="SCENES" style_text_color="0x22D3EE" />
+					<lv_label name="scene_status" bind_text="subject_scene" style_text_color="0xF59E0B" />
+				</lv_obj>
+				<lv_obj width="100%" height="0" flex_grow="1" style_bg_opa="0%" style_pad_all="0" style_pad_gap="8" flex_flow="row">
+					<lv_button name="btn_party" width="0" flex_grow="1" height="100%">
+					<lv_label text="Party" />
+						<event_cb callback="scene_party_cb" trigger="clicked" />
+					</lv_button>
+					<lv_button name="btn_movie" width="0" flex_grow="1" height="100%">
+					<lv_label text="Movie" />
+						<event_cb callback="scene_movie_cb" trigger="clicked" />
+					</lv_button>
+				</lv_obj>
+				<lv_obj width="100%" height="0" flex_grow="1" style_bg_opa="0%" style_pad_all="0" style_pad_gap="8" flex_flow="row">
+					<lv_button name="btn_focus" width="0" flex_grow="1" height="100%">
+					<lv_label text="Focus" />
+						<event_cb callback="scene_focus_cb" trigger="clicked" />
+					</lv_button>
+					<lv_button name="btn_sleep" width="0" flex_grow="1" height="100%">
+					<lv_label text="Sleep" />
+						<event_cb callback="scene_sleep_cb" trigger="clicked" />
+					</lv_button>
+				</lv_obj>
+				<lv_label text="Presets update lights, volume &amp; brightness" style_text_color="0x94A3B8" />
+			</lv_obj>
+		</lv_obj>
+
+		<lv_obj name="footer" width="100%" height="34" style_bg_opa="0%" style_pad_all="0" flex_flow="row" style_flex_main_place="space_between" style_flex_cross_place="center">
+			<lv_label text="LVGL Pro 9.5 export  |  esp-brookesia" style_text_color="0x94A3B8" />
+			<lv_button name="btn_analytics" width="156" height="32">
+					<lv_label text="Open Analytics" />
+				<event_cb callback="go_analytics_cb" trigger="clicked" />
+			</lv_button>
+		</lv_obj>
+	</view>
+</screen>

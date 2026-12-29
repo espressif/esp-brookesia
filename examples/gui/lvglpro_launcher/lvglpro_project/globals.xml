@@ -1,0 +1,33 @@
+<globals>
+	<api>
+		<!-- Add <enumdefs> here -->
+	</api>
+	<consts>
+		<int name="screen_pad" value="16" help="Outer screen padding" />
+		<int name="card_gap" value="12" help="Gap between cards" />
+	</consts>
+	<subjects>
+		<int name="subject_temp" value="24" min_value="16" max_value="32" help="Indoor temperature in Celsius" />
+		<int name="subject_humidity" value="58" min_value="30" max_value="80" help="Relative humidity %" />
+		<int name="subject_brightness" value="70" min_value="10" max_value="100" help="Room light brightness %" />
+		<int name="subject_volume" value="35" min_value="0" max_value="100" help="Media volume %" />
+		<int name="subject_lights" value="1" min_value="0" max_value="1" help="Main lights on/off" />
+		<int name="subject_fan" value="45" min_value="0" max_value="100" help="Fan speed %" />
+		<int name="subject_air" value="42" min_value="0" max_value="100" help="Air quality index" />
+		<int name="subject_eco" value="1" min_value="0" max_value="1" help="Eco mode on/off" />
+		<int name="subject_boost" value="0" min_value="0" max_value="1" help="Fan boost on/off" />
+		<string name="subject_scene" value="Ambient" help="Active scene preset name" />
+	</subjects>
+	<fonts>
+		<!-- Add <bin>, <tiny_ttf>, <freetype> tags here -->
+	</fonts>
+	<images>
+		<data name="img_logo" src_path="images/logo.png" color_format="rgb565a8" />
+	</images>
+	<styles>
+		<style name="screen_dark" bg_color="0x0B1220" bg_grad_color="0x111827" bg_grad_dir="ver" />
+		<style name="card" bg_color="0x141C2F" radius="14" border_width="1" border_color="0x263450" pad_all="12" />
+		<style name="muted" text_color="0x94A3B8" />
+		<style name="accent" text_color="0x22D3EE" />
+	</styles>
+</globals>
