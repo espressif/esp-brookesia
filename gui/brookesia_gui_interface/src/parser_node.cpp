@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_set>
 #include "private/parser_impl.hpp"
 
 namespace esp_brookesia::gui::parser_detail {
@@ -331,7 +332,7 @@ std::expected<void, std::string> apply_template_overrides(
     boost::json::object &root,
     const boost::json::object &overrides)
 {
-    static const boost::unordered_flat_set<std::string> forbidden_fields = {
+    static const std::unordered_set<std::string> forbidden_fields = {
         "id",
         "type",
         "children",
@@ -371,7 +372,7 @@ std::expected<void, std::string> apply_template_overrides(
 std::expected<void, std::string> expand_template_slots_in_children(
     boost::json::array &children,
     const boost::json::object *slots,
-    boost::unordered_flat_set<std::string> &declared_slots)
+    std::unordered_set<std::string> &declared_slots)
 {
     boost::json::array expanded_children;
     for (auto &child_value : children) {
@@ -456,7 +457,7 @@ std::expected<void, std::string> apply_template_slots(
     boost::json::object &root,
     const boost::json::object *slots)
 {
-    boost::unordered_flat_set<std::string> declared_slots;
+    std::unordered_set<std::string> declared_slots;
     if (auto children_it = root.find("children"); children_it != root.end() && children_it->value().is_array()) {
         auto result = expand_template_slots_in_children(children_it->value().as_array(), slots, declared_slots);
         if (!result) {

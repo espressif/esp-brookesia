@@ -20,8 +20,11 @@ namespace esp_brookesia::lib_utils {
  * @tparam T Callable type stored by the guard.
  * @tparam Args Argument types forwarded to the callable when the guard is destroyed.
  *
- * @note The destructor suppresses `boost::thread_interrupted` and prints other
- *       `std::exception` failures to `stdout`, so cleanup code should still be kept lightweight.
+ * @note With exceptions enabled, the destructor suppresses
+ *       `boost::thread_interrupted` and prints other `std::exception`
+ *       failures to `stdout`. In `-fno-exceptions` builds there is no
+ *       suppression: a throwing callable aborts instead. Keep cleanup code
+ *       lightweight and non-throwing in both modes.
  */
 template<typename T, typename... Args>
 class FunctionGuard {
@@ -69,6 +72,7 @@ public:
     ~FunctionGuard() noexcept
     {
         if (!is_release_) {
+#if defined(__cpp_exceptions) && __cpp_exceptions
             try {
                 std::apply([this](auto &&... args) {
                     func_(std::forward<decltype(args)>(args)...);
@@ -80,6 +84,11 @@ public:
             catch (const boost::thread_interrupted &) {
                 // Ignore
             }
+#endif
+#else
+            std::apply([this](auto &&... args) {
+                func_(std::forward<decltype(args)>(args)...);
+            }, args_);
 #endif
         }
     }

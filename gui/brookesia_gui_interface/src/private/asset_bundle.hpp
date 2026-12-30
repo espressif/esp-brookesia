@@ -7,7 +7,7 @@
 
 #include <cstdint>
 #include <expected>
-#include <filesystem>
+#include "brookesia/lib_utils/path.hpp"
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -33,12 +33,12 @@ public:
 
     // Opens and validates the bundle; returns an error string when it is missing
     // or malformed so the caller can fall back to per-file reads.
-    static std::expected<std::shared_ptr<AssetBundle>, std::string> open(const std::filesystem::path &bundle_path);
+    static std::expected<std::shared_ptr<AssetBundle>, std::string> open(const esp_brookesia::lib_utils::Path &bundle_path);
 
     AssetBundle(const AssetBundle &) = delete;
     AssetBundle &operator=(const AssetBundle &) = delete;
 
-    [[nodiscard]] const std::filesystem::path &root_dir() const
+    [[nodiscard]] const esp_brookesia::lib_utils::Path &root_dir() const
     {
         return root_dir_;
     }
@@ -51,7 +51,7 @@ public:
     // Reads the bytes stored for `path` when it falls under the bundle root and
     // the bundle holds an entry for it. Returns nullopt otherwise, which means
     // "not packed" rather than "failed": the caller falls back to the filesystem.
-    std::optional<std::string> read(const std::filesystem::path &path) const;
+    std::optional<std::string> read(const esp_brookesia::lib_utils::Path &path) const;
 
 private:
     struct Entry {
@@ -64,9 +64,9 @@ private:
 
     AssetBundle() = default;
 
-    [[nodiscard]] std::optional<std::string> make_key(const std::filesystem::path &path) const;
+    [[nodiscard]] std::optional<std::string> make_key(const esp_brookesia::lib_utils::Path &path) const;
 
-    std::filesystem::path root_dir_;
+    esp_brookesia::lib_utils::Path root_dir_;
     std::vector<Entry> entries_;
     uint64_t payload_offset_ = 0;
     uint64_t file_size_ = 0;
@@ -79,11 +79,11 @@ private:
 // later open of the same root does not replace a bundle another document still uses.
 // Returns 0 when bundle is null. The file closes when that hold is released and no
 // other hold remains.
-std::uint64_t register_asset_bundle(const std::filesystem::path &root_dir, std::shared_ptr<AssetBundle> bundle);
+std::uint64_t register_asset_bundle(const esp_brookesia::lib_utils::Path &root_dir, std::shared_ptr<AssetBundle> bundle);
 // Drops the hold identified by register_asset_bundle(). A missing hold is ignored.
-void unregister_asset_bundle(const std::filesystem::path &root_dir, std::uint64_t hold_id);
+void unregister_asset_bundle(const esp_brookesia::lib_utils::Path &root_dir, std::uint64_t hold_id);
 // Bytes for `path` when one of the registered bundles holds it.
-std::optional<std::string> read_bundled_asset_bytes(const std::filesystem::path &path);
+std::optional<std::string> read_bundled_asset_bytes(const esp_brookesia::lib_utils::Path &path);
 
 } // namespace parser_detail
 

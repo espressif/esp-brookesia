@@ -25,7 +25,7 @@ constexpr const char *APP_ICON_IMAGE_DIR = "images";
 constexpr const char *IMAGE_DESCRIPTOR_EXTENSION = ".json";
 constexpr uint32_t STORAGE_FS_TIMEOUT_MS = 5000;
 
-bool append_unique_path(std::vector<std::filesystem::path> &paths, const std::filesystem::path &path)
+bool append_unique_path(std::vector<Path> &paths, const Path &path)
 {
     const auto normalized = path.lexically_normal();
     const auto path_string = normalized.generic_string();
@@ -44,11 +44,11 @@ std::string join_resource_path(std::string_view resource_dir, std::string_view p
     if (path.empty()) {
         return {};
     }
-    std::filesystem::path source(path);
+    Path source(path);
     if (source.is_absolute() || resource_dir.empty()) {
         return source.lexically_normal().generic_string();
     }
-    return (std::filesystem::path(resource_dir) / source).lexically_normal().generic_string();
+    return (Path(resource_dir) / source).lexically_normal().generic_string();
 }
 
 std::string resolve_source_path(std::string_view resource_dir, const std::string &src)
@@ -56,11 +56,11 @@ std::string resolve_source_path(std::string_view resource_dir, const std::string
     if (src.empty()) {
         return {};
     }
-    std::filesystem::path source(src);
+    Path source(src);
     if (source.is_absolute() || resource_dir.empty()) {
         return source.lexically_normal().generic_string();
     }
-    return (std::filesystem::path(resource_dir) / source).lexically_normal().generic_string();
+    return (Path(resource_dir) / source).lexically_normal().generic_string();
 }
 
 gui::RuntimeFontResource resolve_font_resource_sources(
@@ -90,25 +90,25 @@ gui::RuntimeImageResource resolve_image_resource_sources(
 }
 
 #if BROOKESIA_SYSTEM_CORE_USE_JSON_GUI
-std::vector<std::filesystem::path> make_icon_search_dirs(
+std::vector<Path> make_icon_search_dirs(
     const AppManifest &manifest,
-    const std::filesystem::path &resource_dir
+    const Path &resource_dir
 )
 {
-    std::vector<std::filesystem::path> dirs;
+    std::vector<Path> dirs;
     if (!resource_dir.empty()) {
         append_unique_path(dirs, resource_dir / APP_ICON_IMAGE_DIR);
         append_unique_path(dirs, resource_dir);
     }
     if (manifest.kind == AppKind::Runtime && !manifest.app_path.empty()) {
-        append_unique_path(dirs, std::filesystem::path(manifest.app_path) / APP_ICON_IMAGE_DIR);
+        append_unique_path(dirs, Path(manifest.app_path) / APP_ICON_IMAGE_DIR);
     }
     return dirs;
 }
 
 std::expected<void, std::string> collect_image_descriptor_paths(
-    const std::filesystem::path &dir,
-    std::vector<std::filesystem::path> &paths
+    const Path &dir,
+    std::vector<Path> &paths
 )
 {
     auto dir_info = service::helper::Storage::fs_stat(dir.generic_string(), STORAGE_FS_TIMEOUT_MS);
@@ -137,9 +137,9 @@ std::expected<void, std::string> collect_image_descriptor_paths(
     return {};
 }
 
-std::optional<std::filesystem::path> find_icon_descriptor_path(
+std::optional<Path> find_icon_descriptor_path(
     const AppManifest &manifest,
-    const std::filesystem::path &resource_dir
+    const Path &resource_dir
 )
 {
     if (manifest.icon_id.empty()) {
@@ -147,7 +147,7 @@ std::optional<std::filesystem::path> find_icon_descriptor_path(
     }
 
     for (const auto &dir : make_icon_search_dirs(manifest, resource_dir)) {
-        std::vector<std::filesystem::path> descriptor_paths;
+        std::vector<Path> descriptor_paths;
         auto collect_result = collect_image_descriptor_paths(dir, descriptor_paths);
         if (!collect_result) {
             BROOKESIA_LOGW("Failed to scan app icon directory: path(%1%), error(%2%)", dir.string(), collect_result.error());
@@ -172,7 +172,7 @@ std::optional<std::filesystem::path> find_icon_descriptor_path(
 
 std::expected<std::optional<gui::ImageAsset>, std::string> load_app_icon_image(
     AppManifest &manifest,
-    const std::filesystem::path &resource_dir
+    const Path &resource_dir
 )
 {
     if (manifest.icon_id.empty()) {
@@ -180,11 +180,11 @@ std::expected<std::optional<gui::ImageAsset>, std::string> load_app_icon_image(
     }
 
     const auto icon_anchor = manifest.kind == AppKind::Runtime && !manifest.app_path.empty() ?
-                             std::filesystem::path(manifest.app_path) :
+                             Path(manifest.app_path) :
                              resource_dir;
-    std::filesystem::path icon_file;
+    Path icon_file;
     if (!manifest.icon_path.empty()) {
-        std::filesystem::path icon_path(manifest.icon_path);
+        Path icon_path(manifest.icon_path);
         icon_file = icon_path.is_absolute() ?
                     icon_path.lexically_normal() :
                     (icon_anchor / icon_path).lexically_normal();
@@ -224,13 +224,13 @@ std::string System::Impl::resolve_app_resource_dir(const AppManifest &manifest) 
         return join_resource_path(manifest.app_path, manifest.resource_dir);
     }
 
-    std::filesystem::path resource_dir(manifest.resource_dir);
+    Path resource_dir(manifest.resource_dir);
     if (resource_dir.is_absolute()) {
         return resource_dir.lexically_normal().generic_string();
     }
     const auto app_root = storage_layout_.internal.available ?
-                          (std::filesystem::path(storage_layout_.internal.root_path) / "apps").lexically_normal() :
-                          std::filesystem::path();
+                          (Path(storage_layout_.internal.root_path) / "apps").lexically_normal() :
+                          Path();
     if (manifest.resource_dir.empty()) {
         return app_root.generic_string();
     }

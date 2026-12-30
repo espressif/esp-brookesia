@@ -43,11 +43,17 @@ extern "C" esp_err_t brookesia_hal_board_manager_register_device_cleanup(
     }
     // This error is part of the registration contract, independent of the
     // configured check policy and whether assertions are enabled.
+#if defined(__cpp_exceptions) && __cpp_exceptions
     try {
         registry.entries.push_back(*cleanup);
     } catch (const std::exception &) {
         return ESP_ERR_NO_MEM;
     }
+#else
+    // Built with -fno-exceptions: allocation failure aborts instead of
+    // throwing across the C boundary.
+    registry.entries.push_back(*cleanup);
+#endif
     return ESP_OK;
 }
 

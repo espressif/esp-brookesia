@@ -1,5 +1,18 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(build): add opt-in `BROOKESIA_GUI_INTERFACE_NO_EXCEPTIONS` (disabled by default on ESP-IDF; keeps RTTI for public polymorphic types such as `MemoryDataStore`) to build the parser/runtime with `-fno-exceptions`; when enabled, document-load failures that used to be caught abort on OOM. Style/expression numeric parsing now uses non-throwing `strtof`/`strtod`.
+- refactor(parser): replace `boost::unordered_flat_map/set` with `std::unordered_map/set` in parser/runtime internals (no iteration-order reliance).
+- feat(build): add `BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR` (default on); disabling it excludes validator.cpp and skips load-time validation for pre-validated assets (invalid documents then fail later instead of at load).
+
+### Breaking Changes:
+
+- `read_bundled_asset()` now takes `const lib_utils::Path&` instead of `const std::filesystem::path&` (string-like callers are unaffected via implicit `Path` constructors). Migration: pass `Path(p.generic_string())` — use `generic_string()`, not `string()`, so separators stay `/` on Windows hosts.
+
+
 ## v0.8.8 - 2026-11-23
 
 ### Enhancements:

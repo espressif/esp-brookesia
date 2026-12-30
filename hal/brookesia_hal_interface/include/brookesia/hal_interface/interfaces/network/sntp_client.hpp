@@ -24,6 +24,8 @@ namespace esp_brookesia::hal::network {
  */
 class SntpClientIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(SntpClientIface, Interface)
+
     static constexpr const char *NAME = "NetworkSntpClient";  ///< Interface registry name.
 
     /**

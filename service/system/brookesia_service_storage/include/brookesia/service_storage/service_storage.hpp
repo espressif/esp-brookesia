@@ -6,7 +6,7 @@
 #pragma once
 
 #include <expected>
-#include <filesystem>
+#include "brookesia/lib_utils/path.hpp"
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -100,7 +100,9 @@ private:
     void on_function_batch_start(const std::vector<FunctionCall> &calls) override;
     void on_function_batch_end() override;
 
-    std::expected<std::filesystem::path, std::string> resolve_file_system_path(const std::string &path);
+    std::expected<esp_brookesia::lib_utils::Path, std::string> resolve_file_system_path(
+        const std::string &path, bool *requires_directory = nullptr
+    );
 
     std::expected<boost::json::array, std::string> function_list(const std::string &nspace);
     std::expected<void, std::string> function_set(const std::string &nspace, boost::json::object &&key_value_map);
@@ -118,6 +120,10 @@ private:
     std::expected<void, std::string> function_fs_write_text(const std::string &path, const std::string &data);
     std::expected<void, std::string> function_fs_write(const std::string &path, const RawBuffer &data);
     std::expected<void, std::string> function_fs_remove(const std::string &path);
+    // A trailing-slash (directory-qualified) rename is kernel-enforced on
+    // host/POSIX and explicitly rejected on ESP VFS (FATFS rename ignores
+    // trailing separators and no public VFS API can hold the volume lock
+    // across the type check and rename); see CHANGELOG Breaking Changes.
     std::expected<void, std::string> function_fs_rename(const std::string &from, const std::string &to);
     std::expected<void, std::string> function_fs_copy_tree(
         const std::string &from, const std::string &to, bool overwrite
@@ -131,8 +137,8 @@ private:
 
     hal::InterfaceHandle<hal::storage::KeyValueIface> kv_iface_;
     hal::InterfaceHandle<hal::storage::FileSystemIface> fs_iface_;
-    std::vector<std::filesystem::path> file_system_roots_;
-    std::unordered_set<std::filesystem::path> validated_batch_directories_;
+    std::vector<esp_brookesia::lib_utils::Path> file_system_roots_;
+    std::unordered_set<esp_brookesia::lib_utils::Path> validated_batch_directories_;
     bool batch_path_validation_cache_enabled_ = false;
 
     std::vector<FunctionSchema> get_function_schemas() override

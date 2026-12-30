@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "brookesia/lib_utils/path.hpp"
 #include "private/asset_bundle.hpp"
 
 #include <algorithm>
@@ -86,9 +87,9 @@ uint32_t read_u32_le(const uint8_t *bytes)
 } // namespace
 
 std::expected<std::shared_ptr<AssetBundle>, std::string> AssetBundle::open(
-    const std::filesystem::path &bundle_path)
+    const esp_brookesia::lib_utils::Path &bundle_path)
 {
-    std::ifstream stream(bundle_path, std::ios::binary);
+    std::ifstream stream(bundle_path.generic_string(), std::ios::binary);
     if (!stream) {
         return std::unexpected("Asset bundle is missing: " + bundle_path.generic_string());
     }
@@ -179,12 +180,15 @@ std::expected<std::shared_ptr<AssetBundle>, std::string> AssetBundle::open(
     return bundle;
 }
 
-std::optional<std::string> AssetBundle::make_key(const std::filesystem::path &path) const
+std::optional<std::string> AssetBundle::make_key(const esp_brookesia::lib_utils::Path &path) const
 {
     const std::string full = path.lexically_normal().generic_string();
     const std::string root = root_dir_.generic_string();
-    if (full.size() <= root.size() || full.compare(0, root.size(), root) != 0) {
+    if (root.empty() || full.size() <= root.size() || full.compare(0, root.size(), root) != 0) {
         return std::nullopt;
+    }
+    if (root.back() == '/') {
+        return full.substr(root.size());
     }
     if (full[root.size()] != '/') {
         return std::nullopt;
@@ -192,7 +196,7 @@ std::optional<std::string> AssetBundle::make_key(const std::filesystem::path &pa
     return full.substr(root.size() + 1);
 }
 
-std::optional<std::string> AssetBundle::read(const std::filesystem::path &path) const
+std::optional<std::string> AssetBundle::read(const esp_brookesia::lib_utils::Path &path) const
 {
     const auto key = make_key(path);
     if (!key.has_value()) {
@@ -262,7 +266,7 @@ std::vector<ReadFrame> &read_frames()
     return frames;
 }
 
-bool path_in_root(const std::filesystem::path &path, const std::string &root)
+bool path_in_root(const esp_brookesia::lib_utils::Path &path, const std::string &root)
 {
     if (root.empty()) {
         return false;
@@ -289,7 +293,7 @@ std::map<std::string, RegistryEntry> &registry()
 
 } // namespace
 
-std::uint64_t register_asset_bundle(const std::filesystem::path &root_dir, std::shared_ptr<AssetBundle> bundle)
+std::uint64_t register_asset_bundle(const esp_brookesia::lib_utils::Path &root_dir, std::shared_ptr<AssetBundle> bundle)
 {
     if (bundle == nullptr) {
         return 0;
@@ -302,7 +306,7 @@ std::uint64_t register_asset_bundle(const std::filesystem::path &root_dir, std::
     return hold_id;
 }
 
-void unregister_asset_bundle(const std::filesystem::path &root_dir, std::uint64_t hold_id)
+void unregister_asset_bundle(const esp_brookesia::lib_utils::Path &root_dir, std::uint64_t hold_id)
 {
     if (hold_id == 0) {
         return;
@@ -326,7 +330,7 @@ void unregister_asset_bundle(const std::filesystem::path &root_dir, std::uint64_
 }
 
 std::optional<std::string> read_one_bundle(
-    const std::shared_ptr<AssetBundle> &bundle, const std::filesystem::path &path
+    const std::shared_ptr<AssetBundle> &bundle, const esp_brookesia::lib_utils::Path &path
 )
 {
     if (bundle == nullptr) {
@@ -335,7 +339,7 @@ std::optional<std::string> read_one_bundle(
     return bundle->read(path);
 }
 
-std::optional<std::string> read_bundled_asset_bytes(const std::filesystem::path &path)
+std::optional<std::string> read_bundled_asset_bytes(const esp_brookesia::lib_utils::Path &path)
 {
     const auto &frames = read_frames();
     if (!frames.empty()) {
@@ -398,7 +402,7 @@ std::optional<std::string> read_bundled_asset_bytes(const std::filesystem::path 
 
 } // namespace parser_detail
 
-std::optional<std::string> read_bundled_asset(const std::filesystem::path &path)
+std::optional<std::string> read_bundled_asset(const esp_brookesia::lib_utils::Path &path)
 {
     return parser_detail::read_bundled_asset_bytes(path);
 }

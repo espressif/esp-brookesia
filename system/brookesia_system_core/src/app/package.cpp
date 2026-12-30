@@ -12,10 +12,10 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <filesystem>
 #include <limits>
 #include <map>
 #include <optional>
+#include <unordered_set>
 #include <set>
 #include <string>
 #include <string_view>
@@ -35,13 +35,13 @@
 #   define BROOKESIA_LOG_DISABLE_DEBUG_TRACE 1
 #endif
 #include "brookesia/service_helper/system/storage.hpp"
+#include "private/path.hpp"
 #include "private/app/service_requirement.hpp"
 #include "private/utils.hpp"
 
 namespace esp_brookesia::system::core {
 namespace {
 
-namespace fs = std::filesystem;
 
 constexpr const char *APP_MANIFEST_FILE = "manifest.json";
 constexpr const char *APP_RUNTIME_PROFILE_FILE = "profile.json";
@@ -63,14 +63,14 @@ struct ZipEntry {
     bool is_directory = false;
 };
 
-bool is_embedded_vfs_path(const fs::path &path)
+bool is_embedded_vfs_path(const Path &path)
 {
     const std::string path_str = path.generic_string();
     return path_str == "/littlefs" || path_str.rfind("/littlefs/", 0) == 0 ||
            path_str == "/spiffs" || path_str.rfind("/spiffs/", 0) == 0;
 }
 
-std::expected<void, std::string> ensure_directory_tree(const fs::path &dir, std::string_view context)
+std::expected<void, std::string> ensure_directory_tree(const Path &dir, std::string_view context)
 {
     if (dir.empty()) {
         return {};
@@ -90,7 +90,7 @@ std::expected<void, std::string> ensure_directory_tree(const fs::path &dir, std:
            );
 }
 
-std::expected<std::string, std::string> read_text_file(const fs::path &path)
+std::expected<std::string, std::string> read_text_file(const Path &path)
 {
     auto result = service::helper::Storage::fs_read_text(path.generic_string(), STORAGE_FS_TIMEOUT_MS);
     if (!result) {
@@ -99,7 +99,7 @@ std::expected<std::string, std::string> read_text_file(const fs::path &path)
     return result.value();
 }
 
-std::expected<std::vector<uint8_t>, std::string> read_binary_file(const fs::path &path)
+std::expected<std::vector<uint8_t>, std::string> read_binary_file(const Path &path)
 {
     auto info = service::helper::Storage::fs_stat(path.generic_string(), STORAGE_FS_TIMEOUT_MS);
     if (!info) {
@@ -293,11 +293,25 @@ std::expected<std::vector<uint8_t>, std::string> extract_zip_entry(
 
 bool is_safe_relative_path(std::string_view path)
 {
-    if (path.empty() || path.front() == '/' || path.front() == '\\') {
+    if (path.empty() || path.front() == '/' ||
+            path.find('\\') != std::string_view::npos ||
+            path.find('\0') != std::string_view::npos) {
         return false;
     }
 
-    const auto normalized = fs::path(std::string(path)).lexically_normal();
+    const Path raw_path{std::string(path)};
+    if (raw_path.is_absolute()) {
+        return false;
+    }
+    // Reject any raw parent-directory component before normalization so
+    // collapsible segments like "sub/../manifest.json" cannot bypass validation.
+    for (const auto &part : raw_path) {
+        if (part == "..") {
+            return false;
+        }
+    }
+
+    const auto normalized = raw_path.lexically_normal();
     if (normalized.empty() || normalized.is_absolute()) {
         return false;
     }
@@ -500,7 +514,7 @@ std::expected<GuiBackend, std::string> parse_gui_backend(std::string_view backen
     return parsed;
 }
 
-std::expected<void, std::string> validate_gsp_bundle_file(const fs::path &path)
+std::expected<void, std::string> validate_gsp_bundle_file(const Path &path)
 {
     auto info = service::helper::Storage::fs_stat(path.generic_string(), STORAGE_FS_TIMEOUT_MS);
     if (!info) {
@@ -711,7 +725,7 @@ bool supports_system(const std::vector<std::string> &systems, std::string_view s
 
 std::expected<AppManifest, std::string> parse_manifest_to_app_manifest(
     const std::string &manifest_json,
-    const fs::path &package_dir,
+    const Path &package_dir,
     std::string_view system_type
 )
 {
@@ -828,7 +842,7 @@ std::expected<AppManifest, std::string> parse_manifest_to_app_manifest(
 
 std::expected<RuntimeAppResourceDescriptor, std::string> parse_runtime_app_resource_descriptor(
     const std::string &descriptor_json,
-    const fs::path &descriptor_path
+    const Path &descriptor_path
 )
 {
     boost::system::error_code error_code;
@@ -959,7 +973,7 @@ std::expected<RuntimeAppResourceDescriptor, std::string> parse_runtime_app_resou
     };
 }
 
-std::expected<void, std::string> validate_runtime_gui_document(const fs::path &path)
+std::expected<void, std::string> validate_runtime_gui_document(const Path &path)
 {
     auto document_json = read_text_file(path);
     if (!document_json) {
@@ -989,8 +1003,8 @@ std::expected<AppManifest, std::string> unpack_app_package_to(
     BROOKESIA_LOG_TRACE_GUARD();
     BROOKESIA_LOGD("Params: package(%1%), install_dir(%2%), system_type(%3%)", package_path, install_dir, system_type);
 
-    const fs::path package_file{std::string{package_path}};
-    const fs::path output_root{std::string{install_dir}};
+    const Path package_file{std::string{package_path}};
+    const Path output_root{std::string{install_dir}};
     auto zip_data = read_binary_file(package_file);
     if (!zip_data) {
         return std::unexpected(zip_data.error());
@@ -1024,33 +1038,56 @@ std::expected<AppManifest, std::string> unpack_app_package_to(
         return std::unexpected(manifest.error());
     }
 
+    struct PlannedUnpackEntry {
+        const ZipEntry *entry;
+        Path relative_path;
+    };
+    std::vector<PlannedUnpackEntry> planned_entries;
+    std::unordered_set<std::string> seen_targets;
+    for (const auto &entry : *entries) {
+        if (entry.is_directory) {
+            continue;
+        }
+        if (!is_safe_relative_path(entry.name)) {
+            return std::unexpected("Unsafe path in package: " + entry.name);
+        }
+        const Path relative_entry = Path(entry.name).lexically_normal();
+        if (relative_entry.empty() || relative_entry == "." || relative_entry.is_absolute()) {
+            return std::unexpected("Unsafe path in package: " + entry.name);
+        }
+        const std::string canonical_target = relative_entry.generic_string();
+        if (canonical_target.starts_with("META-INF/")) {
+            continue;
+        }
+        if (!seen_targets.insert(canonical_target).second) {
+            return std::unexpected(
+                       "Duplicate target path in package: " + entry.name + " (resolves to " + canonical_target + ")"
+                   );
+        }
+        planned_entries.push_back(PlannedUnpackEntry{
+            .entry = &entry,
+            .relative_path = relative_entry,
+        });
+    }
+
     // Toolkit-generated bpk files follow the naming convention:
     //   <package.id>.<debug|release>.<version>.bpk
     // Unpack to <install_dir>/<package.id>/ for a deterministic directory name.
-    const fs::path output_dir = output_root / manifest->id;
+    const Path output_dir = output_root / manifest->id;
 
     auto ensure_output_dir = ensure_directory_tree(output_dir, "install_dir");
     if (!ensure_output_dir) {
         return std::unexpected(ensure_output_dir.error());
     }
 
-    for (const auto &entry : *entries) {
-        if (entry.is_directory) {
-            continue;
-        }
-        if (entry.name.starts_with("META-INF/")) {
-            continue;
-        }
-        if (!is_safe_relative_path(entry.name)) {
-            return std::unexpected("Unsafe path in package: " + entry.name);
-        }
-
+    for (const auto &planned : planned_entries) {
+        const auto &entry = *planned.entry;
         auto file_data = extract_zip_entry(*zip_data, entry);
         if (!file_data) {
             return std::unexpected("Failed to extract '" + entry.name + "': " + file_data.error());
         }
 
-        fs::path destination = output_dir / fs::path(entry.name);
+        Path destination = output_dir / planned.relative_path;
         auto ensure_parent_dir = ensure_directory_tree(destination.parent_path(), entry.name);
         if (!ensure_parent_dir) {
             return std::unexpected(ensure_parent_dir.error());
@@ -1081,7 +1118,7 @@ std::expected<AppManifest, std::string> read_app_package_manifest(
     BROOKESIA_LOG_TRACE_GUARD();
     BROOKESIA_LOGD("Params: package(%1%), system_type(%2%)", package_path, system_type);
 
-    const fs::path package_file{std::string{package_path}};
+    const Path package_file{std::string{package_path}};
     auto zip_data = read_binary_file(package_file);
     if (!zip_data) {
         return std::unexpected(zip_data.error());
@@ -1112,7 +1149,7 @@ std::expected<AppManifest, std::string> read_unpacked_app_manifest(
     std::string_view system_type
 )
 {
-    const fs::path app_dir{std::string(package_dir)};
+    const Path app_dir{std::string(package_dir)};
     auto manifest_json = read_text_file(app_dir / APP_MANIFEST_FILE);
     if (!manifest_json) {
         return std::unexpected(manifest_json.error());
@@ -1131,7 +1168,7 @@ std::expected<RuntimeAppResourceDescriptor, std::string> read_runtime_app_resour
         return std::unexpected("Runtime app manifest app_path is empty");
     }
 
-    fs::path root_path = fs::path(manifest.app_path);
+    Path root_path = Path(manifest.app_path);
     if (!manifest.resource_dir.empty()) {
         root_path /= manifest.resource_dir;
     }

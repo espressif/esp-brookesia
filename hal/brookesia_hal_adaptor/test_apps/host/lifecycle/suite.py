@@ -31,7 +31,8 @@ def run():
                 "#pragma once\n#define BROOKESIA_PLUGIN_REGISTER_PRE_MAIN_FUNCTION(...)\n",
             "brookesia/hal_interface/interface.hpp":
                 "#pragma once\nnamespace esp_brookesia::hal { class Interface { public: "
-                "explicit Interface(const char *) {} virtual ~Interface() = default; }; }\n",
+                "explicit Interface(const char *) {} virtual ~Interface() = default; }; }\n"
+                "#define BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(DerivedType, BaseType)\n",
             "brookesia/lib_utils/log.hpp": "#pragma once\n" + "\n".join(
                 f"#define {name}(...) ((void)0)" for name in (
                     "BROOKESIA_LOGE", "BROOKESIA_LOGW", "BROOKESIA_LOGI", "BROOKESIA_LOGD",

@@ -67,6 +67,8 @@ kernels: []
 
 ESP-DL 3.3.13 rejects unknown operators, a `kernel_abi` newer than its supported ABI, or conflicting ABI values across requirement files. It warns about unknown kernels and filters them out. To run the compatibility checks, see [Dependency Regressions](test_apps/host/README.md#dependency-regressions).
 
+Managed builds remain pinned to `espressif/esp-dl` `3.3.13` because `esp-dl >= 3.3.16` makes operator stripping opt-in (`CONFIG_ESPDL_COMPILE_STRIP=n` by default). The `cmake/strip.cmake` (`esp_dl_strip_add` + `tools/esp_sr_2_5_3_strip_req.yml`) branch in `CMakeLists.txt` is intended for projects that override `esp-dl` locally (via `components/esp-dl` or `override_path`) to `>= 3.3.16`; such projects must enable `CONFIG_ESPDL_COMPILE_STRIP=y` in `sdkconfig` and register any additional `.espdl` model requirements through `esp_dl_strip_add()`.
+
 ## ADC Compatibility Patches
 
 When the SDK no longer defines `SOC_ADC_CHANNEL_NUM`, feature-enabled ADC integrations use the equivalent ADC LL channel count. The Board Manager and codec patches preserve the existing ADC bounds checks; a required patch mismatch stops configuration. See the [patch list](https://docs.espressif.com/projects/esp-brookesia/en/latest/hal/adaptor.html#hal-adaptor-dependency-patches) and [source provenance](SOURCE.md).

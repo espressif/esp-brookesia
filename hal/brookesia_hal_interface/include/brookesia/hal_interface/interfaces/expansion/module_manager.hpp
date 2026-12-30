@@ -46,6 +46,8 @@ struct ModuleInfo {
 /** @brief Expansion module discovery and state-event interface. */
 class ModuleManagerIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(ModuleManagerIface, Interface)
+
     static constexpr const char *NAME = "ExpansionModuleManager";
 
     using EventListenerId = uint64_t;

@@ -11,6 +11,14 @@ idf_component_register(
 include(package_manager)
 cu_pkg_define_version(${COMPONENT_DIR})
 
+# ESP-IDF profile: compile without C++ exceptions (no try/catch in the ESP
+# sources of this backend; the SDL port is PC-only and unaffected). Keep RTTI
+# enabled so public polymorphic types (e.g. lvgl::Backend : public IBackend)
+# retain typeinfo for RTTI callers.
+if(CONFIG_BROOKESIA_GUI_LVGL_NO_EXCEPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -fno-exceptions)
+endif()
+
 # lv_ftsystem.c includes FreeType internal headers, which are only visible when
 # compiling as part of the FreeType library.
 idf_build_get_property(build_components BUILD_COMPONENTS)

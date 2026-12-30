@@ -1,5 +1,17 @@
 # ChangeLog
 
+## Unreleased
+
+### Breaking Changes:
+
+- break(storage): `Storage::resolve_file_system_path()` now returns `std::expected<lib_utils::Path, std::string>` instead of `std::filesystem::path`.
+- break(fs): on ESP, `FSRename` with a directory-qualified (trailing `/` or `/.`) source or destination is now explicitly rejected instead of being passed to VFS rename. ESP VFS backends (FATFS) ignore trailing separators in rename and offer no public API to hold the volume lock across the type check and rename, so the directory constraint cannot be enforced atomically; rename directories with plain paths, noting the plain-path form does not enforce the constraint under concurrent modification. Host/POSIX builds are unchanged (kernel-enforced in the rename syscall).
+
+### Enhancements:
+
+- refactor(fs): replace `std::filesystem` operations with POSIX/VFS equivalents (stat/lstat-free on ESP, opendir traversal, mkdir/rename/unlink) and `lib_utils::Path`; `weakly_canonical` on ESP remains lexical normalization as before.
+
+
 ## v0.8.4 - 2026-11-10
 
 ### Bug Fixes:

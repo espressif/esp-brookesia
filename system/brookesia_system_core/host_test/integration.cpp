@@ -29,8 +29,11 @@
 #if defined(BROOKESIA_GUI_GSP_DESKTOP)
 #include "brookesia/gui_gsp/desktop_display.hpp"
 #endif
+#include "private/filesystem.hpp"
 #include "private/runtime/call_context.hpp"
+#include "private/system/impl.hpp"
 #include "boost/json.hpp"
+#include "boost/thread.hpp"
 #include "brookesia/service_helper/system/device.hpp"
 #include "brookesia/service_helper/system/storage.hpp"
 #include "brookesia/service_manager.hpp"
@@ -696,6 +699,15 @@ bool write_text_file(const std::filesystem::path &path, std::string_view content
     return static_cast<bool>(output);
 }
 
+// Expected upload-commit sibling path for a destination (see filesystem.hpp
+// detail::make_upload_sibling_path): per-destination hash-derived names.
+std::filesystem::path upload_sibling_path_for(const std::filesystem::path &destination, const char *prefix, int attempt)
+{
+    const auto lib_destination = esp_brookesia::lib_utils::Path(destination.generic_string());
+    const auto sibling = esp_brookesia::system::core::detail::make_upload_sibling_path(lib_destination, prefix, attempt);
+    return std::filesystem::path(sibling.generic_string());
+}
+
 bool create_staged_runtime_app(const std::filesystem::path &storage_root)
 {
     const auto app_root = storage_root / "apps" / STAGED_APP_ID;
@@ -1053,6 +1065,805 @@ bool run_package_lifecycle_tests(
                   "Damaged update changed the installed app"
               );
     passed &= require(read_text_file(user_data) == "user-data", "Damaged update lost app data");
+
+    // Negative archive path tests: raw parent-directory components and
+    // duplicate canonical targets must fail without altering the installed
+    // version or leaving staging directories behind.
+    const auto parent_ref_bpk = storage_root / "update-parent-ref.bpk";
+    passed &= require(
+    create_bpk(parent_ref_bpk, {
+        {"manifest.json", make_runtime_manifest(UPDATE_APP_ID, "3.1.0")},
+        {"app.js", "// version 3.1.0"},
+        {"sub/../app.js", "// overwritten via parent ref"},
+        {"res/profile.json", "{}"},
+    }),
+    "Failed to create parent-ref BPK"
+              );
+    auto parent_ref_install = system.install_runtime_app_package(parent_ref_bpk.generic_string(), true);
+    passed &= require(!parent_ref_install.has_value(), "Archive with raw '..' member path was accepted");
+    kept = find_app(system, UPDATE_APP_ID);
+    passed &= require(kept && kept->manifest.version == "2.0.0", "Parent-ref archive changed installed version");
+    passed &= require(read_text_file(app_dir / "app.js") == "// version 2.0.0", "Parent-ref archive altered app.js");
+    passed &= require(read_text_file(user_data) == "user-data", "Parent-ref archive lost app data");
+    passed &= require(only_unchecked_staging_left(installing_root), "Parent-ref archive left staging directories");
+
+    const auto dup_manifest_bpk = storage_root / "update-dup-manifest.bpk";
+    passed &= require(
+    create_bpk(dup_manifest_bpk, {
+        {"manifest.json", make_runtime_manifest(UPDATE_APP_ID, "3.2.0")},
+        {"./manifest.json", make_runtime_manifest(UPDATE_APP_ID, "9.9.9")},
+        {"app.js", "// version 3.2.0"},
+        {"res/profile.json", "{}"},
+    }),
+    "Failed to create duplicate-manifest BPK"
+              );
+    auto dup_manifest_install = system.install_runtime_app_package(dup_manifest_bpk.generic_string(), true);
+    passed &= require(!dup_manifest_install.has_value(), "Archive with duplicate canonical manifest was accepted");
+    kept = find_app(system, UPDATE_APP_ID);
+    passed &= require(kept && kept->manifest.version == "2.0.0", "Duplicate-manifest archive changed installed version");
+    passed &= require(read_text_file(app_dir / "app.js") == "// version 2.0.0", "Duplicate-manifest archive altered app.js");
+    passed &= require(read_text_file(user_data) == "user-data", "Duplicate-manifest archive lost app data");
+    passed &= require(only_unchecked_staging_left(installing_root), "Duplicate-manifest archive left staging directories");
+
+    const auto dup_nested_bpk = storage_root / "update-dup-nested.bpk";
+    passed &= require(
+    create_bpk(dup_nested_bpk, {
+        {"manifest.json", make_runtime_manifest(UPDATE_APP_ID, "3.3.0")},
+        {"app.js", "// version 3.3.0"},
+        {"assets/a.txt", "first"},
+        {"assets//a.txt", "second"},
+        {"res/profile.json", "{}"},
+    }),
+    "Failed to create duplicate-nested BPK"
+              );
+    auto dup_nested_install = system.install_runtime_app_package(dup_nested_bpk.generic_string(), true);
+    passed &= require(!dup_nested_install.has_value(), "Archive with duplicate canonical nested target was accepted");
+    kept = find_app(system, UPDATE_APP_ID);
+    passed &= require(kept && kept->manifest.version == "2.0.0", "Duplicate-nested archive changed installed version");
+    passed &= require(only_unchecked_staging_left(installing_root), "Duplicate-nested archive left staging directories");
+
+    // Valid nested files must continue to install normally.
+    const auto nested_ok_bpk = storage_root / "update-nested-ok.bpk";
+    passed &= require(
+    create_bpk(nested_ok_bpk, {
+        {"manifest.json", make_runtime_manifest(UPDATE_APP_ID, "2.1.0")},
+        {"app.js", "// version 2.1.0"},
+        {"assets/nested/info.txt", "nested-ok"},
+        {"res/profile.json", "{}"},
+    }),
+    "Failed to create valid nested BPK"
+              );
+    auto nested_ok_install = system.install_runtime_app_package(nested_ok_bpk.generic_string(), true);
+    passed &= require(nested_ok_install.has_value(), nested_ok_install ? "" :
+                      "Valid nested BPK failed to install: " + nested_ok_install.error());
+    passed &= require(read_text_file(app_dir / "assets" / "nested" / "info.txt") == "nested-ok",
+                      "Valid nested BPK did not unpack nested asset");
+    // Restore version 2.0.0 so subsequent assertions observe the expected baseline.
+    auto restore_v2 = system.install_runtime_app_package(v2_bpk.generic_string(), true);
+    passed &= require(restore_v2.has_value(), restore_v2 ? "" :
+                      "Failed to restore v2.0.0 after nested archive test: " + restore_v2.error());
+    kept = find_app(system, UPDATE_APP_ID);
+    passed &= require(kept && kept->manifest.version == "2.0.0", "Failed to restore 2.0.0");
+
+    // Verify POSIX/VFS USB upload commit works under a custom VFS root not
+    // registered with Storage HAL (no-overwrite, collision guard, overwrite).
+    {
+        const auto custom_root = std::filesystem::temp_directory_path() / "brookesia_custom_vfs_upload_root";
+        std::error_code cleanup_ec;
+        std::filesystem::remove_all(custom_root, cleanup_ec);
+        const auto temp_dir = custom_root / ".brookesia_usb";
+        std::filesystem::create_directories(temp_dir, cleanup_ec);
+        const auto stage1 = temp_dir / "transfer_1.part";
+        const auto stage2 = temp_dir / "transfer_2.part";
+        const auto stage3 = temp_dir / "transfer_3.part";
+        const auto target = custom_root / "nested" / "sub" / "upload.bin";
+        passed &= require(
+                      write_text_file(stage1, "payload-v1") &&
+                      write_text_file(stage2, "payload-v2-blocked") &&
+                      write_text_file(stage3, "payload-v3-overwrite"),
+                      "Failed to prepare custom VFS upload staging files"
+                  );
+        auto put_new = esp_brookesia::system::core::commit_uploaded_file_vfs(
+                           esp_brookesia::lib_utils::Path(stage1.generic_string()),
+                           esp_brookesia::lib_utils::Path(target.generic_string()),
+                           false
+                       );
+        passed &= require(put_new.has_value(), put_new ? "" :
+                          "Custom VFS no-overwrite upload failed: " + put_new.error());
+        passed &= require(read_text_file(target) == "payload-v1", "Custom VFS no-overwrite upload content mismatch");
+
+        auto put_collision = esp_brookesia::system::core::commit_uploaded_file_vfs(
+                                 esp_brookesia::lib_utils::Path(stage2.generic_string()),
+                                 esp_brookesia::lib_utils::Path(target.generic_string()),
+                                 false
+                             );
+        passed &= require(!put_collision.has_value(), "Custom VFS no-overwrite upload overwrote existing file");
+        passed &= require(read_text_file(target) == "payload-v1", "Custom VFS collision altered existing file");
+
+        auto put_overwrite = esp_brookesia::system::core::commit_uploaded_file_vfs(
+                                 esp_brookesia::lib_utils::Path(stage3.generic_string()),
+                                 esp_brookesia::lib_utils::Path(target.generic_string()),
+                                 true
+                             );
+        passed &= require(put_overwrite.has_value(), put_overwrite ? "" :
+                          "Custom VFS overwrite upload failed: " + put_overwrite.error());
+        passed &= require(read_text_file(target) == "payload-v3-overwrite",
+                          "Custom VFS overwrite upload content mismatch");
+
+        // Failure-injection tests for FATFS EEXIST and cross-mount EXDEV:
+        // original 8-byte destination content must be preserved on every failure
+        // (allocation failure, mid-write failure, second-rename failure) and
+        // completely updated on success with no leftover backup/temp files.
+        const auto fatfs_dir = custom_root / "nested" / "sub";
+        const auto fatfs_target = fatfs_dir / "fatfs_target.bin";
+        const auto fatfs_stage_ok = temp_dir / "fatfs_ok.part";
+        const auto fatfs_stage_fail = temp_dir / "fatfs_fail.part";
+        passed &= require(
+                      write_text_file(fatfs_target, "ORIG1234") &&
+                      write_text_file(fatfs_stage_ok, "NEW_PAYLOAD_COMPLETE") &&
+                      write_text_file(fatfs_stage_fail, "SHOULD_NOT_REPLACE"),
+                      "Failed to prepare FATFS overwrite failure-injection files"
+                  );
+
+        // 1) Cross-mount EXDEV + buffer allocation failure: destination preserved.
+        {
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.rename_fn = [](const char *, const char *) -> int {
+                errno = EXDEV;
+                return -1;
+            };
+            ops.copy_fn = [](const esp_brookesia::lib_utils::Path &, const esp_brookesia::lib_utils::Path & dst, bool)
+            -> std::expected<void, std::string> {
+                return std::unexpected("Failed to allocate copy buffer for '" + dst.generic_string() + "'");
+            };
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(fatfs_stage_fail.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(!res.has_value(), "EXDEV allocation failure unexpectedly succeeded");
+            passed &= require(read_text_file(fatfs_target) == "ORIG1234",
+                              "EXDEV allocation failure corrupted original destination");
+            passed &= require(!std::filesystem::exists(upload_sibling_path_for(fatfs_target, "_st", 0)),
+                              "EXDEV allocation failure left temp file behind");
+        }
+
+        // 2) Cross-mount EXDEV + real copy_file_streaming mid-write failure:
+        //    destination preserved and exclusively-created partial file cleaned up.
+        {
+            static int g_write_calls = 0;
+            g_write_calls = 0;
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.rename_fn = [](const char *, const char *) -> int {
+                errno = EXDEV;
+                return -1;
+            };
+            ops.copy_fn = [](const esp_brookesia::lib_utils::Path & src,
+                             const esp_brookesia::lib_utils::Path & dst,
+            bool overwrite) -> std::expected<void, std::string> {
+                return esp_brookesia::system::core::copy_file_streaming_with_write(
+                    src, dst, overwrite,
+                [](int fd, const void *buf, size_t count) -> ssize_t {
+                    if (g_write_calls++ == 0 && count > 4)
+                    {
+                        return ::write(fd, buf, 4);
+                    }
+                    errno = ENOSPC;
+                    return -1;
+                }
+                );
+            };
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(fatfs_stage_fail.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(!res.has_value(), "EXDEV mid-write failure unexpectedly succeeded");
+            passed &= require(read_text_file(fatfs_target) == "ORIG1234",
+                              "EXDEV mid-write failure corrupted original destination");
+            passed &= require(!std::filesystem::exists(upload_sibling_path_for(fatfs_target, "_st", 0)),
+                              "EXDEV mid-write failure left partial temp file behind");
+        }
+
+        // 3) FATFS EEXIST + second-rename failure: backup rolled back, destination preserved.
+        {
+            static std::string g_target_str;
+            static std::string g_stage_str;
+            g_target_str = fatfs_target.generic_string();
+            g_stage_str = fatfs_stage_fail.generic_string();
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.rename_fn = [](const char *from, const char *to) -> int {
+                struct stat st {};
+                if (::stat(to, &st) == 0)
+                {
+                    errno = EEXIST;
+                    return -1;
+                }
+                if (g_stage_str == from && g_target_str == to)
+                {
+                    errno = EIO;
+                    return -1;
+                }
+                return ::rename(from, to);
+            };
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(fatfs_stage_fail.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(!res.has_value(), "FATFS EEXIST second-rename failure unexpectedly succeeded");
+            passed &= require(read_text_file(fatfs_target) == "ORIG1234",
+                              "FATFS EEXIST rollback failed to preserve original destination");
+            passed &= require(!std::filesystem::exists(upload_sibling_path_for(fatfs_target, "_bb", 0)),
+                              "FATFS EEXIST rollback left backup file behind");
+        }
+
+        // 4) FATFS EEXIST success: destination atomically swapped and backup removed.
+        {
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.rename_fn = [](const char *from, const char *to) -> int {
+                struct stat st {};
+                if (::stat(to, &st) == 0)
+                {
+                    errno = EEXIST;
+                    return -1;
+                }
+                return ::rename(from, to);
+            };
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(fatfs_stage_ok.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(res.has_value(), res ? "" : "FATFS EEXIST overwrite failed: " + res.error());
+            passed &= require(read_text_file(fatfs_target) == "NEW_PAYLOAD_COMPLETE",
+                              "FATFS EEXIST overwrite content mismatch");
+            passed &= require(!std::filesystem::exists(upload_sibling_path_for(fatfs_target, "_bb", 0)),
+                              "FATFS EEXIST overwrite left backup file behind");
+        }
+
+        // 5) Cross-mount EXDEV + FATFS EEXIST on staged swap: destination updated cleanly.
+        {
+            const auto stage_exdev = temp_dir / "fatfs_exdev.part";
+            passed &= require(write_text_file(stage_exdev, "EXDEV_UPDATED_DATA"),
+                              "Failed to prepare EXDEV+EEXIST stage file");
+            static std::string g_exdev_stage;
+            g_exdev_stage = stage_exdev.generic_string();
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.rename_fn = [](const char *from, const char *to) -> int {
+                if (g_exdev_stage == from)
+                {
+                    errno = EXDEV;
+                    return -1;
+                }
+                struct stat st {};
+                if (::stat(to, &st) == 0)
+                {
+                    errno = EEXIST;
+                    return -1;
+                }
+                return ::rename(from, to);
+            };
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(stage_exdev.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(res.has_value(), res ? "" : "EXDEV+EEXIST overwrite failed: " + res.error());
+            passed &= require(read_text_file(fatfs_target) == "EXDEV_UPDATED_DATA",
+                              "EXDEV+EEXIST overwrite content mismatch");
+            passed &= require(!std::filesystem::exists(upload_sibling_path_for(fatfs_target, "_st", 0)) &&
+                              !std::filesystem::exists(upload_sibling_path_for(fatfs_target, "_bb", 0)),
+                              "EXDEV+EEXIST overwrite left temporary/backup file behind");
+        }
+
+        // 6) Cross-mount EXDEV + O_EXCL race: another VFS writer creates the
+        //    first staging candidate after stat() returns ENOENT and before
+        //    copy_file_streaming() opens it with O_CREAT|O_EXCL. That writer's
+        //    file must NEVER be unlinked, and upload retries the next slot.
+        {
+            const auto competing_file = upload_sibling_path_for(fatfs_target, "_st", 0);
+            const auto stage_race = temp_dir / "fatfs_race.part";
+            passed &= require(
+                          write_text_file(fatfs_target, "BEFORE_RACE") &&
+                          write_text_file(stage_race, "AFTER_RACE_OK"),
+                          "Failed to prepare EXDEV O_EXCL race files"
+                      );
+            static std::string g_race_stage;
+            static std::string g_race_candidate;
+            static bool g_injected = false;
+            g_race_stage = stage_race.generic_string();
+            g_race_candidate = competing_file.generic_string();
+            g_injected = false;
+
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.stat_fn = [](const char *path, struct stat * st) -> int {
+                if (!g_injected && g_race_candidate == path)
+                {
+                    g_injected = true;
+                    // Create competing writer's file AFTER stat says ENOENT.
+                    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                    out << "OTHER_WRITER_DATA";
+                    errno = ENOENT;
+                    return -1;
+                }
+                return ::stat(path, st);
+            };
+            ops.rename_fn = [](const char *from, const char *to) -> int {
+                if (g_race_stage == from)
+                {
+                    errno = EXDEV;
+                    return -1;
+                }
+                return ::rename(from, to);
+            };
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(stage_race.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(res.has_value(), res ? "" : "EXDEV O_EXCL race retry failed: " + res.error());
+            passed &= require(read_text_file(fatfs_target) == "AFTER_RACE_OK",
+                              "EXDEV O_EXCL race did not update destination");
+            passed &= require(std::filesystem::exists(competing_file) &&
+                              read_text_file(competing_file) == "OTHER_WRITER_DATA",
+                              "EXDEV O_EXCL conflict unlinked or modified another writer's file");
+            std::filesystem::remove(competing_file, cleanup_ec);
+
+            // 6b) All candidate slots raced by other writers: must fail
+            //     without unlinking any other writer's file and keep target intact.
+            passed &= require(write_text_file(fatfs_target, "KEEP_ON_CONFLICT"),
+                              "Failed to reset destination for all-slot O_EXCL race");
+            static std::string g_race64_stage;
+            g_race64_stage = stage_race.generic_string();
+            esp_brookesia::system::core::VfsCommitOps ops64;
+            ops64.stat_fn = [](const char *path, struct stat * st) -> int {
+                if (std::string(path).find("/_st") != std::string::npos)
+                {
+                    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                    out << "OTHER64";
+                    errno = ENOENT;
+                    return -1;
+                }
+                return ::stat(path, st);
+            };
+            ops64.rename_fn = [](const char *from, const char *to) -> int {
+                if (g_race64_stage == from)
+                {
+                    errno = EXDEV;
+                    return -1;
+                }
+                return ::rename(from, to);
+            };
+            auto res64 = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                             esp_brookesia::lib_utils::Path(stage_race.generic_string()),
+                             esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                             true,
+                             ops64
+                         );
+            passed &= require(!res64.has_value(), "All-slot O_EXCL conflict unexpectedly succeeded");
+            passed &= require(read_text_file(fatfs_target) == "KEEP_ON_CONFLICT",
+                              "All-slot O_EXCL conflict modified destination");
+            for (int i = 0; i < esp_brookesia::system::core::detail::UPLOAD_SIBLING_MAX_ATTEMPTS; ++i) {
+                const auto other_path = upload_sibling_path_for(fatfs_target, "_st", i);
+                passed &= require(std::filesystem::exists(other_path) &&
+                                  read_text_file(other_path) == "OTHER64",
+                                  "All-slot O_EXCL conflict unlinked or modified competing staging file");
+                std::filesystem::remove(other_path, cleanup_ec);
+            }
+        }
+
+        // 7) Replace + rollback BOTH fail (EIO + EROFS and EXDEV + EROFS):
+        //    must stop immediately, preserve backup copy, report both errors
+        //    and backup path, and allow a subsequent retry to succeed.
+        for (int replace_err : {
+                    EIO, EXDEV
+                }) {
+            const auto stage_rb = temp_dir / ("fatfs_rb_" + std::to_string(replace_err) + ".part");
+            const auto stage_retry = temp_dir / ("fatfs_retry_" + std::to_string(replace_err) + ".part");
+            const auto expected_backup = upload_sibling_path_for(fatfs_target, "_bb", 0);
+            std::filesystem::remove(expected_backup, cleanup_ec);
+            passed &= require(
+                          write_text_file(fatfs_target, "ORIG_PRESERVED") &&
+                          write_text_file(stage_rb, "FAIL_COMMIT") &&
+                          write_text_file(stage_retry, "RETRY_SUCCEEDED"),
+                          "Failed to prepare double-fault rollback test files"
+                      );
+
+            static std::string g_rb_target;
+            static std::string g_rb_stage;
+            static std::string g_rb_backup;
+            static int g_rb_replace_errno = 0;
+            static bool g_rb_copy_called = false;
+            g_rb_target = fatfs_target.generic_string();
+            g_rb_stage = stage_rb.generic_string();
+            g_rb_backup = expected_backup.generic_string();
+            g_rb_replace_errno = replace_err;
+            g_rb_copy_called = false;
+
+            esp_brookesia::system::core::VfsCommitOps ops;
+            ops.rename_fn = [](const char *from, const char *to) -> int {
+                struct stat st {};
+                if (::stat(to, &st) == 0)
+                {
+                    errno = EEXIST;
+                    return -1;
+                }
+                if (g_rb_stage == from && g_rb_target == to)
+                {
+                    errno = g_rb_replace_errno;
+                    return -1;
+                }
+                if (g_rb_backup == from && g_rb_target == to)
+                {
+                    errno = EROFS;
+                    return -1;
+                }
+                return ::rename(from, to);
+            };
+            ops.copy_fn = [](const esp_brookesia::lib_utils::Path & src,
+                             const esp_brookesia::lib_utils::Path & dst,
+            bool overwrite) -> std::expected<void, std::string> {
+                g_rb_copy_called = true;
+                return esp_brookesia::system::core::copy_file_streaming(src, dst, overwrite);
+            };
+
+            auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                           esp_brookesia::lib_utils::Path(stage_rb.generic_string()),
+                           esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                           true,
+                           ops
+                       );
+            passed &= require(!res.has_value(), "Replace+rollback failure unexpectedly succeeded");
+            passed &= require(!g_rb_copy_called,
+                              "Rollback failure after EXDEV/EIO must stop instead of continuing to stage/copy");
+            if (!res) {
+                passed &= require(
+                              res.error().find(std::strerror(replace_err)) != std::string::npos &&
+                              res.error().find(std::strerror(EROFS)) != std::string::npos &&
+                              res.error().find(expected_backup.generic_string()) != std::string::npos,
+                              "Rollback failure message omitted replace error, rollback error, or backup path: " +
+                              res.error()
+                          );
+            }
+            passed &= require(!std::filesystem::exists(fatfs_target),
+                              "Destination unexpectedly present after failed rollback");
+            passed &= require(std::filesystem::exists(expected_backup) &&
+                              read_text_file(expected_backup) == "ORIG_PRESERVED",
+                              "Original data was not preserved at reported backup path");
+
+            // Subsequent retry after fault clears must succeed cleanly without
+            // colliding with or clobbering the preserved backup file.
+            auto retry_res = esp_brookesia::system::core::commit_uploaded_file_vfs(
+                                 esp_brookesia::lib_utils::Path(stage_retry.generic_string()),
+                                 esp_brookesia::lib_utils::Path(fatfs_target.generic_string()),
+                                 true
+                             );
+            passed &= require(retry_res.has_value(),
+                              retry_res ? "" : "Retry after failed rollback failed: " + retry_res.error());
+            passed &= require(read_text_file(fatfs_target) == "RETRY_SUCCEEDED",
+                              "Retry after failed rollback did not write new destination");
+            passed &= require(read_text_file(expected_backup) == "ORIG_PRESERVED",
+                              "Retry clobbered preserved backup file");
+            std::filesystem::remove(expected_backup, cleanup_ec);
+        }
+
+        // 8) Target filename at NAME_MAX (255 chars): short sibling names must
+        //    work for FATFS EEXIST overwrite, EEXIST rollback, EXDEV overwrite,
+        //    and EXDEV mid-write failure without hitting ENAMETOOLONG.
+        {
+            const auto lfn_dir = custom_root / "lfn_max";
+            std::filesystem::create_directories(lfn_dir, cleanup_ec);
+            const auto max_name_target = lfn_dir / std::string(255, 'a');
+            const auto lfn_stage_1 = temp_dir / "lfn_1.part";
+            const auto lfn_stage_2 = temp_dir / "lfn_2.part";
+            const auto lfn_stage_3 = temp_dir / "lfn_3.part";
+            const auto lfn_stage_4 = temp_dir / "lfn_4.part";
+            passed &= require(
+                          write_text_file(max_name_target, "LFN_ORIG") &&
+                          write_text_file(lfn_stage_1, "LFN_EEXIST_OK") &&
+                          write_text_file(lfn_stage_2, "LFN_ROLLBACK") &&
+                          write_text_file(lfn_stage_3, "LFN_EXDEV_OK") &&
+                          write_text_file(lfn_stage_4, "LFN_EXDEV_FAIL"),
+                          "Failed to prepare 255-char filename test files"
+                      );
+
+            // 8a) FATFS EEXIST overwrite success
+            {
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *from, const char *to) -> int {
+                    struct stat st {};
+                    if (::stat(to, &st) == 0)
+                    {
+                        errno = EEXIST;
+                        return -1;
+                    }
+                    return ::rename(from, to);
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(lfn_stage_1.generic_string()),
+                               esp_brookesia::lib_utils::Path(max_name_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(res.has_value(), res ? "" : "255-char FATFS EEXIST overwrite failed: " + res.error());
+                passed &= require(read_text_file(max_name_target) == "LFN_EEXIST_OK",
+                                  "255-char FATFS EEXIST overwrite content mismatch");
+                passed &= require(!std::filesystem::exists(upload_sibling_path_for(max_name_target, "_bb", 0)),
+                                  "255-char FATFS EEXIST overwrite left backup file");
+            }
+
+            // 8b) FATFS EEXIST rollback on second-rename failure
+            {
+                static std::string g_lfn_target;
+                static std::string g_lfn_stage;
+                g_lfn_target = max_name_target.generic_string();
+                g_lfn_stage = lfn_stage_2.generic_string();
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *from, const char *to) -> int {
+                    struct stat st {};
+                    if (::stat(to, &st) == 0)
+                    {
+                        errno = EEXIST;
+                        return -1;
+                    }
+                    if (g_lfn_stage == from && g_lfn_target == to)
+                    {
+                        errno = EIO;
+                        return -1;
+                    }
+                    return ::rename(from, to);
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(lfn_stage_2.generic_string()),
+                               esp_brookesia::lib_utils::Path(max_name_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(!res.has_value(), "255-char FATFS EEXIST failure unexpectedly succeeded");
+                passed &= require(read_text_file(max_name_target) == "LFN_EEXIST_OK",
+                                  "255-char FATFS EEXIST rollback failed to restore original");
+                passed &= require(!std::filesystem::exists(upload_sibling_path_for(max_name_target, "_bb", 0)),
+                                  "255-char FATFS EEXIST rollback left backup file");
+            }
+
+            // 8c) Cross-mount EXDEV + FATFS EEXIST overwrite success
+            {
+                static std::string g_lfn_exdev_stage;
+                g_lfn_exdev_stage = lfn_stage_3.generic_string();
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *from, const char *to) -> int {
+                    if (g_lfn_exdev_stage == from)
+                    {
+                        errno = EXDEV;
+                        return -1;
+                    }
+                    struct stat st {};
+                    if (::stat(to, &st) == 0)
+                    {
+                        errno = EEXIST;
+                        return -1;
+                    }
+                    return ::rename(from, to);
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(lfn_stage_3.generic_string()),
+                               esp_brookesia::lib_utils::Path(max_name_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(res.has_value(), res ? "" : "255-char EXDEV+EEXIST overwrite failed: " + res.error());
+                passed &= require(read_text_file(max_name_target) == "LFN_EXDEV_OK",
+                                  "255-char EXDEV+EEXIST overwrite content mismatch");
+                passed &= require(!std::filesystem::exists(upload_sibling_path_for(max_name_target, "_st", 0)) &&
+                                  !std::filesystem::exists(upload_sibling_path_for(max_name_target, "_bb", 0)),
+                                  "255-char EXDEV+EEXIST left temporary/backup file");
+            }
+
+            // 8d) Cross-mount EXDEV + mid-write failure: preserves 255-char file & cleans temp
+            {
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *, const char *) -> int {
+                    errno = EXDEV;
+                    return -1;
+                };
+                ops.copy_fn = [](const esp_brookesia::lib_utils::Path & src,
+                                 const esp_brookesia::lib_utils::Path & dst,
+                bool overwrite) -> std::expected<void, std::string> {
+                    return esp_brookesia::system::core::copy_file_streaming_with_write(
+                        src, dst, overwrite,
+                    [](int, const void *, size_t) -> ssize_t {
+                        errno = ENOSPC;
+                        return -1;
+                    }
+                    );
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(lfn_stage_4.generic_string()),
+                               esp_brookesia::lib_utils::Path(max_name_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(!res.has_value(), "255-char EXDEV mid-write failure unexpectedly succeeded");
+                passed &= require(read_text_file(max_name_target) == "LFN_EXDEV_OK",
+                                  "255-char EXDEV mid-write failure corrupted original");
+                passed &= require(!std::filesystem::exists(upload_sibling_path_for(max_name_target, "_st", 0)),
+                                  "255-char EXDEV mid-write failure left temp file");
+            }
+        }
+
+        // 9) Per-destination sibling namespace: preseeding every legacy shared
+        //    short name (_bsb0..63 / _bst0..63) and the first hash-derived
+        //    candidates must not block an unrelated target, and EXDEV staging
+        //    to a destination named like a legacy staging candidate (_BST0)
+        //    must not publish the destination before the copy completes.
+        {
+            const auto ns_dir = custom_root / "sibling_ns";
+            std::filesystem::create_directories(ns_dir, cleanup_ec);
+            const auto ns_target = ns_dir / "ordinary.bin";
+            const auto ns_stage_1 = temp_dir / "ns_1.part";
+            const auto ns_stage_2 = temp_dir / "ns_2.part";
+            bool preseeded = write_text_file(ns_target, "NS_ORIG") &&
+                             write_text_file(ns_stage_1, "NS_EEXIST_OK") &&
+                             write_text_file(ns_stage_2, "NS_EXDEV_OK");
+            for (int i = 0; i < 64 && preseeded; ++i) {
+                preseeded = write_text_file(ns_dir / ("_bsb" + std::to_string(i)), "KEEP_BSB") &&
+                            write_text_file(ns_dir / ("_bst" + std::to_string(i)), "KEEP_BST");
+            }
+            for (int i = 0; i < 4 && preseeded; ++i) {
+                preseeded = write_text_file(upload_sibling_path_for(ns_target, "_bb", i), "KEEP_BSB_CAND") &&
+                            write_text_file(upload_sibling_path_for(ns_target, "_st", i), "KEEP_BST_CAND");
+            }
+            passed &= require(preseeded, "Failed to prepare sibling-namespace preseed files");
+
+            // 9a) FATFS EEXIST branch succeeds despite preseeded candidates.
+            {
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *from, const char *to) -> int {
+                    struct stat st {};
+                    if (::stat(to, &st) == 0)
+                    {
+                        errno = EEXIST;
+                        return -1;
+                    }
+                    return ::rename(from, to);
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(ns_stage_1.generic_string()),
+                               esp_brookesia::lib_utils::Path(ns_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(res.has_value(), res ? "" : "Preseeded-namespace EEXIST overwrite failed: " + res.error());
+                passed &= require(read_text_file(ns_target) == "NS_EEXIST_OK",
+                                  "Preseeded-namespace EEXIST overwrite content mismatch");
+                passed &= require(!std::filesystem::exists(upload_sibling_path_for(ns_target, "_bb", 4)),
+                                  "Preseeded-namespace EEXIST overwrite left backup file");
+            }
+
+            // 9b) Cross-mount EXDEV branch succeeds despite preseeded candidates.
+            {
+                static std::string g_ns_stage;
+                g_ns_stage = ns_stage_2.generic_string();
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *from, const char *to) -> int {
+                    if (g_ns_stage == from)
+                    {
+                        errno = EXDEV;
+                        return -1;
+                    }
+                    struct stat st {};
+                    if (::stat(to, &st) == 0)
+                    {
+                        errno = EEXIST;
+                        return -1;
+                    }
+                    return ::rename(from, to);
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(ns_stage_2.generic_string()),
+                               esp_brookesia::lib_utils::Path(ns_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(res.has_value(), res ? "" : "Preseeded-namespace EXDEV overwrite failed: " + res.error());
+                passed &= require(read_text_file(ns_target) == "NS_EXDEV_OK",
+                                  "Preseeded-namespace EXDEV overwrite content mismatch");
+                passed &= require(!std::filesystem::exists(upload_sibling_path_for(ns_target, "_st", 4)) &&
+                                  !std::filesystem::exists(upload_sibling_path_for(ns_target, "_bb", 4)),
+                                  "Preseeded-namespace EXDEV overwrite left temporary/backup file");
+            }
+            passed &= require(read_text_file(ns_dir / "_bsb0") == "KEEP_BSB" &&
+                              read_text_file(ns_dir / "_bst63") == "KEEP_BST" &&
+                              read_text_file(upload_sibling_path_for(ns_target, "_bb", 0)) == "KEEP_BSB_CAND" &&
+                              read_text_file(upload_sibling_path_for(ns_target, "_st", 3)) == "KEEP_BST_CAND",
+                              "Preseeded sibling-namespace files were modified");
+
+            // 9c) EXDEV staging to a not-yet-existing destination whose name
+            //     case-insensitively equals a legacy staging candidate
+            //     (_BST0): the destination must stay absent while the staged
+            //     copy is in flight, since FATFS would resolve the staging
+            //     name to the destination itself.
+            {
+                const auto case_target = ns_dir / "_BST0";
+                const auto case_stage = temp_dir / "ns_case.part";
+                passed &= require(write_text_file(case_stage, "CASE_OK_DATA"),
+                                  "Failed to prepare case-insensitive staging test file");
+                static std::string g_case_stage;
+                static std::string g_case_target;
+                static bool g_dest_absent_during_copy = false;
+                static bool g_candidate_differs_case_insensitive = false;
+                g_case_stage = case_stage.generic_string();
+                g_case_target = case_target.generic_string();
+                g_dest_absent_during_copy = false;
+                g_candidate_differs_case_insensitive = false;
+                esp_brookesia::system::core::VfsCommitOps ops;
+                ops.rename_fn = [](const char *from, const char *to) -> int {
+                    if (g_case_stage == from)
+                    {
+                        errno = EXDEV;
+                        return -1;
+                    }
+                    return ::rename(from, to);
+                };
+                ops.copy_fn = [](const esp_brookesia::lib_utils::Path & src,
+                                 const esp_brookesia::lib_utils::Path & dst,
+                bool overwrite) -> std::expected<void, std::string> {
+                    g_candidate_differs_case_insensitive =
+                    !esp_brookesia::system::core::detail::paths_equal_case_insensitive(
+                        dst, esp_brookesia::lib_utils::Path(g_case_target));
+                    return esp_brookesia::system::core::copy_file_streaming_with_write(
+                        src, dst, overwrite,
+                    [](int fd, const void *buf, size_t count) -> ssize_t {
+                        g_dest_absent_during_copy = !std::filesystem::exists(g_case_target);
+                        return ::write(fd, buf, count);
+                    }
+                    );
+                };
+                auto res = esp_brookesia::system::core::commit_uploaded_file_vfs_with_ops(
+                               esp_brookesia::lib_utils::Path(case_stage.generic_string()),
+                               esp_brookesia::lib_utils::Path(case_target.generic_string()),
+                               true,
+                               ops
+                           );
+                passed &= require(res.has_value(), res ? "" : "Case-insensitive _BST0 EXDEV commit failed: " + res.error());
+                passed &= require(g_candidate_differs_case_insensitive,
+                                  "Staging candidate case-insensitively equals destination _BST0");
+                passed &= require(g_dest_absent_during_copy,
+                                  "Destination _BST0 became visible before staged copy completed");
+                passed &= require(read_text_file(case_target) == "CASE_OK_DATA",
+                                  "Case-insensitive _BST0 EXDEV commit content mismatch");
+            }
+
+            // 9d) Case-insensitive path comparison helper semantics.
+            passed &= require(
+                          esp_brookesia::system::core::detail::paths_equal_case_insensitive(
+                              esp_brookesia::lib_utils::Path("/x/_BST0"), esp_brookesia::lib_utils::Path("/x/_bst0")) &&
+                          !esp_brookesia::system::core::detail::paths_equal_case_insensitive(
+                              esp_brookesia::lib_utils::Path("/x/_bst0"), esp_brookesia::lib_utils::Path("/x/_bst1")),
+                          "Case-insensitive path comparison helper mismatch");
+
+            // 9e) Candidate names fit the minimum FATFS LFN limit (12 chars)
+            //     and the 8.3 SFN form (8-char body + 3-char extension) for
+            //     every attempt, independent of destination basename length.
+            {
+                const auto sibling_0 = upload_sibling_path_for(ns_target, "_bb", 0).filename().string();
+                const auto sibling_last = upload_sibling_path_for(ns_target, "_st", 999).filename().string();
+                const auto sibling_long_dest =
+                    upload_sibling_path_for(custom_root / "lfn_max" / std::string(255, 'a'), "_bb", 7).filename().string();
+                passed &= require(sibling_0.size() == 12 && sibling_last.size() == 12 && sibling_long_dest.size() == 12,
+                                  "Upload sibling name exceeds 12 chars: " + sibling_0 + " / " + sibling_last);
+            }
+        }
+
+        std::filesystem::remove_all(custom_root, cleanup_ec);
+    }
 
     const auto commit_failure_bpk = storage_root / "update-commit-failure.bpk";
     passed &= require(create_runtime_bpk(commit_failure_bpk, "3.0.1"), "Failed to create commit failure BPK");
@@ -1682,6 +2493,97 @@ bool run_tests()
     }
 
     passed &= run_package_lifecycle_tests(system, *storage, temporary_directory.get_path());
+
+    // Verify TaskScheduler::stop() wakes a worker blocked in run_task_sync()
+    // when its cross-group GUI task is still queued behind an active GUI task.
+    {
+        auto scheduler = std::make_shared<esp_brookesia::lib_utils::TaskScheduler>();
+        esp_brookesia::lib_utils::TaskScheduler::StartConfig start_cfg{
+            .worker_configs = {
+                {.name = "sync_w0"},
+                {.name = "sync_w1"},
+            },
+            .worker_poll_interval_ms = 2,
+        };
+        passed &= require(scheduler->start(start_cfg), "Failed to start TaskScheduler for run_task_sync shutdown test");
+        passed &= require(
+                      scheduler->configure_group(
+                          esp_brookesia::system::core::SYSTEM_GUI_TASK_GROUP,
+        {.enable_serial_execution = true}
+                      ),
+        "Failed to configure GUI serial group"
+                  );
+        passed &= require(
+                      scheduler->configure_group(
+                          esp_brookesia::system::core::SYSTEM_APP_TASK_GROUP,
+        {.enable_serial_execution = true}
+                      ),
+        "Failed to configure APP serial group"
+                  );
+
+        std::atomic<bool> gui_blocker_started{false};
+        std::atomic<bool> app_worker_entered{false};
+        std::atomic<int> sync_result{0};
+
+        passed &= require(
+                      scheduler->post(
+        [&]() {
+            gui_blocker_started.store(true);
+            // Block the GUI serial strand until TaskScheduler::stop() interrupts workers.
+            for (int i = 0; i < 1000; ++i) {
+                boost::this_thread::sleep_for(boost::chrono::milliseconds(10));
+            }
+        },
+        nullptr,
+        esp_brookesia::system::core::SYSTEM_GUI_TASK_GROUP
+                      ),
+        "Failed to post GUI blocker task"
+                  );
+        while (!gui_blocker_started.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        passed &= require(
+                      scheduler->post(
+        [&]() {
+            app_worker_entered.store(true);
+            int value = esp_brookesia::system::core::detail::run_scheduler_task_sync<int>(
+                            *scheduler,
+                            esp_brookesia::system::core::SYSTEM_GUI_TASK_GROUP,
+            []() {
+                return 42;
+            },
+            -1
+                        );
+            sync_result.store(value);
+        },
+        nullptr,
+        esp_brookesia::system::core::SYSTEM_APP_TASK_GROUP
+                      ),
+        "Failed to post APP worker sync task"
+                  );
+        while (!app_worker_entered.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        // Give the APP worker a brief moment to post the GUI task and enter wait().
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+        auto stop_future = std::async(std::launch::async, [&scheduler]() {
+            scheduler->stop();
+        });
+        const auto stop_status = stop_future.wait_for(std::chrono::seconds(3));
+        passed &= require(
+                      stop_status == std::future_status::ready,
+                      "TaskScheduler::stop() deadlocked while worker waited in run_task_sync()"
+                  );
+        if (stop_status == std::future_status::ready) {
+            stop_future.get();
+            passed &= require(
+                          sync_result.load() == -1,
+                          "Canceled run_task_sync() did not return post_error_result"
+                      );
+        }
+    }
 
     system.deinit();
     passed &= run_restart_tests(temporary_directory.get_path());

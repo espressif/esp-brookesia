@@ -3,6 +3,9 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -28,12 +31,24 @@ esp_codec_dev_handle_t get_codec_handle(void *handles)
 
 audio::CodecRecorderIface::Info generate_info()
 {
+    float general_gain = 0.0F;
+    {
+        const char *gain_str = BROOKESIA_HAL_ADAPTOR_AUDIO_CODEC_RECORDER_GENERAL_GAIN;
+        char *parse_end = nullptr;
+        errno = 0;
+        const float parsed = std::strtof(gain_str, &parse_end);
+        if ((errno == 0) && (parse_end != gain_str) && (*parse_end == '\0') && std::isfinite(parsed)) {
+            general_gain = parsed;
+        } else {
+            BROOKESIA_LOGE("Invalid general gain config: %1%", gain_str);
+        }
+    }
     audio::CodecRecorderIface::Info info = {
         .bits = BROOKESIA_HAL_ADAPTOR_AUDIO_CODEC_RECORDER_BITS,
         .channels = BROOKESIA_HAL_ADAPTOR_AUDIO_CODEC_RECORDER_CHANNELS,
         .sample_rate = BROOKESIA_HAL_ADAPTOR_AUDIO_CODEC_RECORDER_SAMPLE_RATE,
         .mic_layout = BROOKESIA_HAL_ADAPTOR_AUDIO_CODEC_RECORDER_MIC_LAYOUT,
-        .general_gain = std::stof(BROOKESIA_HAL_ADAPTOR_AUDIO_CODEC_RECORDER_GENERAL_GAIN),
+        .general_gain = general_gain,
         .channel_gains = {},
     };
     auto result = BROOKESIA_DESCRIBE_JSON_DESERIALIZE(

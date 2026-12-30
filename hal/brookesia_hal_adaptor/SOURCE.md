@@ -14,6 +14,7 @@ dependency.
 | `esp_board_manager_adc_idf6.patch` | [`espressif/esp_board_manager` 0.5.15](https://components.espressif.com/components/espressif/esp_board_manager/versions/0.5.15), repository commit `cbee842b9eb75cf86b731f1933f71adee9e41d7f`, `peripherals/periph_adc/periph_adc.c` | `LicenseRef-Espressif-Modified-MIT` |
 | `esp_codec_dev_adc_idf6.patch` | [`espressif/esp_codec_dev` 1.5.11](https://components.espressif.com/components/espressif/esp_codec_dev/versions/1.5.11), `platform/audio_codec_data_adc.c` | Apache-2.0 |
 | `esp_sr_2_5_3_compile_req.yml` | [`espressif/esp-sr` 2.5.5](https://components.espressif.com/components/espressif/esp-sr/versions/2.5.5), `tool/esp-sr-req.yml`; compile-requirement metadata backported for the unchanged SR 2.5.3 models | `LicenseRef-Espressif-Modified-MIT` |
+| `esp_sr_2_5_3_strip_req.yml` | Derived from `esp_sr_2_5_3_compile_req.yml` for projects locally overriding `esp-dl` to `>= 3.3.16` (`cmake/strip.cmake` + `CONFIG_ESPDL_COMPILE_STRIP=y`) | `LicenseRef-Espressif-Modified-MIT` |
 
 media_lib_sal 1.0.2 contains the upstream ESP-IDF 6 TLS fix; its former local patch is retired.
 

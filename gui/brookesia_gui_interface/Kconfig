@@ -1,4 +1,29 @@
 menu "ESP-Brookesia: GUI Interface Configurations"
+
+    config BROOKESIA_GUI_INTERFACE_NO_EXCEPTIONS
+        bool "Build without C++ exceptions"
+        default n
+        help
+            Compile this component with -fno-exceptions on ESP-IDF to reduce
+            firmware size (RTTI remains enabled so public polymorphic types
+            such as MemoryDataStore retain typeinfo for RTTI callers). The
+            component's APIs are std::expected/error_code based; when enabled,
+            allocation failures abort instead of throwing. Disabled by default
+            to keep the standard ESP-IDF exception model for this component.
+
+    config BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
+        bool "Validate documents at load time"
+        default y
+        help
+            Run the document validator (structure, references, styles,
+            flows, fonts) whenever a document is parsed or (re)loaded.
+            Kept enabled by default: it turns malformed documents into
+            clean load errors instead of later runtime failures.
+            Disable only for firmware that ships pre-validated assets and
+            prefers the flash saving of excluding validator.cpp; invalid
+            documents will then fail later (or render incorrectly) instead
+            of being rejected at load.
+
     choice BROOKESIA_GUI_INTERFACE_RUNTIME_MODE
         prompt "JSON UI runtime inclusion"
         default BROOKESIA_GUI_INTERFACE_RUNTIME_FULL

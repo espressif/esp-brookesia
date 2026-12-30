@@ -7,7 +7,9 @@ set(component_pc_config_compile_definitions "")
 if(EMSCRIPTEN)
     set(BROOKESIA_LIB_UTILS_WASM_SINGLE_THREAD_SCHEDULER ON CACHE BOOL
         "Use browser single-thread TaskScheduler backend" FORCE)
-    list(REMOVE_ITEM COMPONENT_SRCS_CPP "${COMPONENT_SRC_DIR}/task_scheduler.cpp")
+    list(REMOVE_ITEM COMPONENT_SRCS_CPP
+        "${COMPONENT_SRC_DIR}/task_scheduler.cpp"
+        "${COMPONENT_SRC_DIR}/no_exceptions.cpp")
     list(APPEND COMPONENT_SRCS_CPP "${COMPONENT_DIR}/wasm_shims/task_scheduler_wasm.cpp")
     list(APPEND COMPONENT_SRCS_CPP "${COMPONENT_DIR}/wasm_shims/boost_json_wasm.cpp")
 else()

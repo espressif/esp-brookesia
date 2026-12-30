@@ -120,6 +120,8 @@ struct NetworkStatus {
  */
 class ConnectivityIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(ConnectivityIface, Interface)
+
     static constexpr const char *NAME = "NetworkConnectivity";
 
     ConnectivityIface()

@@ -109,6 +109,8 @@ struct DecoderConfig {
  */
 class EncoderIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(EncoderIface, Interface)
+
     static constexpr const char *NAME = "VideoEncoder";
 
     static std::string get_default_instance_name(size_t id)
@@ -151,6 +153,8 @@ public:
  */
 class DecoderIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(DecoderIface, Interface)
+
     static constexpr const char *NAME = "VideoDecoder";
 
     static std::string get_default_instance_name(size_t id)

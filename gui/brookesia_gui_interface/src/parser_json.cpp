@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "brookesia/lib_utils/path.hpp"
+#include <unordered_set>
 #include "private/parser_impl.hpp"
 #include "private/gui_json_storage.hpp"
 #include "brookesia/lib_utils/platform.hpp"
@@ -27,9 +29,9 @@ bool can_read_text_on_caller()
     return esp_brookesia::lib_utils::can_read_local_files();
 }
 
-std::expected<std::string, std::string> read_text_file_local(const std::filesystem::path &path)
+std::expected<std::string, std::string> read_text_file_local(const esp_brookesia::lib_utils::Path &path)
 {
-    std::ifstream input(path, std::ios::binary);
+    std::ifstream input(path.generic_string(), std::ios::binary);
     if (!input) {
         return std::unexpected("Failed to open file: " + path.generic_string());
     }
@@ -63,7 +65,7 @@ std::expected<std::string, std::string> read_text_file_local(const std::filesyst
 
 } // namespace
 
-std::shared_ptr<AssetBundle> open_asset_bundle(const std::filesystem::path &root_dir)
+std::shared_ptr<AssetBundle> open_asset_bundle(const esp_brookesia::lib_utils::Path &root_dir)
 {
 #if BROOKESIA_GUI_INTERFACE_ENABLE_ASSET_BUNDLE
     if (!can_read_text_on_caller()) {
@@ -85,7 +87,7 @@ std::shared_ptr<AssetBundle> open_asset_bundle(const std::filesystem::path &root
 }
 
 std::expected<std::string, std::string> read_text_file(
-    const std::filesystem::path &path, const AssetBundle *bundle)
+    const esp_brookesia::lib_utils::Path &path, const AssetBundle *bundle)
 {
     BROOKESIA_LOG_TRACE_GUARD();
 
@@ -128,7 +130,7 @@ std::expected<std::string, std::string> read_text_file(
     return std::move(result).value();
 }
 
-std::expected<std::vector<std::string>, std::string> read_text_files(const std::vector<std::filesystem::path> &paths)
+std::expected<std::vector<std::string>, std::string> read_text_files(const std::vector<esp_brookesia::lib_utils::Path> &paths)
 {
     std::vector<std::string> contents(paths.size());
     if (paths.empty()) {
@@ -190,7 +192,7 @@ std::expected<std::vector<std::string>, std::string> read_text_files(const std::
 }
 
 std::expected<boost::json::value, std::string> parse_json_text(
-    const std::filesystem::path &path,
+    const esp_brookesia::lib_utils::Path &path,
     const std::string &text)
 {
     const auto start = ParserProfileClock::now();
@@ -211,13 +213,13 @@ std::expected<boost::json::value, std::string> parse_json_text(
     return value;
 }
 
-std::filesystem::path resolve_path(
-    const std::filesystem::path &base_dir, const std::string &path_string)
+esp_brookesia::lib_utils::Path resolve_path(
+    const esp_brookesia::lib_utils::Path &base_dir, const std::string &path_string)
 {
     if (path_string.size() >= 2 &&
             std::isalpha(static_cast<unsigned char>(path_string[0])) != 0 &&
             path_string[1] == ':') {
-        return std::filesystem::path(path_string).lexically_normal();
+        return esp_brookesia::lib_utils::Path(path_string).lexically_normal();
     }
     return (base_dir / path_string).lexically_normal();
 }
@@ -375,8 +377,8 @@ const boost::json::value *find_child_value(const boost::json::object &object, st
 std::expected<void, std::string> append_root_asset_entries(
     const boost::json::object &object,
     std::string_view key,
-    const std::filesystem::path &base_dir,
-    boost::unordered_flat_set<std::string> &loaded_paths,
+    const esp_brookesia::lib_utils::Path &base_dir,
+    std::unordered_set<std::string> &loaded_paths,
     std::vector<std::string> *dependency_files,
     std::vector<RootAssetEntry> &ordered_entries,
     std::string_view inline_entry_label,
@@ -488,7 +490,7 @@ std::expected<void, std::string> append_root_asset_entries(
             continue;
         }
 
-        std::vector<std::filesystem::path> batch_paths;
+        std::vector<esp_brookesia::lib_utils::Path> batch_paths;
         std::vector<size_t> batch_indices;
         while (pending_index < pending_entries.size() && pending_entries[pending_index].file_backed) {
             if (batch_paths.size() >= kRootAssetReadBatchMaxFiles) {

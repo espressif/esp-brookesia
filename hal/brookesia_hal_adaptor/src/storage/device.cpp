@@ -136,7 +136,7 @@ void StorageDevice::deinit_key_value()
         return;
     }
 
-    if (auto iface = std::dynamic_pointer_cast<StorageKeyValueNvsImpl>(it->second)) {
+    if (auto iface = cast_interface<StorageKeyValueNvsImpl>(it->second)) {
         iface->deinit();
     }
     interfaces_.erase(it);

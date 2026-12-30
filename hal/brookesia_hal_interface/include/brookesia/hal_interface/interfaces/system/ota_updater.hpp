@@ -25,6 +25,8 @@ namespace esp_brookesia::hal::system {
  */
 class OtaUpdaterIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(OtaUpdaterIface, Interface)
+
     static constexpr const char *NAME = "SystemOtaUpdater";  ///< Interface registry name.
 
     /**

@@ -1,4 +1,16 @@
 menu "ESP-Brookesia: System Core Configurations"
+
+    config BROOKESIA_SYSTEM_CORE_NO_EXCEPTIONS
+        bool "Build without C++ exceptions"
+        default n
+        help
+            Compile this component with -fno-exceptions on ESP-IDF to reduce
+            firmware size (RTTI stays enabled for downstream subclasses of
+            System/IApp/IAppProvider). The component's APIs are
+            std::expected/error_code based; when enabled, allocation failures
+            and exceptions escaping user callbacks abort instead of throwing.
+            Disabled by default to keep the standard ESP-IDF exception model
+            for this component.
     config BROOKESIA_SYSTEM_CORE_ENABLE_GSP_BACKEND
         bool
         default n

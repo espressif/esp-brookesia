@@ -8,6 +8,15 @@ idf_component_register(
     REQUIRES ${COMPONENT_REQUIRES}
     PRIV_REQUIRES ${COMPONENT_PRIV_REQUIRES}
 )
+
+# ESP-IDF profile: compile without C++ exceptions (no try/catch in this
+# component's ESP sources; error paths are ESP_ERR based). Keep RTTI enabled so
+# public polymorphic types (e.g. service::Device : public ServiceBase) retain
+# typeinfo for RTTI callers.
+if(CONFIG_BROOKESIA_SERVICE_DEVICE_NO_EXCEPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -fno-exceptions)
+endif()
+
 if(CONFIG_BROOKESIA_SERVICE_DEVICE_ENABLE_AUTO_REGISTER)
     set(BROOKESIA_SERVICE_DEVICE_PLUGIN_SYMBOL service_device_symbol)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE

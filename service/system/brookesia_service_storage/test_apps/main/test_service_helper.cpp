@@ -3,6 +3,15 @@
  *
  * SPDX-License-Identifier: CC0-1.0
  */
+#if !defined(ESP_PLATFORM)
+#include <atomic>
+#include <fstream>
+#include <thread>
+#include <unistd.h>
+namespace esp_brookesia::service::detail {
+void set_fs_before_exec_hook_for_test(void (*hook)(const char *op, const char *from_path, const char *to_path));
+} // namespace esp_brookesia::service::detail
+#endif
 #include "brookesia/lib_utils.hpp"
 #include "brookesia/lib_utils/test_adapter.hpp"
 #include "brookesia/service_manager.hpp"
@@ -655,6 +664,296 @@ BROOKESIA_TEST_CASE(
         auto result = StorageHelper::erase_keys(test_namespace, {}, CALL_FUNCTION_SYNC_TIMEOUT_MS);
         TEST_ASSERT_TRUE_MESSAGE(result.has_value(), result.has_value() ? "Failed to erase keys" : ("Failed to erase keys: " + result.error()).c_str());
     }
+}
+
+BROOKESIA_TEST_CASE(
+    helper_fs_trailing_slash_directory_semantics,
+    "Test Storage Helper - trailing slash preserves directory semantics",
+    "[service][storage][helper][fs][trailing_slash]"
+)
+{
+    BROOKESIA_TIME_PROFILER_SCOPE("test_storage_helper_fs_trailing_slash");
+    BROOKESIA_LOGI("=== Test Storage Helper - trailing slash directory semantics ===");
+
+    TEST_ASSERT_TRUE_MESSAGE(startup(), "Failed to startup");
+    lib_utils::FunctionGuard shutdown_guard([]() {
+        shutdown();
+    });
+
+    auto fs_list = StorageHelper::call_function_sync<boost::json::array>(
+                       StorageHelper::FunctionId::GetFileSystems, CALL_FUNCTION_SYNC_TIMEOUT_MS
+                   );
+    if (!fs_list || fs_list->empty()) {
+        BROOKESIA_LOGW("No file systems exposed by HAL; skipping trailing-slash FS test");
+        return;
+    }
+
+    std::string fs_root;
+    for (const auto &entry : *fs_list) {
+        if (!entry.is_object()) {
+            continue;
+        }
+        const auto &obj = entry.as_object();
+        const auto *supports_dirs = obj.if_contains("supports_directories");
+        if (supports_dirs != nullptr && supports_dirs->is_bool() && !supports_dirs->as_bool()) {
+            continue;
+        }
+        if (const auto *root = obj.if_contains("root_path"); root != nullptr && root->is_string() &&
+                !root->as_string().empty()) {
+            fs_root = std::string(root->as_string());
+            break;
+        }
+        if (const auto *mp = obj.if_contains("mount_point"); mp != nullptr && mp->is_string() &&
+                !mp->as_string().empty()) {
+            fs_root = std::string(mp->as_string());
+            break;
+        }
+    }
+    if (fs_root.empty()) {
+        BROOKESIA_LOGW("No directory-capable file system root found; skipping trailing-slash FS test");
+        return;
+    }
+    while (fs_root.size() > 1 && fs_root.back() == '/') {
+        fs_root.pop_back();
+    }
+
+    const std::string base_dir = fs_root + "/trailing_slash_test";
+    const std::string file_path = base_dir + "/sample.txt";
+    const std::string file_with_slash = file_path + "/";
+    const std::string file_with_dot = file_path + "/.";
+    const std::string real_dir = base_dir + "/real_dir";
+    const std::string real_dir_with_slash = real_dir + "/";
+    const std::string renamed_dir = base_dir + "/renamed_dir";
+
+    (void)StorageHelper::fs_remove(base_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+    lib_utils::FunctionGuard cleanup_guard([&]() {
+        (void)StorageHelper::fs_remove(base_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+    });
+
+    // Create regular file and real directory.
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_write_text(file_path, "original-content", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "Failed to write test file"
+    );
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_mkdir(real_dir_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "Failed to create real directory with trailing slash"
+    );
+
+    // Trailing slash on an existing regular file must fail and preserve original content.
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_stat(file_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSStat on regular file with trailing slash must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_stat(file_with_dot, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSStat on regular file with trailing '/.' must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_read_text(file_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSReadText on regular file with trailing slash must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_write_text(file_with_slash, "clobbered", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSWriteText on regular file with trailing slash must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_remove(file_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRemove on regular file with trailing slash must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_rename(file_with_slash, base_dir + "/moved.txt", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRename from regular file with trailing slash must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_rename(file_path, base_dir + "/moved_dir/", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRename from regular file to trailing-slash destination must fail"
+    );
+    TEST_ASSERT_FALSE_MESSAGE(
+        StorageHelper::fs_write_text(base_dir + "/nonexistent/", "data", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSWriteText to non-existent trailing-slash path must fail"
+    );
+
+    // Original file must still exist untouched with original content.
+    auto read_back = StorageHelper::fs_read_text(file_path, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+    TEST_ASSERT_TRUE_MESSAGE(read_back.has_value(), "Original regular file should still be readable");
+    TEST_ASSERT_EQUAL_STRING("original-content", read_back->c_str());
+
+    // Standard path operations on regular file and real directory work as expected.
+    auto dir_stat = StorageHelper::fs_stat(real_dir_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+    TEST_ASSERT_TRUE_MESSAGE(dir_stat.has_value() && dir_stat->exists &&
+                             dir_stat->type == StorageHelper::FileType::Directory,
+                             "FSStat on real directory with trailing slash should succeed");
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_list(real_dir_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSList on real directory with trailing slash should succeed"
+    );
+#if defined(ESP_PLATFORM)
+    // Support boundary: directory-qualified rename is explicitly rejected on
+    // ESP VFS (FATFS rename cannot atomically enforce the directory
+    // constraint); the same move with plain paths remains supported.
+    auto reject_result = StorageHelper::fs_rename(real_dir_with_slash, renamed_dir + "/", CALL_FUNCTION_SYNC_TIMEOUT_MS);
+    TEST_ASSERT_FALSE_MESSAGE(
+        reject_result.has_value(),
+        "FSRename with trailing slash must be explicitly rejected on ESP VFS"
+    );
+    TEST_ASSERT_TRUE_MESSAGE(
+        !reject_result && reject_result.error().find("not supported") != std::string::npos,
+        "ESP trailing-slash rename rejection must state it is not supported"
+    );
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_rename(real_dir, renamed_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRename between real directories with plain paths should succeed on ESP"
+    );
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_remove(renamed_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRemove on renamed directory should succeed"
+    );
+#else
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_rename(real_dir_with_slash, renamed_dir + "/", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRename between real directories with trailing slash should succeed"
+    );
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_remove(renamed_dir + "/", CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRemove on real directory with trailing slash should succeed"
+    );
+#endif
+    TEST_ASSERT_TRUE_MESSAGE(
+        StorageHelper::fs_remove(file_path, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+        "FSRemove on regular file without trailing slash should succeed"
+    );
+
+#if !defined(ESP_PLATFORM)
+    // Concurrent creation race: if a regular file is created between path
+    // resolution and remove_path_tree(), trailing-slash FSRemove must never
+    // unlink the newly created regular file.
+    {
+        const std::string raced_file = base_dir + "/raced_regular.txt";
+        const std::string raced_file_with_slash = raced_file + "/";
+        for (int iter = 0; iter < 25; ++iter) {
+            (void)StorageHelper::fs_remove(raced_file, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            std::atomic<bool> stop_writer{false};
+            std::thread writer([&]() {
+                while (!stop_writer.load(std::memory_order_relaxed)) {
+                    std::ofstream out(raced_file, std::ios::binary | std::ios::trunc);
+                    if (out) {
+                        out << "raced-content";
+                    }
+                }
+            });
+            auto remove_res = StorageHelper::fs_remove(raced_file_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            stop_writer.store(true, std::memory_order_relaxed);
+            writer.join();
+            // After writer finishes creating the file, verify FSRemove with
+            // trailing slash never unlinked it when present.
+            auto verify_read = StorageHelper::fs_read_text(raced_file, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            if (verify_read.has_value()) {
+                TEST_ASSERT_EQUAL_STRING("raced-content", verify_read->c_str());
+            } else {
+                // If remove ran before writer's first create completed, writer
+                // could still have lost a race only if it never wrote yet;
+                // verify a second explicit remove on an existing file fails.
+                TEST_ASSERT_TRUE_MESSAGE(remove_res.has_value(), "Unexpected failure when file did not exist");
+            }
+        }
+        // Deterministic verification: create file via local VFS, then call
+        // FSRemove with trailing slash -> must fail and preserve content.
+        {
+            std::ofstream out(raced_file, std::ios::binary | std::ios::trunc);
+            TEST_ASSERT_TRUE(static_cast<bool>(out));
+            out << "raced-content";
+        }
+        TEST_ASSERT_FALSE_MESSAGE(
+            StorageHelper::fs_remove(raced_file_with_slash, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value(),
+            "FSRemove with trailing slash must fail on regular file created via VFS"
+        );
+        auto final_read = StorageHelper::fs_read_text(raced_file, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+        TEST_ASSERT_TRUE_MESSAGE(final_read.has_value(), "Regular file must survive trailing-slash FSRemove");
+        TEST_ASSERT_EQUAL_STRING("raced-content", final_read->c_str());
+        (void)StorageHelper::fs_remove(raced_file, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+    }
+
+    // Deterministic swap between pre-check and execution for FSRename and
+    // FSCopyTree: replace source directory with a regular file right before
+    // the rename syscall / copy_path_tree / opendir and verify both reject the
+    // regular file while leaving source file content and destination untouched.
+    {
+        struct HookState {
+            std::string target_op;
+            std::string swap_path;
+            std::string file_content;
+            int trigger_count = 0;
+        };
+        static HookState g_hook_state;
+        auto run_deterministic_swap_case = [&](
+                                               const std::string & hook_op,
+                                               const std::string & src_dir,
+                                               const std::string & raw_from,
+                                               const std::string & raw_to,
+                                               const std::string & dst_path,
+                                               const std::string & payload,
+                                               bool is_rename
+        ) {
+            (void)StorageHelper::fs_remove(src_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            (void)StorageHelper::fs_remove(dst_path, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            TEST_ASSERT_TRUE(StorageHelper::fs_mkdir(src_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS).has_value());
+
+            g_hook_state = {hook_op, src_dir, payload, 0};
+            auto swap_hook = +[](const char *op, const char *from_path, const char *) {
+                if (op != nullptr && g_hook_state.target_op == op &&
+                        from_path != nullptr && g_hook_state.swap_path == from_path) {
+                    ++g_hook_state.trigger_count;
+                    if (::rmdir(from_path) == 0) {
+                        std::ofstream out(from_path, std::ios::binary | std::ios::trunc);
+                        out << g_hook_state.file_content;
+                    }
+                }
+            };
+            esp_brookesia::service::detail::set_fs_before_exec_hook_for_test(swap_hook);
+            auto result = is_rename ?
+                          StorageHelper::fs_rename(raw_from, raw_to, CALL_FUNCTION_SYNC_TIMEOUT_MS) :
+                          StorageHelper::fs_copy_tree(raw_from, raw_to, true, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            esp_brookesia::service::detail::set_fs_before_exec_hook_for_test(nullptr);
+
+            TEST_ASSERT_EQUAL_MESSAGE(1, g_hook_state.trigger_count, "Deterministic swap hook did not trigger");
+            TEST_ASSERT_FALSE_MESSAGE(
+                result.has_value(),
+                "Trailing-slash rename/copy must reject source replaced with a regular file"
+            );
+            auto read_src = StorageHelper::fs_read_text(src_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            TEST_ASSERT_TRUE_MESSAGE(read_src.has_value(), "Replaced source regular file must remain intact");
+            TEST_ASSERT_EQUAL_STRING(payload.c_str(), read_src->c_str());
+            auto dst_stat = StorageHelper::fs_stat(dst_path, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+            TEST_ASSERT_TRUE_MESSAGE(
+                dst_stat.has_value() && !dst_stat->exists,
+                "Destination must remain absent after rejected trailing-slash rename/copy"
+            );
+            (void)StorageHelper::fs_remove(src_dir, CALL_FUNCTION_SYNC_TIMEOUT_MS);
+        };
+
+        const std::string swap_src = base_dir + "/swap_dir";
+        const std::string swap_dst = base_dir + "/swap_dst";
+        run_deterministic_swap_case(
+            "rename_before_syscall", swap_src, swap_src + "/", swap_dst, swap_dst, "rename-src-slash", true
+        );
+        run_deterministic_swap_case(
+            "rename_before_syscall", swap_src, swap_src, swap_dst + "/", swap_dst, "rename-dst-slash", true
+        );
+        run_deterministic_swap_case(
+            "copy_before_tree", swap_src, swap_src + "/", swap_dst, swap_dst, "copy-tree-src-slash", false
+        );
+        run_deterministic_swap_case(
+            "copy_before_tree", swap_src, swap_src, swap_dst + "/", swap_dst, "copy-tree-dst-slash", false
+        );
+        run_deterministic_swap_case(
+            "copy_before_opendir", swap_src, swap_src + "/", swap_dst, swap_dst, "copy-opendir-src-slash", false
+        );
+        run_deterministic_swap_case(
+            "copy_before_opendir", swap_src, swap_src, swap_dst + "/", swap_dst, "copy-opendir-dst-slash", false
+        );
+    }
+#endif
 }
 
 static bool startup()

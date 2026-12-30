@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_set>
 #include "private/runtime_impl.hpp"
 
 namespace esp_brookesia::gui {
@@ -331,7 +332,7 @@ SparseResolvedStyle Runtime::Impl::resolve_style(const TreeRecord &tree, const S
         resolved_style.resolved_font.image_font_glyphs = font->image_font_glyphs;
         resolved_style.resolved_font.image_font_sizes = font->image_font_sizes;
 
-        boost::unordered_flat_set<std::string> visited_font_ids;
+        std::unordered_set<std::string> visited_font_ids;
         std::vector<std::string> pending_font_ids(font->fallback_ids.begin(), font->fallback_ids.end());
         while (!pending_font_ids.empty()) {
             const auto current_font_id = pending_font_ids.front();

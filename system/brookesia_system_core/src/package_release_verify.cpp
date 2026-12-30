@@ -10,11 +10,11 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+#include "private/path.hpp"
 
 #include "boost/json.hpp"
 
@@ -37,7 +37,6 @@ namespace esp_brookesia::system::core {
 #if BROOKESIA_SYSTEM_CORE_IMPL_PACKAGE_RELEASE_VERIFY
 namespace detail {
 
-namespace fs = std::filesystem;
 
 constexpr const char *DIGEST_SCHEMA_META_INF = "esp-brookesia-meta-inf-v1";
 constexpr const char *LEGACY_DIGEST_SCHEMA_DETACHED = "esp-brookesia-detached-v1";
@@ -61,7 +60,7 @@ struct ZipEntry {
     bool is_directory = false;
 };
 
-std::expected<std::vector<uint8_t>, std::string> read_binary_file(const fs::path &path)
+std::expected<std::vector<uint8_t>, std::string> read_binary_file(const Path &path)
 {
     auto info = service::helper::Storage::fs_stat(path.generic_string(), STORAGE_FS_TIMEOUT_MS);
     if (!info) {
@@ -498,8 +497,16 @@ std::expected<void, std::string> verify_digest_zip_consistency(
 
     for (const auto &item : files) {
         const auto &item_obj = item.as_object();
-        const std::string_view path = item_obj.at("path").as_string();
-        const std::string_view expect_hex = item_obj.at("sha256").as_string();
+        auto path_it = item_obj.find("path");
+        auto sha_it = item_obj.find("sha256");
+        if ((path_it == item_obj.end()) || !path_it->value().is_string()) {
+            return std::unexpected("digest entry needs path");
+        }
+        if ((sha_it == item_obj.end()) || !sha_it->value().is_string()) {
+            return std::unexpected("digest entry needs sha256");
+        }
+        const std::string_view path = path_it->value().as_string();
+        const std::string_view expect_hex = sha_it->value().as_string();
         if (expect_hex.size() != 64U) {
             return std::unexpected("digest sha256 must be 64 hex chars");
         }
@@ -538,7 +545,7 @@ std::expected<void, std::string> verify_digest_zip_consistency(
 std::expected<void, std::string> mbedtls_verify_rsa_pss_sha256_over_digest_file(
     const std::vector<uint8_t> &digest_body,
     const std::vector<uint8_t> &signature,
-    const fs::path &public_pem_path
+    const Path &public_pem_path
 )
 {
     auto pem_data = read_binary_file(public_pem_path);
@@ -625,7 +632,7 @@ std::expected<void, std::string> verify_app_package_release(
         return std::unexpected("public_key_pem_path is empty");
     }
 
-    const std::filesystem::path package_file{std::string{package_path}};
+    const Path package_file{std::string{package_path}};
     auto zip_data = detail::read_binary_file(package_file);
     if (!zip_data) {
         return std::unexpected(zip_data.error());
@@ -654,7 +661,7 @@ std::expected<void, std::string> verify_app_package_release(
         return std::unexpected(sig_bytes.error());
     }
     auto pk_ok = detail::mbedtls_verify_rsa_pss_sha256_over_digest_file(
-                     hash_bytes.value(), sig_bytes.value(), std::filesystem::path(options.public_key_pem_path)
+                     hash_bytes.value(), sig_bytes.value(), Path(options.public_key_pem_path)
                  );
     if (!pk_ok) {
         return std::unexpected(pk_ok.error());

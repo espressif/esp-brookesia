@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_set>
 #include "private/parser_impl.hpp"
 
 namespace esp_brookesia::gui::parser_detail {
@@ -426,9 +427,9 @@ std::expected<SparseStyleSet, std::string> parse_style_set_object(
     return style_set;
 }
 
-const boost::unordered_flat_set<std::string> &get_theme_subtype_style_keys()
+const std::unordered_set<std::string> &get_theme_subtype_style_keys()
 {
-    static const boost::unordered_flat_set<std::string> keys = {
+    static const std::unordered_set<std::string> keys = {
         "all",
         "screen",
         "container",
@@ -499,6 +500,19 @@ std::expected<std::map<std::string, SparseStyleSet>, std::string> parse_named_st
     return styles;
 }
 
+std::expected<float, std::string> parse_finite_float_text(
+    std::string_view text, std::string_view field_name)
+{
+    std::string owned(text);
+    char *parse_end = nullptr;
+    errno = 0;
+    const float parsed = std::strtof(owned.c_str(), &parse_end);
+    if (errno != 0 || parse_end == owned.c_str() || *parse_end != '\0' || !std::isfinite(parsed)) {
+        return std::unexpected("Field '" + std::string(field_name) + "' must be a valid number");
+    }
+    return parsed;
+}
+
 std::expected<int32_t, std::string> parse_scaled_value(
     const boost::json::value *value, std::string_view field_name, std::string_view unit, float scale)
 {
@@ -520,8 +534,11 @@ std::expected<int32_t, std::string> parse_scaled_value(
     }
 
     const std::string number_text = text.substr(0, text.size() - unit.size());
-    const float number = std::stof(number_text);
-    return static_cast<int32_t>(std::lround(number * scale));
+    auto number = parse_finite_float_text(number_text, field_name);
+    if (!number) {
+        return std::unexpected(number.error());
+    }
+    return static_cast<int32_t>(std::lround(*number * scale));
 }
 
 std::expected<PlacementOffset, std::string> parse_placement_offset(
@@ -540,13 +557,13 @@ std::expected<PlacementOffset, std::string> parse_placement_offset(
     const std::string text = value->as_string().c_str();
     if (text.ends_with("%")) {
         const std::string number_text = text.substr(0, text.size() - 1);
-        const float number = std::stof(number_text);
-        if (!std::isfinite(number) || number < 0.0F) {
+        auto number = parse_finite_float_text(number_text, field_name);
+        if (!number || *number < 0.0F) {
             return std::unexpected("Field '" + std::string(field_name) + "' percent value must be >= 0");
         }
         PlacementOffset offset;
         offset.mode = PlacementOffsetMode::Percent;
-        offset.value = static_cast<int32_t>(std::lround(number));
+        offset.value = static_cast<int32_t>(std::lround(*number));
         return offset;
     }
 
@@ -586,22 +603,24 @@ std::expected<Dimension, std::string> parse_dimension(
     }
     if (text.ends_with("%")) {
         const std::string number_text = text.substr(0, text.size() - 1);
-        const float number = std::stof(number_text);
-        if (!std::isfinite(number) || number < 0.0F) {
+        auto number = parse_finite_float_text(number_text, field_name);
+        if (!number || *number < 0.0F) {
             return std::unexpected("Field '" + std::string(field_name) + "' percent value must be >= 0");
         }
         dimension.mode = SizeMode::Percent;
-        dimension.value = static_cast<int32_t>(std::lround(number));
+        dimension.value = static_cast<int32_t>(std::lround(*number));
         return dimension;
     }
     if (!text.ends_with("dp")) {
         return std::unexpected("Field '" + std::string(field_name) + "' must be dp/%/match/wrap");
     }
 
+    auto number = parse_finite_float_text(text.substr(0, text.size() - 2), field_name);
+    if (!number) {
+        return std::unexpected(number.error());
+    }
     dimension.mode = SizeMode::Fixed;
-    dimension.value = static_cast<int32_t>(
-                          std::lround(std::stof(text.substr(0, text.size() - 2)) * environment.density)
-                      );
+    dimension.value = static_cast<int32_t>(std::lround(*number * environment.density));
     return dimension;
 }
 

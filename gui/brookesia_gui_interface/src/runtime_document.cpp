@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_map>
+#include <unordered_set>
 #include "private/runtime_impl.hpp"
 #include "private/asset_bundle.hpp"
 
@@ -181,7 +183,11 @@ std::expected<DocumentId, std::string> Runtime::Impl::load(
     const std::string file_path = normalize_file_path(file_path_view);
     const auto total_start = RuntimeProfileClock::now();
     auto stage_start = total_start;
+#if BROOKESIA_GUI_INTERFACE_ENABLE_VALIDATOR
     auto validation = validate_sparse_document(document);
+#else
+    ValidationResult validation;
+#endif
     auto stage_end = RuntimeProfileClock::now();
     GUI_INTERFACE_PROFILE_LOGI(
         "GUI runtime load profile: file(%1%), stage(validate_document), elapsed_ms(%2%), total_ms(%3%)",
@@ -203,7 +209,14 @@ std::expected<DocumentId, std::string> Runtime::Impl::load(
         return std::unexpected(message);
     };
 
+    /* When built with -fno-exceptions (opt-in on ESP-IDF via
+     * BROOKESIA_GUI_INTERFACE_NO_EXCEPTIONS), the try/catch below is compiled
+     * out and load-pipeline allocation failures abort via std::terminate.
+     * Builds with exceptions keep the graceful conversion to std::unexpected
+     * plus cleanup. */
+#if defined(__cpp_exceptions) && __cpp_exceptions
     try {
+#endif
 #if BROOKESIA_GUI_INTERFACE_ENABLE_MEMORY_TRACE
         auto hp_snap = []() {
             return ::esp_brookesia::lib_utils::MemoryProfiler::take_raw_heap_snapshot();
@@ -260,7 +273,7 @@ std::expected<DocumentId, std::string> Runtime::Impl::load(
         );
 
         stage_start = RuntimeProfileClock::now();
-        boost::unordered_flat_set<std::string> entry_screen_ids;
+        std::unordered_set<std::string> entry_screen_ids;
         for (const auto &flow : document.screen_flows) {
             if (!flow.initial.empty()) {
                 entry_screen_ids.insert(flow.initial);
@@ -478,6 +491,7 @@ std::expected<DocumentId, std::string> Runtime::Impl::load(
             runtime_profile_elapsed_ms(total_start, stage_end)
         );
         return document_id;
+#if defined(__cpp_exceptions) && __cpp_exceptions
     } catch (const std::bad_alloc &) {
         return fail_before_store("Out of memory while loading GUI document: " + file_path);
     } catch (const std::exception &e) {
@@ -487,10 +501,11 @@ std::expected<DocumentId, std::string> Runtime::Impl::load(
     } catch (...) {
         return fail_before_store("Unknown exception while loading GUI document: " + file_path);
     }
+#endif
 }
 std::vector<RuntimeImageResource> Runtime::Impl::collect_image_resources(const TreeRecord &tree) const
 {
-    boost::unordered_flat_map<std::string, std::size_t> resource_indices;
+    std::unordered_map<std::string, std::size_t> resource_indices;
     std::vector<RuntimeImageResource> resources;
     resources.reserve(tree.images.size() + global_images.size());
 
@@ -877,7 +892,7 @@ std::expected<void, std::string> Runtime::Impl::preload_images(DocumentId docume
         acquired_resources.push_back(std::move(*resource));
         refreshed_ids.push_back(image_id);
     }
-    boost::unordered_flat_set<std::string> refreshed;
+    std::unordered_set<std::string> refreshed;
     for (const auto &image_id : refreshed_ids) {
         if (refreshed.insert(image_id).second) {
             refresh_image_references(*tree, image_id);
@@ -903,7 +918,7 @@ std::expected<void, std::string> Runtime::Impl::release_preloaded_images(
         }
         resources.emplace_back(image_id, std::move(*resource));
     }
-    boost::unordered_flat_set<std::string> refreshed;
+    std::unordered_set<std::string> refreshed;
     for (const auto &[image_id, resource] : resources) {
         release_image_resource_from_tree(*tree, resource, ImagePreloadOwner::Manual);
         if (refreshed.insert(image_id).second) {

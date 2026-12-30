@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_map>
+#include <unordered_set>
 #include "brookesia/gui_interface/validator.hpp"
 #include "private/sparse_validator.hpp"
 #include "private/binding.hpp"
@@ -16,9 +18,6 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
-
-#include "boost/unordered/unordered_flat_set.hpp"
-#include "boost/unordered/unordered_flat_map.hpp"
 
 namespace esp_brookesia::gui {
 
@@ -286,7 +285,7 @@ static bool is_descendant_path(const std::vector<std::string> &candidate, const 
 static void build_view_path_index(
     const SparseNode &node,
     std::vector<std::string> &current_path,
-    boost::unordered_flat_map<std::string, std::vector<std::string>> &view_paths,
+    std::unordered_map<std::string, std::vector<std::string>> &view_paths,
     std::vector<std::string> &errors)
 {
     BROOKESIA_LOG_TRACE_GUARD();
@@ -330,9 +329,9 @@ static std::string make_action_owner(
 
 static void validate_node(
     const SparseNode &node,
-    const boost::unordered_flat_set<std::string> &font_ids,
-    const boost::unordered_flat_map<std::string, std::vector<std::string>> &view_paths,
-    boost::unordered_flat_map<std::string, std::string> &action_owners,
+    const std::unordered_set<std::string> &font_ids,
+    const std::unordered_map<std::string, std::vector<std::string>> &view_paths,
+    std::unordered_map<std::string, std::string> &action_owners,
     std::vector<std::string> current_view_path,
     std::string_view action_scope_id,
     std::vector<std::string> &errors)
@@ -486,7 +485,7 @@ static void validate_node(
         if (!is_supported_keyboard_mode(node.keyboard_props.mode)) {
             errors.push_back("Node '" + node.id + "' has unsupported keyboard mode: " + node.keyboard_props.mode);
         }
-        boost::unordered_flat_set<std::string> allowed_modes;
+        std::unordered_set<std::string> allowed_modes;
         for (const auto &mode : node.keyboard_props.allowed_modes) {
             if (!is_supported_keyboard_mode(mode)) {
                 errors.push_back("Node '" + node.id + "' has unsupported keyboard allowed mode: " + mode);
@@ -573,7 +572,7 @@ static void validate_node(
         }
     }
 
-    boost::unordered_flat_set<std::string> animation_ids;
+    std::unordered_set<std::string> animation_ids;
     for (const auto &animation : node.animations) {
         if (!animation.id.empty() && !animation_ids.insert(animation.id).second) {
             errors.push_back("Node '" + node.id + "' has duplicate animation id: " + animation.id);
@@ -610,7 +609,7 @@ static void validate_node(
         }
     }
 
-    boost::unordered_flat_set<std::string> sibling_ids;
+    std::unordered_set<std::string> sibling_ids;
     for (const auto &child : node.children) {
         if (child.type == NodeType::Screen) {
             errors.push_back("Node '" + node.id + "' must not contain nested node type 'Screen'");
@@ -646,10 +645,10 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         result.errors.push_back("GUI document requires at least one top-level screen");
     }
 
-    boost::unordered_flat_set<std::string> font_ids;
-    boost::unordered_flat_map<std::string, const FontAsset *> font_map;
-    boost::unordered_flat_set<std::string> image_ids;
-    boost::unordered_flat_set<std::string> theme_ids;
+    std::unordered_set<std::string> font_ids;
+    std::unordered_map<std::string, const FontAsset *> font_map;
+    std::unordered_set<std::string> image_ids;
+    std::unordered_set<std::string> theme_ids;
     for (const auto &font : document.fonts) {
         if (font.id.empty()) {
             result.errors.push_back("Font asset id must not be empty");
@@ -731,8 +730,8 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         }
     }
 
-    boost::unordered_flat_set<std::string> visiting_fonts;
-    boost::unordered_flat_set<std::string> visited_fonts;
+    std::unordered_set<std::string> visiting_fonts;
+    std::unordered_set<std::string> visited_fonts;
     std::function<void(const std::string &)> validate_font_cycles = [&](const std::string & font_id) {
         if (visited_fonts.contains(font_id)) {
             return;
@@ -757,9 +756,9 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         validate_font_cycles(font_id);
     }
 
-    boost::unordered_flat_set<std::string> top_level_ids;
-    boost::unordered_flat_set<std::string> screen_ids;
-    boost::unordered_flat_map<std::string, std::string> action_owners;
+    std::unordered_set<std::string> top_level_ids;
+    std::unordered_set<std::string> screen_ids;
+    std::unordered_map<std::string, std::string> action_owners;
     for (const auto &screen : document.screens) {
         if (screen.type != NodeType::Screen) {
             result.errors.push_back("Top-level screen definitions must use node type 'Screen'");
@@ -770,7 +769,7 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         if (!screen.id.empty()) {
             screen_ids.insert(screen.id);
         }
-        boost::unordered_flat_map<std::string, std::vector<std::string>> view_paths;
+        std::unordered_map<std::string, std::vector<std::string>> view_paths;
         std::vector<std::string> current_path;
         for (const auto &child : screen.children) {
             build_view_path_index(child, current_path, view_paths, result.errors);
@@ -785,7 +784,7 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         if (!node.id.empty() && !top_level_ids.insert(node.id).second) {
             result.errors.push_back("Duplicate top-level node id: " + node.id);
         }
-        boost::unordered_flat_map<std::string, std::vector<std::string>> view_paths;
+        std::unordered_map<std::string, std::vector<std::string>> view_paths;
         std::vector<std::string> current_path;
         for (const auto &child : node.children) {
             build_view_path_index(child, current_path, view_paths, result.errors);
@@ -793,8 +792,8 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         validate_node(node, font_ids, view_paths, action_owners, {}, node.id, result.errors);
     }
 
-    boost::unordered_flat_set<std::string> screen_flow_ids;
-    boost::unordered_flat_set<std::string> screen_flow_owned_screens;
+    std::unordered_set<std::string> screen_flow_ids;
+    std::unordered_set<std::string> screen_flow_owned_screens;
     for (const auto &flow : document.screen_flows) {
         if (flow.id.empty()) {
             result.errors.push_back("ScreenFlow id must not be empty");
@@ -804,7 +803,7 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
         if (flow.screens.empty()) {
             result.errors.push_back("ScreenFlow screens must not be empty: " + flow.id);
         }
-        boost::unordered_flat_set<std::string> local_screens;
+        std::unordered_set<std::string> local_screens;
         for (const auto &screen : flow.screens) {
             if (screen.empty()) {
                 result.errors.push_back("ScreenFlow screens must not contain empty screen id");
@@ -832,7 +831,7 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
             );
         }
 
-        boost::unordered_flat_set<std::string> transition_keys;
+        std::unordered_set<std::string> transition_keys;
         for (const auto &transition : flow.transitions) {
             if (transition.action.empty()) {
                 result.errors.push_back("ScreenFlow transition action must not be empty");
@@ -853,7 +852,7 @@ ValidationResult validate_sparse_document(const SparseDocument &document)
                 continue;
             }
 
-            boost::unordered_flat_set<std::string> from_ids;
+            std::unordered_set<std::string> from_ids;
             for (const auto &from : transition.from) {
                 if (from.empty()) {
                     result.errors.push_back("ScreenFlow transition from list contains an empty state id");
@@ -908,14 +907,14 @@ ValidationResult validate_sparse_screen_node(
         result.errors.push_back("Top-level screen definitions must use node type 'Screen'");
     }
 
-    boost::unordered_flat_set<std::string> font_ids;
-    boost::unordered_flat_map<std::string, std::string> action_owners;
+    std::unordered_set<std::string> font_ids;
+    std::unordered_map<std::string, std::string> action_owners;
     auto seed_action_owners = [&](const SparseNode * node) {
         if (node == nullptr || node->id == screen.id) {
             return;
         }
         std::vector<std::string> ignored;
-        boost::unordered_flat_map<std::string, std::vector<std::string>> view_paths;
+        std::unordered_map<std::string, std::vector<std::string>> view_paths;
         std::vector<std::string> current_path;
         for (const auto &child : node->children) {
             build_view_path_index(child, current_path, view_paths, ignored);
@@ -929,7 +928,7 @@ ValidationResult validate_sparse_screen_node(
         seed_action_owners(node);
     }
 
-    boost::unordered_flat_map<std::string, std::vector<std::string>> view_paths;
+    std::unordered_map<std::string, std::vector<std::string>> view_paths;
     std::vector<std::string> current_path;
     for (const auto &child : screen.children) {
         build_view_path_index(child, current_path, view_paths, result.errors);

@@ -1,5 +1,12 @@
 # ChangeLog
 
+## Unreleased
+
+### Enhancements:
+
+- feat(build): add opt-in `BROOKESIA_GUI_LVGL_NO_EXCEPTIONS` (disabled by default on ESP-IDF; keeps RTTI) to build the ESP backend with `-fno-exceptions`.
+- fix(image): resolve bundled assets through `lib_utils::Path` instead of `std::filesystem::path`.
+
 ## v0.8.11 - 2026-12-02
 
 ### Bug Fixes:

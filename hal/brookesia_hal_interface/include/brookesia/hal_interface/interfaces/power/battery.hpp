@@ -26,6 +26,8 @@ namespace esp_brookesia::hal::power {
  */
 class BatteryIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(BatteryIface, Interface)
+
     static constexpr const char *NAME = "PowerBattery";  ///< Interface registry name.
 
     /**

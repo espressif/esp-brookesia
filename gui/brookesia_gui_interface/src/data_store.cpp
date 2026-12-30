@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_map>
 #include "brookesia/gui_interface/data_store.hpp"
 #include "brookesia/gui_interface/macro_configs.h"
 #if !BROOKESIA_GUI_INTERFACE_DATA_STORE_ENABLE_DEBUG_LOG
@@ -18,7 +19,6 @@
 
 #include "boost/thread/lock_guard.hpp"
 #include "boost/thread/mutex.hpp"
-#include "boost/unordered/unordered_flat_map.hpp"
 
 namespace esp_brookesia::gui {
 
@@ -53,8 +53,8 @@ public:
     // Runtime bindings overwhelmingly retain only a value. Keep listeners in a sparse side table so
     // value-only entries do not pay for an empty vector/optional, while still avoiding the former
     // per-key generic signal, mutex, slot graph, and global connection map.
-    boost::unordered_flat_map<std::string, std::string> values;
-    boost::unordered_flat_map<std::string, std::vector<ListenerRecord>> listener_buckets;
+    std::unordered_map<std::string, std::string> values;
+    std::unordered_map<std::string, std::vector<ListenerRecord>> listener_buckets;
     SubscriptionId next_subscription_id = 1;
     std::size_t listener_count = 0;
 };

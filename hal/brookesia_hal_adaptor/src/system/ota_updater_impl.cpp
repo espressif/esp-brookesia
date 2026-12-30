@@ -7,7 +7,7 @@
 #include <array>
 #include <cstdio>
 #include <exception>
-#include <filesystem>
+#include <sys/stat.h>
 #include <string>
 #include <thread>
 #include <utility>
@@ -206,9 +206,13 @@ bool OtaUpdaterAdaptorIface::write_firmware_internal(
         staged_path, update_partition->label, update_partition->address, update_partition->size
     );
 
-    std::error_code file_size_error;
-    const auto firmware_size = std::filesystem::file_size(staged_path, file_size_error);
-    const uint64_t firmware_total = file_size_error ? 0 : static_cast<uint64_t>(firmware_size);
+    uint64_t firmware_total = 0;
+    {
+        struct stat staged_stat {};
+        if (::stat(staged_path.c_str(), &staged_stat) == 0 && staged_stat.st_size > 0) {
+            firmware_total = static_cast<uint64_t>(staged_stat.st_size);
+        }
+    }
 
     FILE *file = std::fopen(staged_path.c_str(), "rb");
     if (file == nullptr) {

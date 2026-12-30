@@ -22,6 +22,8 @@ namespace esp_brookesia::hal::system {
  */
 class BoardInfoIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(BoardInfoIface, Interface)
+
     static constexpr const char *NAME = "SystemBoardInfo";  ///< Interface registry name.
 
     /**

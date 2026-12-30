@@ -5,7 +5,6 @@
  */
 #include <algorithm>
 #include <chrono>
-#include <filesystem>
 #include <string>
 
 #include "boost/chrono.hpp"
@@ -25,11 +24,11 @@ std::string resolve_resource_file(std::string_view root, std::string_view path)
     if (path.empty()) {
         return {};
     }
-    std::filesystem::path file(path);
+    Path file(path);
     if (file.is_absolute() || root.empty()) {
         return file.generic_string();
     }
-    return (std::filesystem::path(root) / file).generic_string();
+    return (Path(root) / file).generic_string();
 }
 
 std::string bool_to_binding(bool value)
@@ -240,7 +239,7 @@ System::Impl::show_app_launch_transition(
                     record.info.manifest.name.substr(0, 1));
         add_binding(updates, config.fallback_label_path, "hidden", bool_to_binding(has_icon));
 
-        const auto icon_box_path = std::filesystem::path(config.icon_path).parent_path().generic_string();
+        const auto icon_box_path = Path(config.icon_path).parent_path().generic_string();
         add_binding(updates, icon_box_path, "x", int_to_binding(origin.x));
         add_binding(updates, icon_box_path, "y", int_to_binding(origin.y));
         add_binding(updates, icon_box_path, "width", int_to_binding(origin.width));

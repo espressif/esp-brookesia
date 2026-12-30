@@ -20,6 +20,22 @@ idf_component_register(
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_23)
 
+# ESP-IDF profile: compile without C++ exceptions (expected/error_code based
+# APIs throughout; see system/gui.cpp and private/system/impl.hpp). RTTI stays
+# enabled because public polymorphic bases (System, IApp, IAppProvider) declare
+# out-of-line virtual key functions whose typeinfo is referenced by RTTI-enabled
+# downstream app/system subclasses.
+if(CONFIG_BROOKESIA_SYSTEM_CORE_NO_EXCEPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -fno-exceptions)
+endif()
+
+if(CONFIG_BROOKESIA_GUI_BACKEND_GSP)
+    # The GSP scene-update cache in gui.cpp still catches bad_alloc; keep
+    # exception handling for that translation unit in GSP builds.
+    set_source_files_properties(${COMPONENT_SRC_DIR}/system/gui.cpp
+        PROPERTIES COMPILE_OPTIONS "-fexceptions")
+endif()
+
 if(CONFIG_BROOKESIA_SYSTEM_CORE_ENABLE_PACKAGE_RELEASE_VERIFY)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BROOKESIA_SYSTEM_CORE_HAVE_PACKAGE_RELEASE_VERIFY=1)
 endif()

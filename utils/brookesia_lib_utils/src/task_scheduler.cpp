@@ -655,18 +655,23 @@ bool TaskScheduler::Impl::wait(TaskId id, int timeout_ms)
         future = it->second->future;
     }
 
-    if (timeout_ms >= 0) {
-        // Wait with timeout
-        auto status = future.wait_for(boost::chrono::milliseconds(timeout_ms));
-        BROOKESIA_CHECK_FALSE_RETURN(
-            status == boost::future_status::ready, false, "Wait timeout for Task[%1%] after %2% ms", id, timeout_ms
-        );
-    }
+    try {
+        if (timeout_ms >= 0) {
+            // Wait with timeout
+            auto status = future.wait_for(boost::chrono::milliseconds(timeout_ms));
+            BROOKESIA_CHECK_FALSE_RETURN(
+                status == boost::future_status::ready, false, "Wait timeout for Task[%1%] after %2% ms", id, timeout_ms
+            );
+        }
 
-    // Get result
-    auto result = future.get();
-    if (!result) {
-        BROOKESIA_LOGW("Task[%1%] exited without completing, may be canceled or failed", id);
+        // Get result
+        auto result = future.get();
+        if (!result) {
+            BROOKESIA_LOGW("Task[%1%] exited without completing, may be canceled or failed", id);
+        }
+    } catch (const boost::thread_interrupted &) {
+        BROOKESIA_LOGD("Wait for Task[%1%] interrupted", id);
+        return false;
     }
 
     BROOKESIA_LOGD("Task[%1%] wait completed", id);

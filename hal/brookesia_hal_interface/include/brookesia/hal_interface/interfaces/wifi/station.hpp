@@ -24,6 +24,8 @@ namespace esp_brookesia::hal::wifi {
  */
 class StationIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(StationIface, Interface)
+
     static constexpr const char *NAME = "WifiStation"; ///< Interface registry name.
 
     struct Callbacks {

@@ -36,7 +36,7 @@ endif()
 list(FILTER COMPONENT_SRCS_CPP EXCLUDE REGEX "/src/json_gui_unavailable\\.cpp$")
 if(NOT BROOKESIA_GUI_INTERFACE_RUNTIME_MODE STREQUAL "FULL")
     list(FILTER COMPONENT_SRCS_CPP EXCLUDE
-        REGEX "/src/(parser[^/]*|runtime[^/]*|validator|sparse_[^/]*|binding|data_store)\\.cpp$")
+        REGEX "/src/(parser[^/]*|runtime[^/]*|validator[^/]*|sparse_[^/]*|binding|data_store)\\.cpp$")
 endif()
 if(BROOKESIA_GUI_INTERFACE_RUNTIME_MODE STREQUAL "STUB")
     list(APPEND COMPONENT_SRCS_CPP "${COMPONENT_SRC_DIR}/json_gui_unavailable.cpp")

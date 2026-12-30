@@ -24,6 +24,8 @@ namespace esp_brookesia::hal::display {
  */
 class PanelIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(PanelIface, Interface)
+
     static constexpr const char *NAME = "DisplayPanel";  ///< Interface registry name.
     static constexpr uint32_t DEFAULT_SYNC_DRAW_TIMEOUT_MS = 5000; ///< Default timeout for synchronous draws.
 

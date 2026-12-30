@@ -23,6 +23,8 @@ namespace esp_brookesia::hal::bluetooth {
 /** Classic Bluetooth A2DP Sink profile interface. */
 class A2dpSinkIface: public Interface {
 public:
+    BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(A2dpSinkIface, Interface)
+
     static constexpr const char *NAME = "BluetoothA2dpSink";
 
     struct Config {

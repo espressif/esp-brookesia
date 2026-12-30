@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <unordered_map>
+#include <unordered_set>
 #include "private/runtime_impl.hpp"
 
 namespace esp_brookesia::gui {
@@ -171,7 +173,7 @@ std::expected<void, std::string> Runtime::Impl::register_font(const RuntimeFontR
     if (resource.kind == "file" && resource.languages.empty()) {
         return std::unexpected("Font languages must not be empty");
     }
-    boost::unordered_flat_set<std::string> unique_languages;
+    std::unordered_set<std::string> unique_languages;
     for (const auto &language : resource.languages) {
         if (language.empty()) {
             return std::unexpected("Font languages must not contain empty values");
@@ -191,7 +193,7 @@ std::expected<void, std::string> Runtime::Impl::register_font(const RuntimeFontR
         if (image_font_sizes.empty()) {
             return std::unexpected("imageFont resource sizes must not be empty: " + resource.id);
         }
-        boost::unordered_flat_set<int32_t> heights;
+        std::unordered_set<int32_t> heights;
         std::optional<std::vector<uint32_t>> reference_codepoints;
         for (const auto &size : image_font_sizes) {
             if (size.height <= 0) {
@@ -205,7 +207,7 @@ std::expected<void, std::string> Runtime::Impl::register_font(const RuntimeFontR
             }
             std::vector<uint32_t> size_codepoints;
             size_codepoints.reserve(size.glyphs.size());
-            boost::unordered_flat_set<uint32_t> codepoints;
+            std::unordered_set<uint32_t> codepoints;
             for (const auto &glyph : size.glyphs) {
                 if (glyph.codepoint == 0) {
                     return std::unexpected("imageFont resource glyph codepoint must not be zero: " + resource.id);
@@ -225,7 +227,7 @@ std::expected<void, std::string> Runtime::Impl::register_font(const RuntimeFontR
                 return std::unexpected("imageFont resource sizes must contain the same glyph codepoints: " + resource.id);
             }
         }
-        boost::unordered_flat_set<uint32_t> codepoints;
+        std::unordered_set<uint32_t> codepoints;
         for (const auto &glyph : resource.image_font_glyphs) {
             if (glyph.codepoint == 0) {
                 return std::unexpected("imageFont resource glyph codepoint must not be zero: " + resource.id);
@@ -290,7 +292,7 @@ std::vector<std::string> Runtime::Impl::list_supported_fonts(std::string_view la
 std::vector<std::string> Runtime::Impl::list_supported_languages() const
 {
     std::vector<std::string> languages;
-    boost::unordered_flat_set<std::string> seen;
+    std::unordered_set<std::string> seen;
     for (const auto &font_id : font_registration_order) {
         auto it = global_fonts.find(font_id);
         if (it == global_fonts.end()) {
@@ -744,7 +746,7 @@ std::vector<RuntimeFontResource> Runtime::Impl::list_font_resources(DocumentId d
         return {};
     }
 
-    boost::unordered_flat_map<std::string, RuntimeFontResource> merged_fonts;
+    std::unordered_map<std::string, RuntimeFontResource> merged_fonts;
     for (const auto &[font_id, font] : global_fonts) {
         merged_fonts.insert_or_assign(font_id, font);
     }
@@ -767,7 +769,7 @@ std::vector<RuntimeImageResource> Runtime::Impl::list_image_resources(DocumentId
         return {};
     }
 
-    boost::unordered_flat_map<std::string, RuntimeImageResource> merged_images;
+    std::unordered_map<std::string, RuntimeImageResource> merged_images;
     for (const auto &[image_id, image] : global_images) {
         merged_images.insert_or_assign(image_id, image);
     }
@@ -801,7 +803,7 @@ std::vector<BindingDeclaration> Runtime::Impl::list_bindings(DocumentId document
     }
 
     std::vector<BindingDeclaration> declarations;
-    boost::unordered_flat_set<std::string> seen;
+    std::unordered_set<std::string> seen;
     const auto add = [&declarations, &seen](std::string_view path, std::string_view field, std::string_view key) {
         std::string stamp;
         stamp.reserve(path.size() + field.size() + key.size() + 2);

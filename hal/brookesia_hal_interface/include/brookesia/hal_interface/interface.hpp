@@ -42,6 +42,18 @@ struct DeviceInfo {
  */
 using DeviceInfoList = std::vector<DeviceInfo>;
 
+namespace detail {
+
+template<typename T>
+inline const void *interface_type_tag() noexcept
+{
+    // Non-const static lives in .bss so linkers cannot merge identical rodata bytes across types.
+    static char tag = 0;
+    return &tag;
+}
+
+} // namespace detail
+
 /**
  * @brief Base class for all HAL interfaces exposed by a device.
  *
@@ -75,9 +87,43 @@ public:
         return name_;
     }
 
+#if !defined(DOXYGEN)
+    using brookesia_type_query_self_ = Interface;
+#endif
+
+    /**
+     * @brief Checked runtime type query used by @ref cast_interface.
+     *
+     * Interface classes targeted by @ref cast_interface or @ref acquire_interface
+     * override this method via `BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY` so that
+     * downcasts are verified against the dynamic type without relying on
+     * `dynamic_cast` or trusting `T::NAME`. In RTTI builds, concrete subclasses
+     * that do not declare their own type query still fall back to
+     * `std::dynamic_pointer_cast`.
+     *
+     * @param[in] type_tag Type identity token from `detail::interface_type_tag<T>()`.
+     * @return Pointer to the matching subobject, or `nullptr` if `*this` does not contain that type.
+     */
+    virtual const void *query_interface_ptr(const void *type_tag) const noexcept
+    {
+        return (type_tag == detail::interface_type_tag<Interface>()) ? this : nullptr;
+    }
+
 private:
     std::string_view name_;
 };
+
+#if !defined(DOXYGEN)
+#define BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY(DerivedType, BaseType) \
+    using brookesia_type_query_self_ = DerivedType; \
+    const void *query_interface_ptr(const void *type_tag) const noexcept override \
+    { \
+        if (type_tag == ::esp_brookesia::hal::detail::interface_type_tag<DerivedType>()) { \
+            return static_cast<const DerivedType *>(this); \
+        } \
+        return BaseType::query_interface_ptr(type_tag); \
+    }
+#endif
 
 /**
  * @brief Type constraint for HAL interface classes.
@@ -88,6 +134,13 @@ template<typename T>
 concept IsInterface = std::is_base_of_v<Interface, std::decay_t<T>>;
 
 namespace detail {
+
+#if !defined(DOXYGEN)
+template<typename T>
+concept HasOwnTypeQuery = requires {
+    typename T::brookesia_type_query_self_;
+} &&std::is_same_v<typename T::brookesia_type_query_self_, T>;
+#endif
 
 struct AcquiredInterface {
     std::string device_plugin_name;
@@ -106,17 +159,21 @@ template<typename T>
 requires IsInterface<T>
 class InterfaceHandle;
 
-template<typename T>
-requires IsInterface<T>
-InterfaceHandle<T> acquire_interface(std::string_view instance_name);
+/// @cond
+namespace detail {
 
-template<typename T>
-requires IsInterface<T>
-InterfaceHandle<T> acquire_first_interface();
+struct InterfaceHandleFactory {
+    template<typename T>
+    requires IsInterface<T>
+    static InterfaceHandle<T> create(
+        std::string device_plugin_name,
+        std::string instance_name,
+        std::shared_ptr<T> interface
+    );
+};
 
-template<typename T>
-requires IsInterface<T>
-std::vector<InterfaceHandle<T>> acquire_interfaces();
+} // namespace detail
+/// @endcond
 
 /**
  * @brief RAII handle that keeps the owning HAL device initialized while an interface is in use.
@@ -200,15 +257,9 @@ public:
     }
 
 private:
-    template<typename U>
-    requires IsInterface<U>
-    friend InterfaceHandle<U> acquire_interface(std::string_view instance_name);
-    template<typename U>
-    requires IsInterface<U>
-    friend InterfaceHandle<U> acquire_first_interface();
-    template<typename U>
-    requires IsInterface<U>
-    friend std::vector<InterfaceHandle<U>> acquire_interfaces();
+#if !defined(DOXYGEN)
+    friend struct detail::InterfaceHandleFactory;
+#endif
 
     InterfaceHandle(std::string device_plugin_name, std::string instance_name, std::shared_ptr<T> interface)
         : device_plugin_name_(std::move(device_plugin_name))
@@ -231,6 +282,85 @@ private:
     std::shared_ptr<T> interface_;
 };
 
+/// @cond
+namespace detail {
+
+template<typename T>
+requires IsInterface<T>
+inline InterfaceHandle<T> InterfaceHandleFactory::create(
+    std::string device_plugin_name,
+    std::string instance_name,
+    std::shared_ptr<T> interface
+)
+{
+    return InterfaceHandle<T>(
+               std::move(device_plugin_name),
+               std::move(instance_name),
+               std::move(interface)
+           );
+}
+
+} // namespace detail
+/// @endcond
+
+// Keep RTTI and -fno-rtti template instantiations in distinct inline
+// namespaces so mixed-RTTI builds cannot collide on COMDAT symbols (ODR
+// violation) when linking translation units with different RTTI flags.
+#if !defined(DOXYGEN)
+#if defined(__cpp_rtti) && __cpp_rtti
+inline namespace rtti {
+#else
+inline namespace no_rtti {
+#endif
+#endif
+
+/**
+ * @brief Cast a registry-acquired interface to `T`.
+ *
+ * Canonical HAL interfaces that declare `BROOKESIA_HAL_INTERFACE_DEFINE_TYPE_QUERY`
+ * are always verified via @ref Interface::query_interface_ptr, which works safely
+ * even across mixed `-frtti` / `-fno-rtti` links. For concrete subclasses that do
+ * not declare their own type query, RTTI builds fall back to
+ * `std::dynamic_pointer_cast<T>`, while `-fno-rtti` builds use
+ * @ref Interface::query_interface_ptr (returning `nullptr` instead of performing
+ * an unchecked downcast). The two modes live in separate inline namespaces so
+ * mixed-RTTI links never collide on COMDAT symbols.
+ *
+ * @tparam T Interface type that derives from @ref Interface.
+ * @param[in] interface Base interface pointer returned by the registry.
+ * @return Cast pointer to `T`, or `nullptr` if `interface` is null or not an instance of `T`.
+ */
+template<typename T>
+requires IsInterface<T>
+std::shared_ptr<T> cast_interface(const std::shared_ptr<Interface> &interface)
+{
+    if (!interface) {
+        return nullptr;
+    }
+    using DecayedT = std::remove_cv_t<T>;
+#if !defined(DOXYGEN)
+    if constexpr (detail::HasOwnTypeQuery<DecayedT>) {
+        const void *ptr = interface->query_interface_ptr(detail::interface_type_tag<DecayedT>());
+        if (!ptr) {
+            return nullptr;
+        }
+        return std::shared_ptr<T>(interface, static_cast<T *>(const_cast<void *>(ptr)));
+    } else {
+#if defined(__cpp_rtti) && __cpp_rtti
+        return std::dynamic_pointer_cast<T>(interface);
+#else
+        const void *ptr = interface->query_interface_ptr(detail::interface_type_tag<DecayedT>());
+        if (!ptr) {
+            return nullptr;
+        }
+        return std::shared_ptr<T>(interface, static_cast<T *>(const_cast<void *>(ptr)));
+#endif
+    }
+#else
+    return nullptr;
+#endif
+}
+
 /**
  * @brief Acquire one interface by concrete instance name.
  *
@@ -247,13 +377,13 @@ InterfaceHandle<T> acquire_interface(std::string_view instance_name)
         return {};
     }
 
-    auto casted = std::dynamic_pointer_cast<T>(result.interface);
+    auto casted = cast_interface<T>(result.interface);
     if (!casted) {
         detail::release_interface(std::move(result.device_plugin_name));
         return {};
     }
 
-    return InterfaceHandle<T>(
+    return detail::InterfaceHandleFactory::create<T>(
                std::move(result.device_plugin_name),
                std::move(result.instance_name),
                std::move(casted)
@@ -275,13 +405,13 @@ InterfaceHandle<T> acquire_first_interface()
         return {};
     }
 
-    auto casted = std::dynamic_pointer_cast<T>(result.interface);
+    auto casted = cast_interface<T>(result.interface);
     if (!casted) {
         detail::release_interface(std::move(result.device_plugin_name));
         return {};
     }
 
-    return InterfaceHandle<T>(
+    return detail::InterfaceHandleFactory::create<T>(
                std::move(result.device_plugin_name),
                std::move(result.instance_name),
                std::move(casted)
@@ -301,12 +431,12 @@ std::vector<InterfaceHandle<T>> acquire_interfaces()
     std::vector<InterfaceHandle<T>> handles;
 
     for (auto &result : detail::acquire_interfaces(T::NAME)) {
-        auto casted = std::dynamic_pointer_cast<T>(result.interface);
+        auto casted = cast_interface<T>(result.interface);
         if (!casted) {
             detail::release_interface(std::move(result.device_plugin_name));
             continue;
         }
-        handles.push_back(InterfaceHandle<T>(
+        handles.push_back(detail::InterfaceHandleFactory::create<T>(
                               std::move(result.device_plugin_name),
                               std::move(result.instance_name),
                               std::move(casted)
@@ -315,6 +445,10 @@ std::vector<InterfaceHandle<T>> acquire_interfaces()
 
     return handles;
 }
+
+#if !defined(DOXYGEN)
+} // inline namespace rtti / no_rtti
+#endif
 
 /**
  * @brief Check whether any available device declares an interface type.
