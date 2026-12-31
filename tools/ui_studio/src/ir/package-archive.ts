@@ -1,5 +1,10 @@
 import { tr } from '../i18n/index.ts';
-import type { JsonUiPackageBundle, StudioSidecarMeta } from './types.ts';
+import {
+  EXPORT_TARGET_BOARD_IDS,
+  type ExportTargetBoardId,
+  type JsonUiPackageBundle,
+  type StudioSidecarMeta,
+} from './types.ts';
 import {
   base64ToUint8Array,
   buildAutoFontSetForBundle,
@@ -751,10 +756,19 @@ export function decodeStudioSidecar(value: unknown): StudioSidecarMeta {
       ),
     );
   }
+  const rawTargetBoard = (meta as { targetBoard?: unknown } | null)?.targetBoard;
+  const targetBoard =
+    typeof rawTargetBoard === 'string' &&
+    (EXPORT_TARGET_BOARD_IDS as readonly string[]).includes(rawTargetBoard)
+      ? (rawTargetBoard as ExportTargetBoardId)
+      : undefined;
+  const restMeta = { ...(meta ?? {}) } as Record<string, unknown>;
+  delete restMeta.targetBoard;
   return {
-    ...meta,
+    ...(restMeta as Partial<StudioSidecarMeta>),
     schemaVersion: '0.1.0',
     canvasResolution: resolution,
+    ...(targetBoard ? { targetBoard } : {}),
     viewport: meta?.viewport ?? { panX: 0, panY: 0, zoom: 1 },
     guides: Array.isArray(meta?.guides) ? meta.guides : [],
     nodes:

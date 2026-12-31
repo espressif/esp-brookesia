@@ -2868,6 +2868,36 @@ export function RichInspector({
                             }))
                           }
                         />
+                        {selectedNode.type === 'progressBar' && (
+                          <>
+                            <span className='prop-label'>{tr('可拖拽调值', 'Draggable')}</span>
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                fontSize: 11,
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              <input
+                                data-testid='inspector-range-draggable'
+                                type='checkbox'
+                                checked={Boolean(selectedNode.rangeProps?.draggable)}
+                                onChange={(e) =>
+                                  onMutateSelectedNode((n) => ({
+                                    ...n,
+                                    rangeProps: {
+                                      ...n.rangeProps,
+                                      draggable: e.target.checked,
+                                    },
+                                  }))
+                                }
+                              />
+                              {tr('允许触摸拖动进度条', 'Allow touch drag on progressBar')}
+                            </label>
+                          </>
+                        )}
                       </div>
                     </div>
                   )}

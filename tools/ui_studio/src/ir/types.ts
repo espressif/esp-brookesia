@@ -296,6 +296,7 @@ export interface JsonUiNode {
     min?: number;
     max?: number;
     step?: number;
+    draggable?: boolean;
     [extra: string]: unknown;
   };
   toggleProps?: { checked?: boolean; [extra: string]: unknown };
@@ -393,11 +394,22 @@ export interface StudioNodeEditorMeta {
   notes?: string;
 }
 
+export const EXPORT_TARGET_BOARD_IDS = [
+  'esp32_p4x_function_ev',
+  'esp32_s31_korvo1',
+  'esp32_s3_korvo2_v3',
+] as const;
+
+export type ExportTargetBoardId = (typeof EXPORT_TARGET_BOARD_IDS)[number];
+
+export const DEFAULT_EXPORT_TARGET_BOARD: ExportTargetBoardId = 'esp32_p4x_function_ev';
+
 export interface StudioSidecarMeta {
   schemaVersion: '0.1.0';
   projectName?: string;
   canvasResolution: { width: number; height: number; density: number };
   screenShape?: 'rect' | 'circle';
+  targetBoard?: ExportTargetBoardId;
   viewport: { panX: number; panY: number; zoom: number };
   guides: Array<{ axis: 'x' | 'y'; offset: number }>;
   nodes: Record<string, StudioNodeEditorMeta>;

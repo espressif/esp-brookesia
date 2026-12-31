@@ -695,7 +695,9 @@ static const SparseThemeAsset &get_builtin_default_theme()
     auto make_builtin_base_style = []() {
         SparseStyle style;
         style.set_border_width(0);
-        style.set_radius(0);
+        // Radius is intentionally left unset here so the LVGL backend can apply
+        // per-widget defaults (switch -> LV_RADIUS_CIRCLE, others -> 0) while
+        // still honoring an explicit radius: 0.
         style.set_padding(0);
         style.set_margin(0);
         style.set_shadow_width(0);

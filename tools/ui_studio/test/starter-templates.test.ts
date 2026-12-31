@@ -4,7 +4,7 @@ import { STARTER_TEMPLATES } from '../src/ir/starter-templates.ts';
 
 describe('Starter Templates', () => {
   it('validates all built-in starter templates with zero schema diagnostics', () => {
-    expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(4);
+    expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(6);
 
     for (const preset of STARTER_TEMPLATES) {
       const { bundle, meta } = preset.create();

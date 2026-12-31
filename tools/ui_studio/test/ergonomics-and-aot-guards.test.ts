@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import {
+  analyzeScreenGeometryHealth,
+  normalizeShorthandNode,
+} from '../src/agent/studio-agent-engine.ts';
 import { snapMovingRect } from '../src/canvas/snap-and-measure.ts';
 import { createClimateHubBenchmarkBundle } from '../src/ir/benchmark-climate-hub.ts';
 import {
@@ -1687,5 +1691,95 @@ describe('Review Remediation Guards: 2D Grid Align, Screen/Asset Lifecycle, Them
         (b) => b.fieldPath === 'style.textColor' && b.storeKey === 'demo_curtain_open',
       ),
     ).toBe(true);
+  });
+
+  it('exempts composite vector line icons from overlap warnings while still flagging independent freeform lines', () => {
+    const mkFrame = (
+      path: string,
+      parentPath: string,
+      id: string,
+      type: string,
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      placementMode: 'flow' | 'absolute' = 'absolute',
+    ) => ({
+      path,
+      parentPath,
+      id,
+      type,
+      localX: x,
+      localY: y,
+      x,
+      y,
+      width,
+      height,
+      contentX: x,
+      contentY: y,
+      contentWidth: width,
+      contentHeight: height,
+      layoutType: 'none' as const,
+      flexFlow: 'row' as const,
+      placementMode,
+    });
+
+    // 1. Composite multi-stroke icon box (20x20 container with overlapping absolute line strokes at origin) -> 0 overlaps
+    const iconFrames = [
+      mkFrame('/home', '', 'home', 'screen', 0, 0, 480, 480, 'flow'),
+      mkFrame('/home/ico', '/home', 'ico', 'container', 16, 16, 20, 20, 'flow'),
+      mkFrame('/home/ico/s1', '/home/ico', 's1', 'line', 16, 16, 20, 20, 'absolute'),
+      mkFrame('/home/ico/s2', '/home/ico', 's2', 'line', 16, 16, 20, 20, 'absolute'),
+    ];
+    const iconReport = analyzeScreenGeometryHealth(iconFrames, 480, 480);
+    expect(iconReport.siblingOverlaps).toHaveLength(0);
+
+    // 2. Two independent offset/partially intersecting freeform lines -> 1 overlap warning
+    const independentFrames = [
+      mkFrame('/home', '', 'home', 'screen', 0, 0, 480, 480, 'flow'),
+      mkFrame('/home/l1', '/home', 'l1', 'line', 16, 20, 100, 14, 'absolute'),
+      mkFrame('/home/l2', '/home', 'l2', 'line', 48, 24, 100, 14, 'absolute'),
+    ];
+    const lineReport = analyzeScreenGeometryHealth(independentFrames, 480, 480);
+    expect(lineReport.siblingOverlaps).toHaveLength(1);
+    expect(lineReport.siblingOverlaps[0].pathA).toBe('/home/l1');
+    expect(lineReport.siblingOverlaps[0].pathB).toBe('/home/l2');
+  });
+
+  it('writes rangeProps.draggable only for progressBar and omits it for slider and arc', () => {
+    const mkCtx = () => ({
+      inStructuredParent: false,
+      usedIdsInParent: new Set<string>(),
+      usedActionsGlobal: new Set<string>(),
+      notes: [] as string[],
+      needsPlaceholderImage: false,
+    });
+    const pbar = normalizeShorthandNode(
+      {
+        type: 'progressBar',
+        id: 'pbar',
+        rangeProps: { min: 0, max: 100, value: 40, draggable: true },
+      },
+      mkCtx(),
+    );
+    const sld = normalizeShorthandNode(
+      {
+        type: 'slider',
+        id: 'sld',
+        rangeProps: { min: 0, max: 100, value: 40, draggable: true },
+      },
+      mkCtx(),
+    );
+    const dial = normalizeShorthandNode(
+      {
+        type: 'arc',
+        id: 'dial',
+        rangeProps: { min: 0, max: 100, value: 40, draggable: true },
+      },
+      mkCtx(),
+    );
+    expect(pbar.rangeProps?.draggable).toBe(true);
+    expect(sld.rangeProps?.draggable).toBeUndefined();
+    expect(dial.rangeProps?.draggable).toBeUndefined();
   });
 });

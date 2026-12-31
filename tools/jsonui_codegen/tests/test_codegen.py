@@ -409,6 +409,93 @@ class EmitterTests(unittest.TestCase):
             self.emit(ir, Path(directory))
         self.assertEqual(context.exception.code, "E010")
 
+    def test_switch_emits_default_styles_matching_lvgl_backend(self) -> None:
+        ir = document()
+        ir["screens"][0]["root"]["children"].append(node("/demo/sw1", "Switch"))
+        omitted = style()
+        omitted["radius"] = None
+        ir["screens"][0]["root"]["children"].append(
+            node("/demo/sw_default", "Switch", style_override=omitted)
+        )
+        zero = style()
+        zero["radius"] = 0
+        ir["screens"][0]["root"]["children"].append(
+            node("/demo/sw_zero", "Switch", style_override=zero)
+        )
+        round12 = style()
+        round12["radius"] = 12
+        ir["screens"][0]["root"]["children"].append(
+            node("/demo/sw_round", "Switch", style_override=round12)
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            self.emit(ir, Path(directory))
+            pages = (Path(directory) / "jsonui_demo_pages.c").read_text(encoding="utf-8")
+            self.assertIn(
+                "lv_obj_set_style_bg_color(n__demo_sw1, lv_color_hex(0x2563EB), "
+                "(lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);",
+                pages,
+            )
+            self.assertIn("lv_obj_set_style_bg_color(n__demo_sw1, lv_color_hex(0xFFFFFF), LV_PART_KNOB);", pages)
+            self.assertIn("lv_obj_set_style_pad_all(n__demo_sw1, -3, LV_PART_KNOB);", pages)
+            self.assertIn(
+                "lv_obj_set_style_radius(n__demo_sw_default, LV_RADIUS_CIRCLE, LV_PART_MAIN);", pages
+            )
+            self.assertNotIn("jsonui_set_num(n__demo_sw_default, LV_STYLE_RADIUS,", pages)
+            # Explicit radius: 0 must override the switch default circle, matching gui_lvgl.
+            self.assertIn(
+                "jsonui_set_num(n__demo_sw_zero, LV_STYLE_RADIUS, 0, LV_PART_MAIN);", pages
+            )
+            self.assertIn(
+                "jsonui_set_num(n__demo_sw_round, LV_STYLE_RADIUS, 12, LV_PART_MAIN);", pages
+            )
+
+    def test_draggable_progress_bar_emits_drag_callback_and_non_draggable_does_not(self) -> None:
+        ir = document()
+        ir["screens"][0]["root"]["children"].append(
+            node(
+                "/demo/drag_bar",
+                "ProgressBar",
+                props={"min": 0, "max": 100, "value": 40, "step": 1, "draggable": True},
+            )
+        )
+        ir["screens"][0]["root"]["children"].append(
+            node(
+                "/demo/static_bar",
+                "ProgressBar",
+                props={"min": 0, "max": 100, "value": 60, "step": 1},
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            self.emit(ir, Path(directory))
+            pages = (Path(directory) / "jsonui_demo_pages.c").read_text(encoding="utf-8")
+            self.assertIn("static void jsonui_bar_drag_event_cb(lv_event_t *e)", pages)
+            self.assertIn(
+                "lv_obj_add_event_cb(n__demo_drag_bar, jsonui_bar_drag_event_cb, LV_EVENT_PRESSING, NULL);",
+                pages,
+            )
+            self.assertIn(
+                "lv_obj_add_event_cb(n__demo_drag_bar, jsonui_bar_drag_event_cb, LV_EVENT_CLICKED, NULL);",
+                pages,
+            )
+            self.assertNotIn("lv_obj_add_event_cb(n__demo_static_bar, jsonui_bar_drag_event_cb", pages)
+            # Drag mapping follows the actual bar orientation (horizontal and vertical)
+            # and normalizes by the distance between the first and last pixel, so the
+            # first/last pixels map exactly to min/max; single-pixel axes are skipped.
+            self.assertIn("lv_bar_orientation_t orientation = lv_bar_get_orientation(bar);", pages)
+            self.assertIn("orientation == LV_BAR_ORIENTATION_HORIZONTAL", pages)
+            self.assertIn("orientation == LV_BAR_ORIENTATION_AUTO && w >= h", pages)
+            self.assertIn("int32_t axis_len = horizontal ? w : h;", pages)
+            self.assertIn("if (axis_len <= 1)", pages)
+            self.assertIn("int32_t max_rel = axis_len - 1;", pages)
+            self.assertIn("rel = rtl ? coords.x2 - pt.x : pt.x - coords.x1;", pages)
+            self.assertIn("rel = coords.y2 - pt.y;", pages)
+            self.assertIn("if (rel < 0) rel = 0;", pages)
+            self.assertIn("if (rel > max_rel) rel = max_rel;", pages)
+            self.assertIn(
+                "int32_t val = mn + (int32_t)(((int64_t)rel * (mx - mn) + max_rel / 2) / max_rel);",
+                pages,
+            )
+
     def test_frame_view_emits_apply(self) -> None:
         ir = document()
         ir["screens"][0]["root"]["children"].append(
@@ -1603,6 +1690,25 @@ class ExportStagingTest(unittest.TestCase):
         self.assertEqual(saved["resolved_image"]["fallback_srcs"], [str(logical / "images" / "icon.png")])
         self.assertEqual(saved["screens"][0]["id"], str(scratch))
         self.assertNotIn("jsonui-export-input-", saved["images"][0]["src"])
+
+    def test_ensure_lvgl_montserrat_fonts_injects_studio_font_table(self) -> None:
+        from jsonui_codegen.export_project import (
+            REQUIRED_LVGL_FONT_DEFAULTS,
+            REQUIRED_LVGL_TEXT_DEFAULTS,
+            _ensure_lvgl_montserrat_fonts,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            sdkconfig = Path(directory) / "sdkconfig.defaults"
+            sdkconfig.write_text("CONFIG_LV_CONF_MINIMAL=y\n", encoding="utf-8")
+            _ensure_lvgl_montserrat_fonts(sdkconfig)
+            first_pass = sdkconfig.read_text(encoding="utf-8")
+            for entry in (*REQUIRED_LVGL_TEXT_DEFAULTS, *REQUIRED_LVGL_FONT_DEFAULTS):
+                self.assertIn(entry, first_pass)
+            self.assertIn("CONFIG_LV_TXT_ENC_UTF8=y", first_pass)
+            # Idempotent on second run
+            _ensure_lvgl_montserrat_fonts(sdkconfig)
+            self.assertEqual(sdkconfig.read_text(encoding="utf-8"), first_pass)
 
 
 class InteractionAndBoardProfileTests(unittest.TestCase):

@@ -2028,6 +2028,9 @@ export function normalizeShorthandNode(
       max: input.max ?? input.rangeProps?.max ?? 100,
       value: typeof input.value === 'number' ? input.value : (input.rangeProps?.value ?? 50),
       step: input.rangeProps?.step ?? 1,
+      ...(canonicalType === 'progressBar' && input.rangeProps?.draggable !== undefined
+        ? { draggable: Boolean(input.rangeProps.draggable) }
+        : {}),
     };
     if (canonicalType === 'arc') {
       if (!hasStyleRefs) {
@@ -2536,6 +2539,7 @@ export function analyzeScreenGeometryHealth(
     back: WasmResolvedFrame,
     front: WasmResolvedFrame,
     parentFrame?: WasmResolvedFrame,
+    siblings?: WasmResolvedFrame[],
   ): boolean => {
     const checkGaugeOverlay = (gauge: WasmResolvedFrame, inner: WasmResolvedFrame): boolean => {
       if (
@@ -2554,6 +2558,26 @@ export function analyzeScreenGeometryHealth(
       return inside;
     };
     if (checkGaugeOverlay(back, front) || checkGaugeOverlay(front, back)) return true;
+
+    // Multi-stroke vector icons: dedicated compact icon box (<= 64x64) whose children
+    // are all absolute `line` strokes sharing the icon container origin.
+    if (
+      back.type === 'line' &&
+      front.type === 'line' &&
+      parentFrame &&
+      parentFrame.width <= 64 &&
+      parentFrame.height <= 64 &&
+      siblings &&
+      siblings.every((sibling) => sibling.type === 'line') &&
+      back.placementMode === 'absolute' &&
+      front.placementMode === 'absolute' &&
+      Math.abs(back.x - parentFrame.x) <= 2 &&
+      Math.abs(back.y - parentFrame.y) <= 2 &&
+      Math.abs(front.x - parentFrame.x) <= 2 &&
+      Math.abs(front.y - parentFrame.y) <= 2
+    ) {
+      return true;
+    }
 
     // Full-bleed background image strictly behind a smaller foreground sibling
     if (back.type === 'image' && front.type !== 'image' && parentFrame) {
@@ -2586,8 +2610,8 @@ export function analyzeScreenGeometryHealth(
         if (overlapW <= 4 || overlapH <= 4) continue;
 
         // In freeform containers, only exempt true intentional overlays (e.g. centered readout inside
-        // an arc/spinner gauge, or full-bleed background image behind foreground content).
-        if (!isStructured && isIntentionalFreeformOverlay(a, b, parentFrame)) {
+        // an arc/spinner gauge, composite multi-stroke vector icons, or full-bleed background image).
+        if (!isStructured && isIntentionalFreeformOverlay(a, b, parentFrame, siblings)) {
           continue;
         }
 

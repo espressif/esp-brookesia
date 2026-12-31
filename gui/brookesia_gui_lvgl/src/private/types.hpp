@@ -198,6 +198,7 @@ struct Record {
         int32_t min = 0;
         int32_t max = 100;
         int32_t step = 1;
+        bool draggable_registered = false;
         /* Borrowed LVGL-heap pointer; the context is registered on the widget
          * object and released from its LV_EVENT_DELETE handler. Never
          * dereference it after the object is deleted. */
@@ -471,7 +472,12 @@ public:
     /** Set when relative refresh was skipped for staged (unmounted) nodes. */
     bool relative_refresh_deferred = false;
     BackendHandle::Value next_handle = 1;
+    bool default_switch_styles_inited = false;
+    lv_style_t default_switch_indicator_style {};
+    lv_style_t default_switch_indicator_checked_style {};
+    lv_style_t default_switch_knob_style {};
 
+    void apply_default_switch_styles(lv_obj_t *object);
     bool is_staged_object(const lv_obj_t *object) const;
     void refresh_relative_placements_for_record(const Record &record);
 };

@@ -500,8 +500,245 @@ it.runIf(existsSync(wasmEntry))(
       await bridge.loadBundle(scopedInteraction('${expr(${env.widthPx} < 400)}'));
       await expect(bridge.loadBundle(scopedInteraction('${expr(${env.widthPx} >= 400)}')))
         .rejects.toThrow(/missing interactionTemplate: tap/);
+
+      // 100% backlight: pure #FFFFFF screen must render RGB(255,255,255), not 90%-dimmed ~229
+      const whiteScreen = {
+        files: {
+          'root.json': {
+            version: '0.1.1',
+            assets: [
+              {
+                type: 'viewScreen',
+                id: 'white_home',
+                style: { bgColor: '#FFFFFF', bgOpacity: 255 },
+                children: [
+                  {
+                    type: 'switch',
+                    id: 'sw_checked',
+                    toggleProps: { checked: true },
+                    placement: { mode: 'absolute', x: 10, y: 10, width: '60dp', height: '30dp' },
+                  },
+                  {
+                    type: 'progressBar',
+                    id: 'bar_drag',
+                    rangeProps: { min: 0, max: 100, value: 50, draggable: true },
+                    placement: { mode: 'absolute', x: 10, y: 60, width: '160dp', height: '14dp' },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      };
+      await bridge.loadBundle(whiteScreen);
+      const rendered = await bridge.captureRgbaSnapshotWithFrames(whiteScreen, resolution);
+      expect(rendered?.snapshot).toBeDefined();
+      const px = rendered!.snapshot!.pixels;
+      // Top-right corner pixel (width - 2, 2) is unobstructed white background -> exact 255,255,255
+      const bgIdx = (2 * width + (width - 2)) * 4;
+      expect([px[bgIdx], px[bgIdx + 1], px[bgIdx + 2]]).toEqual([255, 255, 255]);
+      // Checked switch region (x: 10..70, y: 10..40) must contain default blue #2563EB indicator pixels
+      let hasSwitchBlue = false;
+      for (let y = 12; y < 38 && !hasSwitchBlue; y++) {
+        for (let x = 12; x < 45; x++) {
+          const i = (y * width + x) * 4;
+          if (px[i + 2] > 200 && px[i] < 80) {
+            hasSwitchBlue = true;
+            break;
+          }
+        }
+      }
+      expect(hasSwitchBlue).toBe(true);
+
+      // Explicit radius: 0 on a switch must render square corners, while an omitted
+      // radius keeps the default LV_RADIUS_CIRCLE.
+      const switchRadiusScreen = {
+        files: {
+          'root.json': {
+            version: '0.1.1',
+            assets: [
+              {
+                type: 'viewScreen',
+                id: 'switch_radius_home',
+                style: { bgColor: '#FFFFFF', bgOpacity: 255 },
+                children: [
+                  {
+                    type: 'switch',
+                    id: 'sw_round',
+                    style: { bgColor: '#00FF00' },
+                    placement: { mode: 'absolute', x: 10, y: 10, width: '40dp', height: '20dp' },
+                  },
+                  {
+                    type: 'switch',
+                    id: 'sw_square',
+                    style: { bgColor: '#00FF00', radius: '0dp' },
+                    placement: { mode: 'absolute', x: 60, y: 10, width: '40dp', height: '20dp' },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      };
+      await bridge.loadBundle(switchRadiusScreen);
+      const switchRadiusRendered = await bridge.captureRgbaSnapshotWithFrames(
+        switchRadiusScreen,
+        resolution,
+      );
+      expect(switchRadiusRendered?.snapshot).toBeDefined();
+      const radiusPx = switchRadiusRendered!.snapshot!.pixels;
+      const radiusPixelAt = (x: number, y: number) => {
+        const i = (y * width + x) * 4;
+        return [radiusPx[i], radiusPx[i + 1], radiusPx[i + 2]];
+      };
+      // Top-right corners are outside the knob: square switch stays green, rounded default is background.
+      expect(radiusPixelAt(97, 12)).toEqual([0, 255, 0]);
+      expect(radiusPixelAt(47, 12)).toEqual([255, 255, 255]);
+
+      // rangeProps.draggable on non-progressBar (slider) must be rejected by C++ parser
+      const badDraggableSlider = {
+        files: {
+          'root.json': {
+            version: '0.1.1',
+            assets: [
+              {
+                type: 'viewScreen',
+                id: 'bad_home',
+                children: [
+                  {
+                    type: 'slider',
+                    id: 'bad_sld',
+                    rangeProps: { min: 0, max: 100, value: 50, draggable: true },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      };
+      await expect(bridge.loadBundle(badDraggableSlider)).rejects.toThrow(/draggable.*progressBar/i);
+
+      // A sibling fontSet.json entry with kind=imageFont must be registered and rendered by the WASM preview.
+      const redGlyphPngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVR4nGP8z8Dwn4ECwESJ5lEDRg0YNWAwGQAAWG0CHvXMz6IAAAAASUVORK5CYII=';
+      const imageFontBundle = {
+        files: {
+          'root.json': {
+            version: '0.1.1',
+            assets: [
+              {
+                type: 'viewScreen',
+                id: 'image_font_home',
+                style: { bgColor: '#000000' },
+                children: [
+                  {
+                    type: 'label',
+                    id: 'glyph_label',
+                    labelProps: { text: 'A' },
+                    style: { font: '${font.pix}', fontSize: 16, textColor: '#00FF00' },
+                    placement: { mode: 'absolute', x: 20, y: 20, width: '40dp', height: '40dp' },
+                  },
+                ],
+              },
+            ],
+          },
+          'fontSet.json': {
+            type: 'fontSet',
+            fonts: [
+              {
+                id: 'pix',
+                kind: 'imageFont',
+                height: 16,
+                glyphs: [{ codepoint: 'U+0041', src: 'glyphs/a.png' }],
+              },
+            ],
+          },
+        },
+        binaryAssets: { 'glyphs/a.png': redGlyphPngBase64 },
+      };
+      await bridge.loadBundle(imageFontBundle);
+      const imageFontRendered = await bridge.captureRgbaSnapshotWithFrames(imageFontBundle, resolution);
+      expect(imageFontRendered?.snapshot).toBeDefined();
+      const imageFontPx = imageFontRendered!.snapshot!.pixels;
+      let hasGlyphRed = false;
+      for (let y = 20; y < 60 && !hasGlyphRed; y++) {
+        for (let x = 20; x < 60; x++) {
+          const i = (y * width + x) * 4;
+          if (imageFontPx[i] > 200 && imageFontPx[i + 1] < 80 && imageFontPx[i + 2] < 80) {
+            hasGlyphRed = true;
+            break;
+          }
+        }
+      }
+      expect(hasGlyphRed).toBe(true);
     } finally {
       await bridge.shutdown();
     }
   },
 );
+
+it('writeBundleToMemfs mirrors auto fontSet.json contract for ${font.default} and built-in Montserrat', () => {
+  const written = new Map<string, string | Uint8Array>();
+  const FS = {
+    analyzePath: (path: string) => ({ exists: path === '/project' }),
+    readdir: () => ['.', '..'],
+    stat: () => ({ mode: 0 }),
+    isDir: () => false,
+    unlink: () => undefined,
+    rmdir: () => undefined,
+    mkdir: () => undefined,
+    mkdirTree: () => undefined,
+    writeFile: (path: string, data: string | Uint8Array) => {
+      written.set(path, data);
+    },
+  };
+  const bridge = new StudioWasmBridge({ FS } as never);
+
+  // Without ${font.default} / ${font.zh_CN}, no sibling fontSet.json is emitted so WASM uses built-in Montserrat.
+  bridge.writeBundleToMemfs(
+    {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['screen.json'] },
+        'screen.json': {
+          type: 'screen',
+          id: 'home',
+          children: [{ type: 'label', id: 'title', labelProps: { text: 'Hello' } }],
+        },
+      },
+    },
+    '/project',
+  );
+  expect(written.has('/project/fontSet.json')).toBe(false);
+
+  // With ${font.default}, sibling fontSet.json registers Telex-Regular.ttf matching jsonui_codegen export.
+  written.clear();
+  bridge.writeBundleToMemfs(
+    {
+      files: {
+        'root.json': { version: '0.1.1', assets: ['screen.json'] },
+        'screen.json': {
+          type: 'screen',
+          id: 'home',
+          children: [
+            {
+              type: 'label',
+              id: 'clock',
+              labelProps: { text: '17:45' },
+              style: { font: '${font.default}', textFontSize: 48 },
+            },
+          ],
+        },
+      },
+    },
+    '/project',
+  );
+  expect(written.has('/project/fontSet.json')).toBe(true);
+  const parsed = JSON.parse(String(written.get('/project/fontSet.json'))) as {
+    type: string;
+    fonts: Array<{ id: string; src: string }>;
+  };
+  expect(parsed.type).toBe('fontSet');
+  expect(parsed.fonts).toEqual([
+    expect.objectContaining({ id: 'default', src: 'Telex-Regular.ttf' }),
+  ]);
+});

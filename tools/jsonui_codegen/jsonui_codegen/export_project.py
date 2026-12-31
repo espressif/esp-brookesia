@@ -1825,6 +1825,10 @@ def _sanitize(name: str) -> str:
     return value
 
 
+REQUIRED_LVGL_TEXT_DEFAULTS = (
+    "CONFIG_LV_TXT_ENC_UTF8=y",
+)
+
 REQUIRED_LVGL_FONT_DEFAULTS = (
     "CONFIG_LV_FONT_MONTSERRAT_10=y",
     "CONFIG_LV_FONT_MONTSERRAT_12=y",
@@ -1842,14 +1846,20 @@ REQUIRED_LVGL_FONT_DEFAULTS = (
 
 
 def _ensure_lvgl_montserrat_fonts(sdkconfig_defaults_path: Path) -> None:
-    """Ensure Montserrat 10..36 and default Montserrat 14 are enabled so LVGL never falls back to UNSCII_8."""
+    """Ensure UTF-8 text encoding and Montserrat 10..36 (default 14) match UI Studio WASM."""
     existing = sdkconfig_defaults_path.read_text(encoding="utf-8") if sdkconfig_defaults_path.is_file() else ""
     existing_lines = {line.strip() for line in existing.splitlines()}
-    missing = [line for line in REQUIRED_LVGL_FONT_DEFAULTS if line not in existing_lines]
+    required = (*REQUIRED_LVGL_TEXT_DEFAULTS, *REQUIRED_LVGL_FONT_DEFAULTS)
+    missing = [line for line in required if line not in existing_lines]
     if not missing:
         return
     prefix = existing if (not existing or existing.endswith("\n")) else existing + "\n"
-    addition = "\n# Ensure LVGL Montserrat fonts are enabled (avoid UNSCII_8 tofu boxes)\n" + "\n".join(missing) + "\n"
+    addition = (
+        "\n# Ensure LVGL UTF-8 text encoding and Montserrat fonts match UI Studio WASM "
+        "(avoid ASCII/UNSCII_8 tofu boxes)\n"
+        + "\n".join(missing)
+        + "\n"
+    )
     sdkconfig_defaults_path.write_text(prefix + addition, encoding="utf-8")
 
 

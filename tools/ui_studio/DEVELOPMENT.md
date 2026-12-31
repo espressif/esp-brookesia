@@ -152,6 +152,10 @@ HTTP 请求竞争同一工程锁时会异步等待，最长 10 秒，超时返�
 ## 测试与质量门禁
 
 ```bash
+# 先构建 WASM 与前端产物，确保依赖 public/wasm 与 dist 的渲染/浏览器回归真正执行（否则相关用例会跳过）
+corepack pnpm run build:wasm
+corepack pnpm run build
+
 # 在 tools/ui_studio 目录下运行单元测试
 corepack pnpm run test
 

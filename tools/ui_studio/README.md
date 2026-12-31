@@ -44,6 +44,8 @@ Once the top bar shows the **Directory** badge and folder name, edits auto-save 
 
 On your first run with a portable bundle, you can also click **Build Your First UI** in the quickstart banner to choose a save folder and start from the welcome card template.
 
+Beyond the blank canvas, **Templates** includes ready-to-preview starter projects such as **Smart Home Launcher** (ESP32-P4 `1024×600` and ESP32-S31 `800×480`, featuring 7 prewarmed screens via `root.aot.json`, 17 productized card templates, and touch-draggable `progressBar` widgets via `rangeProps.draggable`), Smart Climate Hub, Circular Watch Face, and Landscape Desktop Hub.
+
 ### 2. Add a Label and Button
 
 1. Select the `home` screen root in the left **Layers** tree.
@@ -241,6 +243,14 @@ Runtime assets can also be exported to a separate local directory so you can ite
 Expand the preflight diagnostics before exporting to resolve structure, reference, binding type, layout, and visual issues; click the locate button next to any issue to jump straight to the widget.
 
 After generating LVGL C and CMake, verify fonts, business data bindings, touch input, memory, and performance on target hardware. See [Native Code Generation & Firmware Integration](./handoff/README.md).
+
+## Upgrading from Earlier Versions: Rendering Defaults
+
+Studio preview now matches Native C AOT default rendering. These shared default changes apply to every app using `brookesia_gui_lvgl`; override them explicitly when an older project depends on the previous look:
+
+- **Switch default styles**: the main part, indicator, and knob default to `LV_RADIUS_CIRCLE`; the unchecked indicator is transparent, the checked indicator is `#2563EB`, and the knob is white with `-3dp` padding. To restore square corners or legacy colors, set explicit `radius`, `bgColor`, and `padding` fields on `style.radius` and `partStyles.indicator` / `partStyles.knob` (including `stateStyles.checked`); for example `style.radius: "0dp"` restores square corners, `partStyles.indicator.style.bgColor` makes the unchecked track visible, and `partStyles.indicator.stateStyles.checked.bgColor` overrides the checked color.
+- **Default font**: the built-in `Telex-Regular.ttf` is no longer registered as the global `default` font or selected automatically for `zh_CN`; nodes without `style.font` use LVGL built-in Montserrat. For legacy Chinese projects with missing glyphs, set `style.font: "${font.zh_CN}"` on affected nodes or register and reference your own CJK font in `fontSet.json`.
+- **Preview backlight**: Studio WASM preview runs at 100% backlight (previously 90%) to match AOT default undimmed output on device. For 90% or another brightness on hardware, set `CONFIG_BROOKESIA_SERVICE_DISPLAY_BACKLIGHT_BRIGHTNESS_DEFAULT=90` in `sdkconfig.defaults` or configure it explicitly through `SetBacklightBrightness` in the display service.
 
 ## Other Launch Options
 

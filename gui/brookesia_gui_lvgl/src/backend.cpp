@@ -674,6 +674,38 @@ BackendImpl::BackendImpl()
     keyboard_layout_owners.push_back(this);
 }
 
+void BackendImpl::apply_default_switch_styles(lv_obj_t *object)
+{
+    if (object == nullptr) {
+        return;
+    }
+    if (!default_switch_styles_inited) {
+        lv_style_init(&default_switch_indicator_style);
+        lv_style_set_radius(&default_switch_indicator_style, LV_RADIUS_CIRCLE);
+        lv_style_set_bg_opa(&default_switch_indicator_style, LV_OPA_TRANSP);
+
+        lv_style_init(&default_switch_indicator_checked_style);
+        lv_style_set_bg_color(&default_switch_indicator_checked_style, lv_color_hex(0x2563EB));
+        lv_style_set_bg_opa(&default_switch_indicator_checked_style, LV_OPA_COVER);
+
+        lv_style_init(&default_switch_knob_style);
+        lv_style_set_radius(&default_switch_knob_style, LV_RADIUS_CIRCLE);
+        lv_style_set_bg_color(&default_switch_knob_style, lv_color_hex(0xFFFFFF));
+        lv_style_set_bg_opa(&default_switch_knob_style, LV_OPA_COVER);
+        lv_style_set_pad_all(&default_switch_knob_style, -3);
+
+        default_switch_styles_inited = true;
+    }
+
+    lv_obj_add_style(object, &default_switch_indicator_style, LV_PART_INDICATOR);
+    lv_obj_add_style(
+        object,
+        &default_switch_indicator_checked_style,
+        static_cast<lv_style_selector_t>(LV_PART_INDICATOR) | static_cast<lv_style_selector_t>(LV_STATE_CHECKED)
+    );
+    lv_obj_add_style(object, &default_switch_knob_style, LV_PART_KNOB);
+}
+
 BackendImpl::~BackendImpl()
 {
     BROOKESIA_LOG_TRACE_GUARD_WITH_THIS();
@@ -694,6 +726,13 @@ BackendImpl::~BackendImpl()
         }
 
         destroy_node(root_it->second.handle);
+    }
+
+    if (default_switch_styles_inited) {
+        lv_style_reset(&default_switch_indicator_style);
+        lv_style_reset(&default_switch_indicator_checked_style);
+        lv_style_reset(&default_switch_knob_style);
+        default_switch_styles_inited = false;
     }
 
     if (native_delete_depth() == 0) {
@@ -821,6 +860,10 @@ BackendHandle BackendImpl::create_node(
     if (object == nullptr) {
         BROOKESIA_LOGE("LVGL creator returned null object for node id='%1%'", node.id);
         return BackendHandle();
+    }
+
+    if (node.type == NodeType::Switch) {
+        apply_default_switch_styles(object);
     }
 
 #if LV_USE_OBJ_NAME

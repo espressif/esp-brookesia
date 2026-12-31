@@ -23,6 +23,7 @@ from .emit_views import (
     emit_node,
     emit_position_only,
     emit_transform_only,
+    render_bar_drag_event_cb,
 )
 from .ir import collect_binding_types, validate_ir
 from .rules import (
@@ -448,39 +449,9 @@ class Emitter:
             "",
         ]
         if self._uses_bar_drag:
-            source.extend([
-                f"void jsonui_{self.doc_name}_bar_drag_event_cb(lv_event_t *e)",
-                "{",
-                "    lv_obj_t *bar = lv_event_get_target_obj(e);",
-                "    lv_indev_t *indev = lv_indev_active();",
-                "    if (!bar || !indev) {",
-                "        return;",
-                "    }",
-                "    lv_point_t pt;",
-                "    lv_indev_get_point(indev, &pt);",
-                "    lv_area_t coords;",
-                "    lv_obj_get_coords(bar, &coords);",
-                "    int32_t w = lv_area_get_width(&coords);",
-                "    if (w <= 0) {",
-                "        return;",
-                "    }",
-                "    int32_t rel = pt.x - coords.x1;",
-                "    if (rel < 0) {",
-                "        rel = 0;",
-                "    }",
-                "    if (rel > w) {",
-                "        rel = w;",
-                "    }",
-                "    int32_t mn = lv_bar_get_min_value(bar);",
-                "    int32_t mx = lv_bar_get_max_value(bar);",
-                "    int32_t val = mn + (int32_t)(((int64_t)rel * (mx - mn) + w / 2) / w);",
-                "    if (val != lv_bar_get_value(bar)) {",
-                "        lv_bar_set_value(bar, val, LV_ANIM_OFF);",
-                "        lv_obj_send_event(bar, LV_EVENT_VALUE_CHANGED, NULL);",
-                "    }",
-                "}",
-                "",
-            ])
+            source.extend(
+                render_bar_drag_event_cb(f"void jsonui_{self.doc_name}_bar_drag_event_cb(lv_event_t *e)")
+            )
         return "\n".join(header), "\n".join(source)
 
     def render_split_page(self, file_scope: list[str], lines: list[str]) -> str:

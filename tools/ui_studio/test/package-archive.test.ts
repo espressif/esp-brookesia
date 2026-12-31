@@ -13,8 +13,10 @@ import {
   archiveEntriesToBundle,
   buildZipArchive,
   bundleToArchiveEntries,
+  decodeStudioSidecar,
   parseZipArchive,
 } from '../src/ir/package-archive.ts';
+import { STARTER_TEMPLATES } from '../src/ir/starter-templates.ts';
 import {
   discardLinkedWorkspaceSnapshot,
   loadLinkedWorkspaceRecoveries,
@@ -543,5 +545,33 @@ describe('Standard Directory & ZIP Package Archive (V1 0.1.1)', () => {
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
+  });
+
+  it('persists targetBoard in studio.meta.json for S31 projects and leaves legacy projects undefined', () => {
+    const s31Preset = STARTER_TEMPLATES.find((t) => t.id === 'smart_home_launcher_s31');
+    expect(s31Preset).toBeDefined();
+    const { bundle, meta } = s31Preset!.create();
+    expect(meta.targetBoard).toBe('esp32_s31_korvo1');
+
+    const entries = bundleToArchiveEntries(bundle, meta, 'full-studio');
+    const reopened = archiveEntriesToBundle(entries);
+    expect(reopened.studioMeta?.targetBoard).toBe('esp32_s31_korvo1');
+
+    // Legacy studio.meta.json without targetBoard decodes with undefined (falls back to default P4 board)
+    const legacy = decodeStudioSidecar({
+      schemaVersion: '0.1.0',
+      canvasResolution: { width: 480, height: 480, density: 1 },
+      nodes: {},
+    });
+    expect(legacy.targetBoard).toBeUndefined();
+
+    // Unknown board identifiers are dropped cleanly
+    const invalidBoard = decodeStudioSidecar({
+      schemaVersion: '0.1.0',
+      canvasResolution: { width: 480, height: 480, density: 1 },
+      targetBoard: 'unknown_board_xyz',
+      nodes: {},
+    });
+    expect(invalidBoard.targetBoard).toBeUndefined();
   });
 });

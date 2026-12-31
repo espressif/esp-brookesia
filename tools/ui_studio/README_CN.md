@@ -44,6 +44,8 @@
 
 首次使用本机便携包时，也可点击 **跟着做第一个界面**。它会先打开新建弹窗，选择本地保存位置并确认后，再进入欢迎卡片模板。
 
+除空白画布外，**模板** 中还内置了多套可直接预览与导出原生 C 的示例工程，包括 **智能家居中控 Launcher**（ESP32-P4 `1024×600` 与 ESP32-S31 `800×480`，含 7 屏预热导航、`root.aot.json`、17 套产品化卡片模板及支持 `rangeProps.draggable` 触摸拖动的进度条）、智能温控中控、圆形手表表盘和横屏桌面中控。
+
 ### 2. 放入文字和按钮
 
 1. 在左侧图层树中选中 `home` 页面根节点。
@@ -243,6 +245,14 @@ Runtime 也可导出到独立目录。完整工程目录和 Runtime 输出目录
 导出前展开预检明细，处理结构、引用、绑定类型、布局与视觉提示。点击问题旁的定位入口可跳到相关页面和控件。Agent 导出默认检查当前分辨率下的各页面，并可返回页面截图。
 
 生成 LVGL C 和 CMake 后，仍需在目标板卡检查字体、业务数据、触摸、内存与运行效果。完整操作见 [原生代码生成与固件接入](./handoff/README.md)。
+
+## 从旧版本升级：渲染默认基线变更
+
+Studio 预览现已与 Native C AOT 默认绘制对齐，以下共享默认行为变化对所有使用 `brookesia_gui_lvgl` 的应用生效。旧工程如依赖原先外观，请按需显式覆盖：
+
+- **Switch 默认样式**：主控件、指示条和滑块的默认圆角为 `LV_RADIUS_CIRCLE`；指示条未选中透明、选中填充 `#2563EB`；滑块为白色、内边距 `-3dp`。需要方角或旧配色时，在 `style.radius` 与 `partStyles.indicator` / `partStyles.knob`（含 `stateStyles.checked`）中显式设置 `radius`、`bgColor`、`padding` 等字段；例如 `style.radius: "0dp"` 恢复方角，`partStyles.indicator.style.bgColor` 可让未选中轨道显色，`partStyles.indicator.stateStyles.checked.bgColor` 可覆盖选中颜色。
+- **默认字体**：不再把内置 `Telex-Regular.ttf` 注册为全局 `default` 或按 `zh_CN` 自动切换字体；未设置 `style.font` 的节点使用 LVGL 内置 Montserrat。旧中文工程如出现缺字，请为对应节点显式设置 `style.font: "${font.zh_CN}"`，或在工程 `fontSet.json` 中注册并引用自己的 CJK 字体。
+- **预览背光**：Studio WASM 预览背光由 90% 提升为 100%，以匹配真机 AOT 的默认无调光输出。真机如需 90% 或其它亮度，可在固件 `sdkconfig.defaults` 中设置 `CONFIG_BROOKESIA_SERVICE_DISPLAY_BACKLIGHT_BRIGHTNESS_DEFAULT=90`，或通过显示服务调用 `SetBacklightBrightness` 显式配置。
 
 ## 其他启动方式
 

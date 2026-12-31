@@ -127,6 +127,17 @@ target_compile_definitions(lvgl
     PUBLIC
         LV_CONF_INCLUDE_SIMPLE
         BROOKESIA_SIMULATOR_USE_FREETYPE=1
+        CONFIG_LV_FONT_MONTSERRAT_10=1
+        CONFIG_LV_FONT_MONTSERRAT_12=1
+        CONFIG_LV_FONT_MONTSERRAT_14=1
+        CONFIG_LV_FONT_MONTSERRAT_16=1
+        CONFIG_LV_FONT_MONTSERRAT_18=1
+        CONFIG_LV_FONT_MONTSERRAT_20=1
+        CONFIG_LV_FONT_MONTSERRAT_22=1
+        CONFIG_LV_FONT_MONTSERRAT_24=1
+        CONFIG_LV_FONT_MONTSERRAT_28=1
+        CONFIG_LV_FONT_MONTSERRAT_32=1
+        CONFIG_LV_FONT_MONTSERRAT_36=1
 )
 target_link_libraries(lvgl PUBLIC Freetype::Freetype)
 
@@ -160,6 +171,9 @@ add_subdirectory(${BROOKESIA_REPO_ROOT}/hal/brookesia_hal_wasm ${CMAKE_BINARY_DI
 add_subdirectory(${BROOKESIA_REPO_ROOT}/service/framework/brookesia_service_manager ${CMAKE_BINARY_DIR}/esp-brookesia/service/framework/brookesia_service_manager)
 add_subdirectory(${BROOKESIA_REPO_ROOT}/service/framework/brookesia_service_helper ${CMAKE_BINARY_DIR}/esp-brookesia/service/framework/brookesia_service_helper)
 add_subdirectory(${BROOKESIA_REPO_ROOT}/service/system/brookesia_service_storage ${CMAKE_BINARY_DIR}/esp-brookesia/service/system/brookesia_service_storage)
+# Keep UI Studio framebuffer at 100% true LVGL RGB565 colors (no 90% backlight dimming)
+# so rendered pixels match real-device Native C AOT LVGL output.
+add_compile_definitions(BROOKESIA_SERVICE_DISPLAY_BACKLIGHT_BRIGHTNESS_DEFAULT=100)
 add_subdirectory(${BROOKESIA_REPO_ROOT}/service/media/brookesia_service_display ${CMAKE_BINARY_DIR}/esp-brookesia/service/media/brookesia_service_display)
 add_subdirectory(${BROOKESIA_REPO_ROOT}/gui/brookesia_gui_interface ${CMAKE_BINARY_DIR}/esp-brookesia/gui/brookesia_gui_interface)
 add_subdirectory(${BROOKESIA_REPO_ROOT}/gui/brookesia_gui_lvgl ${CMAKE_BINARY_DIR}/esp-brookesia/gui/brookesia_gui_lvgl)

@@ -1214,7 +1214,16 @@ std::expected<SparseNode, std::string> parse_view_node(
         if (!draggable) {
             return std::unexpected(draggable.error());
         }
-        node.range_props = RangeProps{.value = *value, .min = *min, .max = *max, .step = *step, .draggable = *draggable};
+        if (*draggable && node.type != NodeType::ProgressBar) {
+            return std::unexpected("Field 'rangeProps.draggable' is only supported on progressBar nodes");
+        }
+        node.range_props = RangeProps{
+            .value = *value,
+            .min = *min,
+            .max = *max,
+            .step = *step,
+            .draggable = *draggable,
+        };
     }
 
     const auto *toggle_props_value = find_child_value(object, "toggle_props");

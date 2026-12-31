@@ -181,10 +181,14 @@ def emit_base_style(emitter, var: str, node: dict[str, Any]) -> None:
             fail("E051", f"unsupported bgGradientDirection: {direction!r}", path)
         emitter.emit(f"    lv_obj_set_style_bg_grad_dir({var}, {grad_dirs[direction]}, LV_PART_MAIN);")
 
+    kind = str(node.get("type") or "").lower()
     for key, prop in nums.items():
         value = style.get(key)
-        if value is not None and not _is_default_num(key, value):
-            _emit_num(emitter, var, prop, value, "LV_PART_MAIN")
+        if value is None:
+            continue
+        if _is_default_num(key, value) and not (kind == "switch" and key == "radius"):
+            continue
+        _emit_num(emitter, var, prop, value, "LV_PART_MAIN")
 
     padding = style.get("padding")
     if padding is not None and int(padding) != 0:

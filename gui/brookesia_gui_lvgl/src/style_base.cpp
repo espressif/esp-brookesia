@@ -93,7 +93,8 @@ void apply_style_border(Record &record, const ResolvedStyle &style)
 
 void apply_style_radius(Record &record, const ResolvedStyle &style)
 {
-    lv_style_set_radius(&record.style, style.style.radius.value_or(0));
+    const int32_t default_radius = (record.type == NodeType::Switch) ? LV_RADIUS_CIRCLE : 0;
+    lv_style_set_radius(&record.style, style.style.radius.value_or(default_radius));
     lv_style_set_clip_corner(&record.style, style.style.clip_corner.value_or(false));
 }
 
